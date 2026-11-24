@@ -1,0 +1,153 @@
+{% extends 'dashboard_master/base.html' %}
+
+{% block title %}Admin Master Data - Location Intelligence{% endblock %}
+
+{% block content %}
+<div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+        <h1 class="text-xl font-bold text-slate-900">Admin Master Data</h1>
+        <p class="text-xs text-slate-500">Kelola database toko (Store Location & Profile) serta akun akses personel.</p>
+    </div>
+    <div class="flex items-center gap-2 text-xs">
+        <a href="{% url 'dashboard_master:admin_store_create' %}"
+           class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-lg shadow-sm transition">
+            + Tambah Toko Baru
+        </a>
+        <a href="{% url 'dashboard_master:admin_account_create' %}"
+           class="bg-slate-800 hover:bg-slate-900 text-white font-semibold px-4 py-2 rounded-lg shadow-sm transition">
+            + Tambah Akun Personel
+        </a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- KOLOM KIRI (7 cols): MANAJEMEN TOKO -->
+    <div class="lg:col-span-7 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+        <div class="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50">
+            <div>
+                <h2 class="font-bold text-sm text-slate-900">Database Toko ({{ total_stores_count }})</h2>
+                <span class="text-[11px] text-slate-500">Menampilkan maksimal 100 baris terbaru</span>
+            </div>
+            <form method="get" class="flex gap-1.5 text-xs">
+                <input type="text" name="sq" value="{{ store_q }}" placeholder="Cari KDTK / Nama / Cabang..."
+                       class="border border-slate-300 rounded-lg px-3 py-1.5 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <button type="submit" class="bg-slate-700 text-white px-3 py-1.5 rounded-lg hover:bg-slate-800">Cari</button>
+            </form>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase">
+                    <tr>
+                        <th class="px-3 py-2.5 text-left">Cabang</th>
+                        <th class="px-3 py-2.5 text-left">KDTK</th>
+                        <th class="px-3 py-2.5 text-left">Nama Toko</th>
+                        <th class="px-3 py-2.5 text-right">SPD RAB</th>
+                        <th class="px-3 py-2.5 text-center">Current</th>
+                        <th class="px-3 py-2.5 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200">
+                    {% for s in stores %}
+                    <tr class="hover:bg-slate-50">
+                        <td class="px-3 py-2.5 font-mono text-slate-500">{{ s.loc.branch_id|default:"-" }}</td>
+                        <td class="px-3 py-2.5 font-mono font-bold text-blue-700">{{ s.kdtk }}</td>
+                        <td class="px-3 py-2.5">
+                            <div class="font-medium text-slate-900">{{ s.store_name|default:"-" }}</div>
+                            <div class="text-[11px] text-slate-400">{{ s.store_format|default:"-" }}</div>
+                        </td>
+                        <td class="px-3 py-2.5 text-right num-cell">
+                            {% if s.spdrab is not None %}{{ s.spdrab|floatformat:0 }}{% else %}-{% endif %}
+                        </td>
+                        <td class="px-3 py-2.5 text-center">
+                            {% if s.is_current %}
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">YA</span>
+                            {% else %}
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-600">TIDAK</span>
+                            {% endif %}
+                        </td>
+                        <td class="px-3 py-2.5 text-right whitespace-nowrap">
+                            <a href="{% url 'dashboard_master:admin_store_edit' s.kdtk %}"
+                               class="text-blue-600 hover:text-blue-800 font-semibold underline">
+                                Edit
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="6" class="px-4 py-6 text-center text-slate-400">Tidak ada data toko ditemukan.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- KOLOM KANAN (5 cols): MANAJEMEN AKUN PERSONEL -->
+    <div class="lg:col-span-5 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+        <div class="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50">
+            <div>
+                <h2 class="font-bold text-sm text-slate-900">Akun Personel ({{ accounts|length }})</h2>
+                <span class="text-[11px] text-slate-500">Aktivasi, role, dan penugasan wilayah</span>
+            </div>
+            <form method="get" class="flex gap-1.5 text-xs">
+                <input type="text" name="aq" value="{{ acc_q }}" placeholder="Cari ID / Nama..."
+                       class="border border-slate-300 rounded-lg px-3 py-1.5 w-36 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <button type="submit" class="bg-slate-700 text-white px-3 py-1.5 rounded-lg hover:bg-slate-800">Cari</button>
+            </form>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase">
+                    <tr>
+                        <th class="px-3 py-2.5 text-left">ID & Nama</th>
+                        <th class="px-3 py-2.5 text-center">Role</th>
+                        <th class="px-3 py-2.5 text-center">Status</th>
+                        <th class="px-3 py-2.5 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200">
+                    {% for acc in accounts %}
+                    <tr class="hover:bg-slate-50 {% if not acc.is_active %}bg-slate-50/70 opacity-65{% endif %}">
+                        <td class="px-3 py-2.5">
+                            <div class="font-mono font-bold text-slate-900">{{ acc.personnel_id }}</div>
+                            <div class="text-slate-600">{{ acc.name }}</div>
+                        </td>
+                        <td class="px-3 py-2.5 text-center">
+                            <span class="px-2 py-0.5 rounded font-semibold text-[11px] bg-blue-50 text-blue-700 border border-blue-200">
+                                {{ acc.role }}
+                            </span>
+                        </td>
+                        <td class="px-3 py-2.5 text-center">
+                            {% if acc.is_active %}
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">AKTIF</span>
+                            {% else %}
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">NONAKTIF</span>
+                            {% endif %}
+                        </td>
+                        <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-2">
+                            <a href="{% url 'dashboard_master:admin_account_edit' acc.personnel_id %}"
+                               class="text-blue-600 hover:text-blue-800 font-semibold underline">
+                                Edit
+                            </a>
+                            <form method="post" action="{% url 'dashboard_master:admin_account_toggle' acc.personnel_id %}" class="inline">
+                                {% csrf_token %}
+                                <button type="submit"
+                                        class="font-semibold underline {% if acc.is_active %}text-rose-600 hover:text-rose-800{% else %}text-emerald-600 hover:text-emerald-800{% endif %}">
+                                    {% if acc.is_active %}Nonaktifkan{% else %}Aktifkan{% endif %}
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="4" class="px-4 py-6 text-center text-slate-400">Tidak ada akun ditemukan.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

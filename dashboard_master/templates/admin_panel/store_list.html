@@ -1,0 +1,81 @@
+{% extends 'base.html' %}
+{% load humanize %}
+
+{% block title %}Master Data Toko - Location Intelligence{% endblock %}
+
+{% block content %}
+<div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+        <h1 class="text-xl font-bold text-slate-900">Master Data Toko & Lokasi</h1>
+        <p class="text-xs text-slate-500">Kelola profil toko (`store_profile`) dan titik lokasi (`store_location`).</p>
+    </div>
+    <div class="flex items-center gap-2 text-xs">
+        <a href="{% url 'dashboard_master:store_create' %}"
+           class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-lg shadow-sm transition">
+            + Tambah Toko Baru
+        </a>
+    </div>
+</div>
+
+<div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+    <div class="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50">
+        <div>
+            <h2 class="font-bold text-sm text-slate-900">Daftar Toko ({{ total_stores_count|intcomma }})</h2>
+            <span class="text-[11px] text-slate-500">Menampilkan maksimal 100 baris teratas sesuai pencarian</span>
+        </div>
+        <form method="get" class="flex gap-1.5 text-xs">
+            <input type="text" name="sq" value="{{ store_q }}" placeholder="Cari KDTK / Nama / Cabang..."
+                   class="border border-slate-300 rounded-lg px-3 py-1.5 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <button type="submit" class="bg-slate-700 text-white px-3 py-1.5 rounded-lg hover:bg-slate-800">Cari</button>
+        </form>
+    </div>
+
+    <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-xs">
+            <thead class="bg-slate-100 text-slate-600 font-semibold uppercase">
+                <tr>
+                    <th class="px-4 py-3 text-left">Cabang</th>
+                    <th class="px-4 py-3 text-left">KDTK</th>
+                    <th class="px-4 py-3 text-left">Nama Toko</th>
+                    <th class="px-4 py-3 text-center">Format</th>
+                    <th class="px-4 py-3 text-right">SPD RAB</th>
+                    <th class="px-4 py-3 text-center">Status</th>
+                    <th class="px-4 py-3 text-right">Aksi</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">
+                {% for st in stores %}
+                <tr class="hover:bg-slate-50">
+                    <td class="px-4 py-3 font-mono text-slate-600">{{ st.loc.branch_id|default:"-" }}</td>
+                    <td class="px-4 py-3 font-mono font-bold text-slate-900">{{ st.kdtk }}</td>
+                    <td class="px-4 py-3 font-medium text-slate-800">{{ st.store_name|default:"-" }}</td>
+                    <td class="px-4 py-3 text-center">
+                        <span class="px-2 py-0.5 rounded bg-slate-100 font-semibold text-[11px]">{{ st.store_format|default:"-" }}</span>
+                    </td>
+                    <td class="px-4 py-3 text-right font-mono">
+                        {% if st.spdrab != None %}{{ st.spdrab|floatformat:0|intcomma }}{% else %}-{% endif %}
+                    </td>
+                    <td class="px-4 py-3 text-center">
+                        {% if st.is_current %}
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">CURRENT</span>
+                        {% else %}
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-600">HISTORY</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-3 text-right">
+                        <a href="{% url 'dashboard_master:store_edit' st.kdtk %}"
+                           class="text-blue-600 hover:text-blue-800 font-semibold underline">
+                            Edit
+                        </a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="px-4 py-6 text-center text-slate-400">Tidak ada toko ditemukan.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
