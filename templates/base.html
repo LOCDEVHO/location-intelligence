@@ -1,0 +1,77 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Location Intelligence Platform — Sistem Informasi Geografis & Analitik Ekspansi Jaringan Toko.">
+    <title>{% block title %}Location Intelligence{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230066B3'/><circle cx='16' cy='16' r='6' fill='%23FFCC00'/></svg>">
+    <link rel="stylesheet" href="{% static 'css/output.css' %}">
+</head>
+<body class="bg-slate-50 text-slate-800 flex flex-col h-screen overflow-hidden">
+
+    <!-- GLOBAL HEADER -->
+    {% include "components/header.html" %}
+
+    <!-- BODY WRAPPER (SIDEBAR + MAIN CONTENT) -->
+    <div class="flex flex-1 overflow-hidden">
+        {% include "components/sidebar.html" %}
+
+        <main class="flex-1 overflow-y-auto p-6 lg:p-8">
+            <!-- Django Flash Messages -->
+            {% if messages %}
+            <div class="mb-6 space-y-2">
+                {% for message in messages %}
+                <div class="px-4 py-3 rounded-lg text-sm font-medium border flex items-center justify-between
+                            {% if message.tags == 'error' %}bg-red-50 text-red-700 border-red-200
+                            {% elif message.tags == 'warning' %}bg-amber-50 text-amber-800 border-amber-200
+                            {% else %}bg-emerald-50 text-emerald-700 border-emerald-200{% endif %}">
+                    <span>{{ message }}</span>
+                    <button type="button" onclick="this.parentElement.remove()" class="text-xs font-bold opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+
+    <!-- GLOBAL ORBIT LOADING MODAL -->
+    {% include "components/loading_modal.html" %}
+
+    <script>
+        function applySidebarState(collapsed) {
+            const sidebar = document.getElementById("app-sidebar");
+            const btn = document.getElementById("sidebar-toggle-btn");
+            if (!sidebar) return;
+            if (collapsed) {
+                sidebar.classList.remove("w-64", "border-r");
+                sidebar.classList.add("w-0", "border-r-0");
+                if (btn) btn.setAttribute("aria-expanded", "false");
+            } else {
+                sidebar.classList.remove("w-0", "border-r-0");
+                sidebar.classList.add("w-64", "border-r");
+                if (btn) btn.setAttribute("aria-expanded", "true");
+            }
+        }
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById("app-sidebar");
+            if (!sidebar) return;
+            const willCollapse = !sidebar.classList.contains("w-0");
+            applySidebarState(willCollapse);
+            localStorage.setItem("locintel_sidebar_collapsed", willCollapse ? "1" : "0");
+        }
+
+        document.addEventListener("DOMContentLoaded", function () {
+            if (localStorage.getItem("locintel_sidebar_collapsed") === "1") {
+                applySidebarState(true);
+            }
+        });
+    </script>
+
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

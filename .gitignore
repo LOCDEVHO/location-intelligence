@@ -17,3 +17,6 @@ staticfiles/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Tailwind Standalone Binary
+bin/

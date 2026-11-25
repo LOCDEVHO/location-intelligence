@@ -1,0 +1,146 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Sign In ke Portal Internal Location Intelligence Indomaret.">
+    <title>Sign In — Location Intelligence</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230066B3'/><circle cx='16' cy='16' r='6' fill='%23FFCC00'/></svg>">
+    <link rel="stylesheet" href="{% static 'css/output.css' %}">
+</head>
+<body class="min-h-screen flex bg-white text-slate-800">
+
+    <!-- PANEL KIRI: BIRU INDOMARET -->
+    <div class="hidden lg:flex lg:w-[42%] bg-[#0066B3] text-white flex-col justify-between p-12">
+        <div>
+            <img src="{% static 'img/logo-indomaret.png' %}"
+                alt="Indomaret"
+                width="144"
+                height="48"
+                class="h-12 w-36 object-contain bg-white px-3 py-1.5 rounded-md shadow-xs"
+                onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';">
+            <span style="display:none;" class="inline-flex items-center px-4 py-2 rounded bg-white text-[#0066B3] font-black tracking-tight text-lg border-b-4 border-[#FFCC00]">
+                INDOMARET
+            </span>
+        </div>
+
+        <div>
+            <h1 class="text-3xl font-bold tracking-wide uppercase">LOCATION INTELLIGENCE</h1>
+            <p class="text-sky-100 text-sm mt-2 max-w-sm leading-relaxed">
+                Sistem Informasi Geografis & Analitik Ekspansi Jaringan Toko.
+            </p>
+        </div>
+
+        <!-- Garis Tipis Kuning di Bagian Bawah -->
+        <div class="w-full h-[2px] bg-[#FFCC00]/80"></div>
+    </div>
+
+    <!-- PANEL KANAN: FORM LOGIN -->
+    <div class="flex-1 flex flex-col justify-between px-6 sm:px-16 py-10">
+        <div></div>
+
+        <div class="w-full max-w-md mx-auto">
+            <h2 class="text-3xl font-extrabold text-slate-900">Welcome!</h2>
+            <p class="text-sm text-slate-500 mt-1.5">Enter your details to sign in to your account.</p>
+
+            {% if form.errors or messages %}
+            <div class="mt-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                {% for message in messages %}
+                    <p>{{ message }}</p>
+                {% endfor %}
+                {% if form.errors %}
+                    <p>Username atau password tidak valid, atau akun Anda sedang dinonaktifkan.</p>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            <form method="post" action="{% url 'accounts:login' %}" class="mt-7 space-y-5"
+                  onsubmit="showLoadingModal('Getting things ready', 'Verifying credentials and preparing your workspace.');">
+                {% csrf_token %}
+                {% if next %}
+                <input type="hidden" name="next" value="{{ next }}">
+                {% endif %}
+
+                <!-- Username -->
+                <div>
+                    <label for="id_username" class="block text-xs font-bold text-slate-700 mb-1.5">
+                        Username
+                    </label>
+                    <input type="text"
+                           name="username"
+                           id="id_username"
+                           required
+                           autofocus
+                           placeholder="Masukkan username (contoh: superadmin / BDG / RTN)"
+                           value="{{ form.username.value|default:'' }}"
+                           class="w-full px-4 py-3 rounded-lg border border-slate-300 text-sm focus:outline-hidden focus:border-[#0066B3] focus:ring-2 focus:ring-[#0066B3]/20 transition">
+                </div>
+
+                <!-- Password + Toggle Show -->
+                <div>
+                    <label for="id_password" class="block text-xs font-bold text-slate-700 mb-1.5">
+                        Password
+                    </label>
+                    <div class="relative">
+                        <input type="password"
+                               name="password"
+                               id="id_password"
+                               required
+                               placeholder="Enter your password"
+                               class="w-full px-4 py-3 pr-16 rounded-lg border border-slate-300 text-sm focus:outline-hidden focus:border-[#0066B3] focus:ring-2 focus:ring-[#0066B3]/20 transition">
+                        <button type="button"
+                                onclick="togglePasswordVisibility()"
+                                id="toggle-pwd-btn"
+                                class="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-[#0066B3] hover:underline cursor-pointer">
+                            Show
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Remember me -->
+                <div class="flex items-center justify-between text-xs">
+                    <label class="inline-flex items-center gap-2 text-slate-500 cursor-pointer">
+                        <input type="checkbox" name="remember_me" class="rounded border-slate-300 text-[#0066B3] focus:ring-[#0066B3]">
+                        <span>Remember me</span>
+                    </label>
+                    <span class="text-slate-400">Internal Network Access</span>
+                </div>
+
+                <!-- Submit Button -->
+                <button type="submit"
+                        class="w-full py-3 rounded-lg bg-[#0066B3] hover:bg-[#005291] text-white text-sm font-bold transition shadow-sm cursor-pointer">
+                    Sign in
+                </button>
+            </form>
+
+            <p class="text-center text-xs text-slate-500 mt-6">
+                Having trouble? <span class="font-semibold text-[#E31E24]">Contact Location HO Admin</span>
+            </p>
+        </div>
+
+        <!-- Footer -->
+        <div class="text-center text-[11px] text-slate-400 space-x-4">
+            <span>Indomaret Location Intelligence</span>
+            <span>•</span>
+            <span>Internal Portal</span>
+        </div>
+    </div>
+
+    {% include "components/loading_modal.html" %}
+
+    <script>
+        function togglePasswordVisibility() {
+            const pwdInput = document.getElementById("id_password");
+            const btn = document.getElementById("toggle-pwd-btn");
+            if (pwdInput.type === "password") {
+                pwdInput.type = "text";
+                btn.textContent = "Hide";
+            } else {
+                pwdInput.type = "password";
+                btn.textContent = "Show";
+            }
+        }
+    </script>
+</body>
+</html>

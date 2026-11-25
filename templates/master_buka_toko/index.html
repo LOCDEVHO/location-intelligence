@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Master Buka Toko — Location Intelligence{% endblock %}
+{% block content %}
+<div class="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs">
+    <h1 class="text-xl font-extrabold text-slate-900">Master Buka Toko & Mirroring (Supabase 2)</h1>
+    <p class="text-sm text-slate-500 mt-1">
+        Hak akses Anda: <strong>{% if request.user.is_superadmin or request.user.is_admin %}Full CRUD + Sync{% else %}Read-Only (Viewer){% endif %}</strong>.
+    </p>
+</div>
+{% endblock %}

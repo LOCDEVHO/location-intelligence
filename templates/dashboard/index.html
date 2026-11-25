@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Location Intelligence{% endblock %}
+{% block content %}
+<div class="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs">
+    <h1 class="text-xl font-extrabold text-slate-900">Dashboard Location Intelligence</h1>
+    <p class="text-sm text-slate-500 mt-1">
+        Selamat datang, <strong>{{ request.user.username }}</strong> ({{ request.user.get_role_display }}). Modul peta & analitik siap dibangun pada Phase 6.
+    </p>
+</div>
+{% endblock %}

@@ -1,0 +1,64 @@
+{% load static %}
+<header class="bg-white shadow-xs z-20 shrink-0">
+    <div class="h-16 px-4 sm:px-6 flex items-center justify-between">
+        <!-- Kiri: Tombol Toggle Sidebar + Logo Brand -->
+        <div class="flex items-center gap-3">
+            <button type="button"
+                    id="sidebar-toggle-btn"
+                    onclick="toggleSidebar()"
+                    aria-label="Toggle Sidebar Menu"
+                    aria-expanded="true"
+                    class="p-2 rounded-lg text-[#0066B3] hover:bg-sky-50 border border-slate-200 transition cursor-pointer">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+            </button>
+
+            <a href="{% url 'dashboard:index' %}" class="flex items-center">
+                <img src="{% static 'img/logo-indomaret.png' %}"
+                     alt="Indomaret"
+                     width="108"
+                     height="36"
+                     class="h-9 w-27 object-contain"
+                     onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-flex';">
+                <span style="display:none;" class="inline-flex items-center px-3 py-1 rounded bg-[#0066B3] text-white font-extrabold tracking-tight text-sm border-b-4 border-[#FFCC00]">
+                    INDOMARET
+                </span>
+            </a>
+        </div>
+
+        <!-- Tengah: Judul Aplikasi -->
+        <div class="hidden md:block">
+            <h1 class="text-lg font-extrabold tracking-wide text-[#0066B3] uppercase">
+                LOCATION INTELLIGENCE
+            </h1>
+        </div>
+
+        <!-- Kanan: Info User & Tombol Log Out -->
+        <div class="flex items-center gap-4">
+            <div class="text-right">
+                <span class="block text-xs font-bold tracking-wider text-[#0066B3] uppercase">
+                    {{ request.user.full_name|default:request.user.username }}
+                </span>
+                <span class="block text-[10px] font-semibold text-slate-600 uppercase">
+                    {{ request.user.get_role_display }}{% if request.user.kode_cabang %} • {{ request.user.kode_cabang }}{% endif %}
+                </span>
+            </div>
+
+            <form method="post" action="{% url 'accounts:logout' %}" onsubmit="showLoadingModal('Signing out...', 'Closing your active session safely.');">
+                {% csrf_token %}
+                <button type="submit"
+                        class="px-4 py-2 rounded-md bg-[#0066B3] hover:bg-[#005291] text-white text-xs font-bold tracking-wider uppercase transition cursor-pointer shadow-xs">
+                    LOG OUT
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Bottom Accent Bar 3 Warna (Kuning - Biru - Merah) -->
+    <div class="h-1.5 w-full flex">
+        <div class="w-28 bg-[#FFCC00]"></div>
+        <div class="flex-1 bg-[#0066B3]"></div>
+        <div class="w-16 bg-[#E31E24]"></div>
+    </div>
+</header>

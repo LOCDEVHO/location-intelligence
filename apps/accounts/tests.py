@@ -1,9 +1,22 @@
 from unittest.mock import MagicMock, patch
-from django.core.exceptions import ValidationError
+
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
-from django.test import TestCase
+from django.http import HttpResponse
+from django.test import RequestFactory, TestCase
+from django.urls import reverse
+from django.views import View
+from rest_framework.test import APIRequestFactory
+
+from apps.accounts.mixins import AdminOrSuperadminRequiredMixin, SuperadminRequiredMixin
 from apps.accounts.models import User
+from apps.accounts.permissions import IsAdminOrSuperadmin, IsSuperadmin
 from config.db_router import HybridDatabaseRouter
+
+
+# ==============================================================================
+# PHASE 2 TESTS: MODEL VALIDATION, HIERARCHY, SEEDER & DB ROUTER
+# ==============================================================================
 
 
 class UserModelValidationTests(TestCase):
@@ -83,7 +96,6 @@ class UserHierarchyAndLifecycleTests(TestCase):
         )
 
     def test_branch_rotation_a_to_b_to_c_to_a(self):
-        # Rotasi: LOCAM A -> Cab B, LOCAM B -> Cab C, LOCAM C -> Cab A
         self.cab_b.manager = self.locam_a
         self.cab_b.save()
 
@@ -98,22 +110,18 @@ class UserHierarchyAndLifecycleTests(TestCase):
         self.assertEqual(list(self.locam_c.subordinates.all()), [self.cab_a])
 
     def test_promotion_blocked_if_old_subordinates_not_reassigned(self):
-        # LOCAM_A masih membawahi cab_a, tidak boleh langsung dinaikkan menjadi RLM
         self.locam_a.role = User.RoleChoices.RLM
         self.locam_a.manager = self.sm
         with self.assertRaises(ValidationError):
             self.locam_a.save()
 
     def test_promotion_succeeds_after_reassignment_and_new_hire_joins(self):
-        # 1. Pendatang baru masuk sebagai LOCAM pengganti
         new_locam = User.objects.create_user(
             nik=3000000010, username="LOCAM_NEW", password="123", role=User.RoleChoices.LOCAM, manager=self.rlm
         )
-        # 2. Alihkan cab_a ke pendatang baru
         self.cab_a.manager = new_locam
         self.cab_a.save()
 
-        # 3. LOCAM_A sekarang aman dipromosikan menjadi RLM di bawah SM
         self.locam_a.role = User.RoleChoices.RLM
         self.locam_a.manager = self.sm
         self.locam_a.save()
@@ -135,11 +143,10 @@ class UserHierarchyAndLifecycleTests(TestCase):
                 password="123",
                 role=User.RoleChoices.CABANG,
                 kode_cabang="BDG",
-                manager=self.rlm,  # Harus LOCAM, bukan RLM
+                manager=self.rlm,
             )
 
     def test_delete_manager_sets_subordinates_manager_to_null(self):
-        # Menghapus RLM tidak menghapus LOCAM maupun CABANG
         self.rlm.delete()
         self.locam_a.refresh_from_db()
         self.cab_a.refresh_from_db()
@@ -175,3 +182,412 @@ class HybridDatabaseRouterTests(TestCase):
         self.assertEqual(router.db_for_write(User), "default")
         self.assertTrue(router.allow_migrate("default", "accounts"))
         self.assertFalse(router.allow_migrate("master_toko_db", "accounts"))
+
+
+# ==============================================================================
+# PHASE 3 TESTS: AUTHENTICATION, RBAC, SIDEBAR UI, ACCOUNT SETTINGS & CRUD
+# ==============================================================================
+
+
+class AuthenticationFlowTests(TestCase):
+    def setUp(self):
+        self.password = "LocIntel@2026"
+        self.active_user = User.objects.create_user(
+            nik=9999000001,
+            username="admin01",
+            full_name="Admin Operasional 01",
+            password=self.password,
+            role=User.RoleChoices.ADMIN,
+        )
+        self.inactive_user = User.objects.create_user(
+            nik=9999000002,
+            username="admin02",
+            full_name="Admin Nonaktif",
+            password=self.password,
+            role=User.RoleChoices.ADMIN,
+            is_active=False,
+        )
+
+    def test_anonymous_user_redirected_to_login_from_protected_routes(self):
+        protected_urls = [
+            reverse("dashboard:index"),
+            reverse("accounts:settings"),
+            reverse("accounts:user_list"),
+            reverse("master_toko:index"),
+            reverse("master_buka_toko:index"),
+        ]
+        login_url = reverse("accounts:login")
+        for url in protected_urls:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn(login_url, response.url)
+
+    def test_login_success_and_authenticated_user_redirected_from_login_page(self):
+        login_url = reverse("accounts:login")
+        response = self.client.post(
+            login_url,
+            {"username": "admin01", "password": self.password},
+        )
+        self.assertRedirects(response, reverse("dashboard:index"))
+        self.assertTrue(response.wsgi_request.user.is_authenticated)
+
+        # User yang sudah login tidak boleh kembali ke form login (redirect_authenticated_user=True)
+        get_login_again = self.client.get(login_url)
+        self.assertRedirects(get_login_again, reverse("dashboard:index"))
+
+    def test_login_fails_for_wrong_password_or_inactive_user(self):
+        login_url = reverse("accounts:login")
+
+        # Password salah
+        res_wrong = self.client.post(login_url, {"username": "admin01", "password": "WrongPassword!"})
+        self.assertEqual(res_wrong.status_code, 200)
+        self.assertFalse(res_wrong.wsgi_request.user.is_authenticated)
+
+        # Akun dinonaktifkan (is_active=False)
+        res_inactive = self.client.post(login_url, {"username": "admin02", "password": self.password})
+        self.assertEqual(res_inactive.status_code, 200)
+        self.assertFalse(res_inactive.wsgi_request.user.is_authenticated)
+
+    def test_logout_requires_post_and_clears_session(self):
+        self.client.force_login(self.active_user)
+        logout_url = reverse("accounts:logout")
+
+        # GET harus ditolak (405 Method Not Allowed)
+        res_get = self.client.get(logout_url)
+        self.assertEqual(res_get.status_code, 405)
+
+        # POST sukses mengakhiri sesi
+        res_post = self.client.post(logout_url)
+        self.assertRedirects(res_post, reverse("accounts:login"))
+        self.assertFalse(res_post.wsgi_request.user.is_authenticated)
+
+
+class RBACAccessAndSidebarTests(TestCase):
+    def setUp(self):
+        self.superadmin = User.objects.create_user(
+            nik=9999000000,
+            username="superadmin",
+            full_name="Superadmin Pusat",
+            password="LocIntel@2026",
+            role=User.RoleChoices.SUPERADMIN,
+        )
+        self.admin = User.objects.create_user(
+            nik=9999000001,
+            username="admin01",
+            full_name="Admin 01",
+            password="LocIntel@2026",
+            role=User.RoleChoices.ADMIN,
+        )
+        self.viewer_cabang = User.objects.create_user(
+            nik=6666000001,
+            username="BDG",
+            full_name="Cabang Bandung",
+            password="LocIntel@2026",
+            role=User.RoleChoices.CABANG,
+            kode_cabang="BDG",
+        )
+        self.factory = RequestFactory()
+        self.api_factory = APIRequestFactory()
+
+    def test_master_akun_routes_accessible_only_by_superadmin(self):
+        master_akun_urls = [
+            reverse("accounts:user_list"),
+            reverse("accounts:user_create"),
+            reverse("accounts:user_edit", kwargs={"nik": self.viewer_cabang.nik}),
+        ]
+
+        # Superadmin -> 200 OK
+        self.client.force_login(self.superadmin)
+        for url in master_akun_urls:
+            with self.subTest(role="SUPERADMIN", url=url):
+                res = self.client.get(url)
+                self.assertEqual(res.status_code, 200)
+
+        # Admin & Viewer -> 403 Forbidden
+        for non_sa_user in [self.admin, self.viewer_cabang]:
+            self.client.force_login(non_sa_user)
+            for url in master_akun_urls:
+                with self.subTest(role=non_sa_user.role, url=url):
+                    res = self.client.get(url)
+                    self.assertEqual(res.status_code, 403)
+
+    def test_sidebar_menu_visibility_per_role(self):
+        dashboard_url = reverse("dashboard:index")
+        master_akun_url = reverse("accounts:user_list")
+        settings_url = reverse("accounts:settings")
+
+        # Superadmin melihat menu MASTER AKUN & ACCOUNT SETTINGS
+        self.client.force_login(self.superadmin)
+        res_sa = self.client.get(dashboard_url)
+        self.assertContains(res_sa, master_akun_url)
+        self.assertContains(res_sa, settings_url)
+
+        # Admin & Viewer TIDAK melihat menu MASTER AKUN, tapi melihat ACCOUNT SETTINGS
+        for non_sa in [self.admin, self.viewer_cabang]:
+            self.client.force_login(non_sa)
+            res = self.client.get(dashboard_url)
+            self.assertNotContains(res, master_akun_url)
+            self.assertContains(res, settings_url)
+
+    def test_rbac_mixins_and_drf_permissions_contracts(self):
+        class DummyAdminWriteView(AdminOrSuperadminRequiredMixin, View):
+            def get(self, request):
+                return HttpResponse("ok")
+
+        class DummySuperadminOnlyView(SuperadminRequiredMixin, View):
+            def get(self, request):
+                return HttpResponse("ok")
+
+        admin_view = DummyAdminWriteView.as_view()
+        sa_view = DummySuperadminOnlyView.as_view()
+
+        # Superadmin lolos keduanya
+        req_sa = self.factory.get("/dummy/")
+        req_sa.user = self.superadmin
+        self.assertEqual(admin_view(req_sa).status_code, 200)
+        self.assertEqual(sa_view(req_sa).status_code, 200)
+
+        # Admin lolos AdminOrSuperadmin, ditolak SuperadminRequired
+        req_adm = self.factory.get("/dummy/")
+        req_adm.user = self.admin
+        self.assertEqual(admin_view(req_adm).status_code, 200)
+        with self.assertRaises(PermissionDenied):
+            sa_view(req_adm)
+
+        # Viewer ditolak keduanya
+        req_vw = self.factory.get("/dummy/")
+        req_vw.user = self.viewer_cabang
+        with self.assertRaises(PermissionDenied):
+            admin_view(req_vw)
+        with self.assertRaises(PermissionDenied):
+            sa_view(req_vw)
+
+        # DRF Permissions check
+        drf_req_adm = self.api_factory.post("/api/dummy/")
+        drf_req_adm.user = self.admin
+        drf_req_vw = self.api_factory.post("/api/dummy/")
+        drf_req_vw.user = self.viewer_cabang
+
+        self.assertTrue(IsAdminOrSuperadmin().has_permission(drf_req_adm, None))
+        self.assertFalse(IsSuperadmin().has_permission(drf_req_adm, None))
+        self.assertFalse(IsAdminOrSuperadmin().has_permission(drf_req_vw, None))
+
+
+class AccountSettingsTests(TestCase):
+    def setUp(self):
+        self.old_password = "OldPassword@2026"
+        self.user = User.objects.create_user(
+            nik=6666000015,
+            username="SBY",
+            full_name="Cabang Surabaya Lama",
+            password=self.old_password,
+            role=User.RoleChoices.CABANG,
+            kode_cabang="SBY",
+        )
+        self.settings_url = reverse("accounts:settings")
+
+    def test_update_full_name_without_changing_password(self):
+        self.client.force_login(self.user)
+        old_hash = self.user.password
+
+        res = self.client.post(
+            self.settings_url,
+            {
+                "full_name": "Cabang Surabaya Baru",
+                "old_password": "",
+                "new_password1": "",
+                "new_password2": "",
+            },
+        )
+        self.assertRedirects(res, self.settings_url)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.full_name, "Cabang Surabaya Baru")
+        self.assertEqual(self.user.password, old_hash)
+
+    def test_update_password_retains_active_session_and_invalidates_old_password(self):
+        self.client.force_login(self.user)
+        new_password = "NewStrongPassword@2026"
+
+        res = self.client.post(
+            self.settings_url,
+            {
+                "full_name": "Cabang Surabaya Baru",
+                "old_password": self.old_password,
+                "new_password1": new_password,
+                "new_password2": new_password,
+            },
+        )
+        self.assertRedirects(res, self.settings_url)
+
+        # Sesi saat ini wajib tetap aktif berkat update_session_auth_hash
+        dash_res = self.client.get(reverse("dashboard:index"))
+        self.assertEqual(dash_res.status_code, 200)
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(new_password))
+        self.assertFalse(self.user.check_password(self.old_password))
+
+    def test_wrong_old_password_or_mismatched_confirmation_rejected_and_role_cannot_be_tampered(self):
+        self.client.force_login(self.user)
+
+        # Password lama salah + percobaan manipulasi role menjadi SUPERADMIN
+        res = self.client.post(
+            self.settings_url,
+            {
+                "full_name": "Cabang Hacked",
+                "role": User.RoleChoices.SUPERADMIN,
+                "old_password": "SalahPassword123",
+                "new_password1": "ValidNewPass@2026",
+                "new_password2": "ValidNewPass@2026",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.role, User.RoleChoices.CABANG)
+        self.assertTrue(self.user.check_password(self.old_password))
+
+
+class MasterAkunCRUDTests(TestCase):
+    def setUp(self):
+        self.superadmin = User.objects.create_user(
+            nik=9999000000,
+            username="superadmin",
+            full_name="Superadmin Pusat",
+            password="LocIntel@2026",
+            role=User.RoleChoices.SUPERADMIN,
+        )
+        self.sm = User.objects.create_user(
+            nik=3000000001, username="SM_JKT", full_name="SM Jakarta", password="123", role=User.RoleChoices.SM
+        )
+        self.rlm = User.objects.create_user(
+            nik=3000000002,
+            username="RLM_JKT",
+            full_name="RLM Jakarta",
+            password="123",
+            role=User.RoleChoices.RLM,
+            manager=self.sm,
+        )
+        self.locam_a = User.objects.create_user(
+            nik=3000000003,
+            username="LOCAM_A",
+            full_name="Locam A",
+            password="123",
+            role=User.RoleChoices.LOCAM,
+            manager=self.rlm,
+        )
+        self.locam_b = User.objects.create_user(
+            nik=3000000004,
+            username="LOCAM_B",
+            full_name="Locam B",
+            password="123",
+            role=User.RoleChoices.LOCAM,
+            manager=self.rlm,
+        )
+        self.cab_bdg = User.objects.create_user(
+            nik=6666000001,
+            username="BDG",
+            full_name="Cabang Bandung",
+            password="OldCabPassword@2026",
+            role=User.RoleChoices.CABANG,
+            kode_cabang="BDG",
+            manager=self.locam_a,
+        )
+
+    def _mock_branch_cursor(self, mock_connections):
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.return_value = [
+            ("BDG", "BANDUNG", "WEST"),
+            ("JKT1", "JAKARTA 1", "JABODETABEK"),
+        ]
+        mock_connections.__getitem__.return_value.cursor.return_value.__enter__.return_value = mock_cursor
+
+    @patch("apps.accounts.forms.connections")
+    def test_superadmin_can_create_user_and_reset_another_users_password(self, mock_connections):
+        self._mock_branch_cursor(mock_connections)
+        self.client.force_login(self.superadmin)
+
+        # 1. Create akun CABANG baru
+        create_res = self.client.post(
+            reverse("accounts:user_create"),
+            {
+                "nik": 6666000099,
+                "username": "JKT1",
+                "full_name": "Cabang Jakarta 1",
+                "email": "jkt1@indomaret.co.id",
+                "role": User.RoleChoices.CABANG,
+                "kode_cabang": "JKT1",
+                "manager": self.locam_a.nik,
+                "password": "InitPassword@2026",
+                "is_active": True,
+            },
+        )
+        self.assertRedirects(create_res, reverse("accounts:user_list"))
+
+        created_user = User.objects.get(nik=6666000099)
+        self.assertEqual(created_user.username, "JKT1")
+        self.assertEqual(created_user.manager, self.locam_a)
+        self.assertTrue(created_user.check_password("InitPassword@2026"))
+
+        # 2. Edit user & reset password oleh Superadmin
+        edit_res = self.client.post(
+            reverse("accounts:user_edit", kwargs={"nik": created_user.nik}),
+            {
+                "username": "JKT1",
+                "full_name": "Cabang Jakarta 1 Updated",
+                "email": "jkt1@indomaret.co.id",
+                "role": User.RoleChoices.CABANG,
+                "kode_cabang": "JKT1",
+                "manager": self.locam_a.nik,
+                "password": "ResetPassword@2026",
+                "is_active": True,
+            },
+        )
+        self.assertRedirects(edit_res, reverse("accounts:user_list"))
+
+        created_user.refresh_from_db()
+        self.assertEqual(created_user.full_name, "Cabang Jakarta 1 Updated")
+        self.assertTrue(created_user.check_password("ResetPassword@2026"))
+        self.assertFalse(created_user.check_password("InitPassword@2026"))
+
+    @patch("apps.accounts.forms.connections")
+    def test_invalid_promotion_via_form_shows_validation_error_without_500(self, mock_connections):
+        self._mock_branch_cursor(mock_connections)
+        self.client.force_login(self.superadmin)
+
+        # LOCAM_A masih membawahi BDG, percobaan naik jabatan menjadi RLM harus ditolak bersih di form
+        edit_url = reverse("accounts:user_edit", kwargs={"nik": self.locam_a.nik})
+        res = self.client.post(
+            edit_url,
+            {
+                "nik": self.locam_a.nik,
+                "username": "LOCAM_A",
+                "full_name": "Locam A",
+                "email": "",
+                "role": User.RoleChoices.RLM,
+                "kode_cabang": "",
+                "manager": self.sm.nik,
+                "password": "",
+                "is_active": True,
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        self.locam_a.refresh_from_db()
+        self.assertEqual(self.locam_a.role, User.RoleChoices.LOCAM)
+
+    def test_toggle_active_works_for_other_users_and_blocks_self_deactivation(self):
+        self.client.force_login(self.superadmin)
+
+        # Nonaktifkan akun BDG -> berhasil
+        toggle_other_url = reverse("accounts:user_toggle_active", kwargs={"nik": self.cab_bdg.nik})
+        res_other = self.client.post(toggle_other_url)
+        self.assertRedirects(res_other, reverse("accounts:user_list"))
+        self.cab_bdg.refresh_from_db()
+        self.assertFalse(self.cab_bdg.is_active)
+
+        # Coba nonaktifkan diri sendiri -> diblokir, status tetap True
+        toggle_self_url = reverse("accounts:user_toggle_active", kwargs={"nik": self.superadmin.nik})
+        res_self = self.client.post(toggle_self_url)
+        self.assertRedirects(res_self, reverse("accounts:user_list"))
+        self.superadmin.refresh_from_db()
+        self.assertTrue(self.superadmin.is_active)

@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Master Akun — Location Intelligence{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto">
+    <!-- Header Halaman -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+        <div>
+            <h1 class="text-2xl font-extrabold text-slate-900">Master Akun & Hierarki</h1>
+            <p class="text-sm text-slate-500 mt-1">
+                Kelola akun pengguna, role akses, dan relasi atasan–bawahan ({{ total_users }} akun terdaftar).
+            </p>
+        </div>
+        <a href="{% url 'accounts:user_create' %}"
+           class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#0066B3] hover:bg-[#005291] text-white text-xs font-bold uppercase tracking-wider shadow-xs transition">
+            <span>+ Tambah Akun Baru</span>
+        </a>
+    </div>
+
+    <!-- Filter & Pencarian -->
+    <form method="get" class="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs mb-6 flex flex-col sm:flex-row gap-3">
+        <input type="text"
+               name="q"
+               value="{{ search_query }}"
+               placeholder="Cari NIK, username, nama, atau kode cabang..."
+               class="flex-1 px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:border-[#0066B3] focus:outline-hidden">
+
+        <select name="role" class="px-3.5 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:border-[#0066B3] focus:outline-hidden">
+            <option value="">Semua Role</option>
+            {% for val, label in role_choices %}
+            <option value="{{ val }}" {% if selected_role == val %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+
+        <button type="submit" class="px-5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold uppercase tracking-wider cursor-pointer">
+            Filter
+        </button>
+        {% if search_query or selected_role %}
+        <a href="{% url 'accounts:user_list' %}" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold uppercase tracking-wider flex items-center justify-center hover:bg-slate-50">
+            Reset
+        </a>
+        {% endif %}
+    </form>
+
+    <!-- Tabel Daftar Akun -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        <th class="py-3.5 px-4">NIK (10 Digit)</th>
+                        <th class="py-3.5 px-4">Username & Nama</th>
+                        <th class="py-3.5 px-4">Role</th>
+                        <th class="py-3.5 px-4">Atasan (Manager)</th>
+                        <th class="py-3.5 px-4">Cabang</th>
+                        <th class="py-3.5 px-4">Status</th>
+                        <th class="py-3.5 px-4 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-sm">
+                    {% for u in users %}
+                    <tr class="hover:bg-sky-50/40 transition">
+                        <td class="py-3 px-4 font-mono text-xs font-semibold text-slate-700">{{ u.nik }}</td>
+                        <td class="py-3 px-4">
+                            <div class="font-bold text-slate-900">{{ u.username }}</div>
+                            <div class="text-xs text-slate-500">{{ u.full_name|default:"-" }}</div>
+                        </td>
+                        <td class="py-3 px-4">
+                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold
+                                {% if u.role == 'SUPERADMIN' %}bg-red-100 text-[#E31E24]
+                                {% elif u.role == 'ADMIN' %}bg-amber-100 text-amber-800
+                                {% else %}bg-sky-100 text-[#0066B3]{% endif %}">
+                                {{ u.role }}
+                            </span>
+                        </td>
+                        <td class="py-3 px-4 text-xs text-slate-600">
+                            {% if u.manager %}
+                                <span class="font-semibold text-slate-800">{{ u.manager.username }}</span>
+                                <span class="text-slate-400">({{ u.manager.role }})</span>
+                            {% else %}
+                                <span class="text-slate-400">-</span>
+                            {% endif %}
+                        </td>
+                        <td class="py-3 px-4 font-mono text-xs font-bold text-slate-700">
+                            {{ u.kode_cabang|default:"-" }}
+                        </td>
+                        <td class="py-3 px-4">
+                            {% if u.is_active %}
+                            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Aktif
+                            </span>
+                            {% else %}
+                            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400">
+                                <span class="w-2 h-2 rounded-full bg-slate-300"></span> Nonaktif
+                            </span>
+                            {% endif %}
+                        </td>
+                        <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                            <a href="{% url 'accounts:user_edit' u.nik %}"
+                               class="inline-block px-3 py-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                                Edit
+                            </a>
+                            {% if u.nik != request.user.nik %}
+                            <form method="post" action="{% url 'accounts:user_toggle_active' u.nik %}" class="inline">
+                                {% csrf_token %}
+                                <button type="submit"
+                                        class="px-3 py-1.5 rounded text-xs font-bold transition cursor-pointer
+                                               {% if u.is_active %}bg-red-50 hover:bg-red-100 text-[#E31E24]{% else %}bg-emerald-50 hover:bg-emerald-100 text-emerald-700{% endif %}">
+                                    {% if u.is_active %}Nonaktifkan{% else %}Aktifkan{% endif %}
+                                </button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="7" class="py-8 text-center text-sm text-slate-400">
+                            Tidak ada akun yang cocok dengan filter pencarian.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination -->
+        {% if is_paginated %}
+        <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+            <span>Halaman {{ page_obj.number }} dari {{ page_obj.paginator.num_pages }}</span>
+            <div class="space-x-2">
+                {% if page_obj.has_previous %}
+                <a href="?page={{ page_obj.previous_page_number }}&q={{ search_query }}&role={{ selected_role }}"
+                   class="px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 font-semibold">Prev</a>
+                {% endif %}
+                {% if page_obj.has_next %}
+                <a href="?page={{ page_obj.next_page_number }}&q={{ search_query }}&role={{ selected_role }}"
+                   class="px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 font-semibold">Next</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
