@@ -6,6 +6,8 @@ import { UsersPage } from './pages/accounts/UsersPage';
 import { SettingsPage } from './pages/accounts/SettingsPage';
 import { DashboardResumePage } from './pages/dashboard/DashboardResumePage';
 import { DashboardPlaceholder } from './pages/dashboard/DashboardPlaceholder';
+import { OverviewPage } from './pages/dashboard/OverviewPage';
+import { TrendPage } from './pages/dashboard/TrendPage';
 
 export function App() {
   return (
@@ -17,9 +19,9 @@ export function App() {
           <Route element={<MainLayout />}>
             <Route path="/" element={<Navigate to="/dashboard/resume" replace />} />
             <Route path="/dashboard/resume" element={<DashboardResumePage />} />
-            <Route path="/dashboard/overview" element={<DashboardPlaceholder title="Dashboard — Overview" />} />
+            <Route path="/dashboard/overview" element={<OverviewPage />} />
             <Route path="/dashboard/breakdown" element={<DashboardPlaceholder title="Dashboard — Breakdown" />} />
-            <Route path="/dashboard/trend" element={<DashboardPlaceholder title="Dashboard — Trend" />} />
+            <Route path="/dashboard/trend" element={<TrendPage />} />
             <Route path="/store-overview" element={<DashboardPlaceholder title="Store Overview" />} />
             <Route path="/master-toko/admin/resume" element={<DashboardPlaceholder title="Admin — Resume Performance" />} />
             <Route path="/master-toko/admin/store" element={<DashboardPlaceholder title="Admin — Edit Master Toko" />} />

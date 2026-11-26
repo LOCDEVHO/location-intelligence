@@ -3,6 +3,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.master_toko.services.analytics import (
+    get_dashboard_overview_data,
+    get_dashboard_trend_data,
     get_resume_new_store_performance,
     get_resume_trend_pivot,
 )
@@ -16,7 +18,7 @@ class DashboardResumeAPIView(APIView):
         supabase_error = None
 
         try:
-            new_store_data = get_resume_new_store_performance()  # Bebas hierarki (Nasional)
+            new_store_data = get_resume_new_store_performance()
         except Exception as exc:
             supabase_error = str(exc)
             new_store_data = {
@@ -38,3 +40,31 @@ class DashboardResumeAPIView(APIView):
                 "supabase_error": supabase_error,
             }
         )
+
+
+class DashboardOverviewAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        data = get_dashboard_overview_data(
+            user=request.user,
+            periode_spd=request.query_params.get("periode_spd"),
+            bulan_go_list=request.query_params.getlist("bulan_go"),
+        )
+        return Response(data)
+
+
+class DashboardTrendAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        data = get_dashboard_trend_data(
+            user=request.user,
+            sm_list=request.query_params.getlist("sm"),
+            rlm_list=request.query_params.getlist("rlm"),
+            locam_list=request.query_params.getlist("locam"),
+            cabang_list=request.query_params.getlist("cabang"),
+            bulan_go_list=request.query_params.getlist("bulan_go"),
+            n_periode=6,
+        )
+        return Response(data)
