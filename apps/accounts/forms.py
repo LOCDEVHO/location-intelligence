@@ -1,6 +1,6 @@
 from django import forms
 from django.contrib.auth import password_validation
-from django.db import connections
+from django.db import connections, transaction
 
 from apps.accounts.models import User
 
@@ -15,9 +15,15 @@ def get_branch_choices():
                 clean_id = str(branch_id).strip().upper()
                 choices.append((clean_id, f"{clean_id} — {name} ({region})"))
     except Exception:
-        # Fallback aman jika koneksi Supabase sedang offline saat testing lokal
         pass
     return choices
+
+
+class BranchChoiceField(forms.ModelMultipleChoiceField):
+    def label_from_instance(self, obj):
+        code = (obj.kode_cabang or obj.username).upper()
+        curr_mgr = f"LOCAM: {obj.manager.username}" if obj.manager else "Belum di-assign"
+        return f"{code} — {obj.full_name} ({curr_mgr})"
 
 
 class UserAccountForm(forms.ModelForm):
@@ -40,6 +46,13 @@ class UserAccountForm(forms.ModelForm):
             }
         ),
         label="Kode Cabang (Master Toko)",
+    )
+    assigned_branches = BranchChoiceField(
+        queryset=User.objects.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        label="Assign Banyak Cabang (Khusus Role LOCAM)",
+        help_text="Centang satu atau lebih cabang yang berada di bawah tanggung jawab Location Area Manager (LOCAM) ini.",
     )
 
     class Meta:
@@ -92,6 +105,7 @@ class UserAccountForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["kode_cabang"].choices = get_branch_choices()
+        self.is_edit = bool(self.instance and self.instance.pk and User.objects.filter(pk=self.instance.pk).exists())
 
         qs = User.objects.filter(
             role__in=[
@@ -102,7 +116,7 @@ class UserAccountForm(forms.ModelForm):
             ]
         ).order_by("role", "username")
 
-        if self.instance and self.instance.pk:
+        if self.is_edit:
             self.fields["nik"].disabled = True
             qs = qs.exclude(pk=self.instance.pk)
         else:
@@ -114,10 +128,22 @@ class UserAccountForm(forms.ModelForm):
             lambda obj: f"[{obj.role}] {obj.username} — {obj.full_name or obj.nik}"
         )
 
+        # Multi-select cabang untuk role LOCAM
+        cabang_qs = (
+            User.objects.filter(role=User.RoleChoices.CABANG, is_active=True)
+            .select_related("manager")
+            .order_by("kode_cabang", "username")
+        )
+        self.fields["assigned_branches"].queryset = cabang_qs
+        if self.is_edit and self.instance.role == User.RoleChoices.LOCAM:
+            self.fields["assigned_branches"].initial = list(
+                cabang_qs.filter(manager=self.instance).values_list("pk", flat=True)
+            )
+
     def clean_username(self):
         username = (self.cleaned_data.get("username") or "").strip()
         qs = User.objects.filter(username=username)
-        if self.instance and self.instance.pk:
+        if self.is_edit:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
             raise forms.ValidationError("Username ini sudah digunakan oleh akun lain.")
@@ -135,7 +161,22 @@ class UserAccountForm(forms.ModelForm):
         user.is_superuser = user.role == User.RoleChoices.SUPERADMIN
         user.is_staff = user.role == User.RoleChoices.SUPERADMIN
         if commit:
-            user.save()
+            with transaction.atomic(using="default"):
+                user.save()
+                if user.role == User.RoleChoices.LOCAM:
+                    selected_branches = list(self.cleaned_data.get("assigned_branches") or [])
+                    selected_niks = {b.nik for b in selected_branches}
+
+                    for old_branch in User.objects.filter(role=User.RoleChoices.CABANG, manager=user).exclude(
+                        nik__in=selected_niks
+                    ):
+                        old_branch.manager = None
+                        old_branch.save()
+
+                    for branch_acc in selected_branches:
+                        if branch_acc.manager_id != user.nik:
+                            branch_acc.manager = user
+                            branch_acc.save()
         return user
 
 

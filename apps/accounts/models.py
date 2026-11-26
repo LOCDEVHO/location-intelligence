@@ -11,7 +11,7 @@ class User(AbstractUser):
         HO = "HO", "Head Office (HO)"
         SM = "SM", "Senior Manager (SM)"
         RLM = "RLM", "Regional Location Manager (RLM)"
-        LOCAM = "LOCAM", "Location Manager (LOCAM)"
+        LOCAM = "LOCAM", "Location Area Manager (LOCAM)"
         CABANG = "CABANG", "Cabang (Branch)"
 
     ALLOWED_MANAGER_ROLE = {
@@ -72,11 +72,9 @@ class User(AbstractUser):
     def clean(self):
         super().clean()
 
-        # 1. Cegah self-referencing
         if self.manager_id and self.manager_id == self.nik:
             raise ValidationError({"manager": "User tidak boleh menjadi manager bagi dirinya sendiri."})
 
-        # 2. Validasi kesesuaian role atasan (manager)
         if self.role in self.ALLOWED_MANAGER_ROLE:
             expected_manager_role = self.ALLOWED_MANAGER_ROLE[self.role]
             if self.manager is not None and self.manager.role != expected_manager_role:
@@ -93,7 +91,6 @@ class User(AbstractUser):
             if self.manager is not None:
                 raise ValidationError({"manager": f"Role {self.role} tidak boleh memiliki atasan (manager)."})
 
-        # 3. Validasi saat promosi/demosi: pastikan bawahan eksisting tetap valid untuk role baru
         if self.pk and User.objects.filter(pk=self.pk).exists():
             expected_sub_role = self.ALLOWED_SUBORDINATE_ROLE.get(self.role)
             existing_subs = self.subordinates.all()
@@ -111,11 +108,9 @@ class User(AbstractUser):
                         }
                     )
 
-        # 4. Validasi kode_cabang wajib untuk role CABANG
         if self.role == self.RoleChoices.CABANG and not self.kode_cabang:
             raise ValidationError({"kode_cabang": "Akun dengan role CABANG wajib memiliki kode_cabang."})
 
-        # 5. Cegah circular reference pada rantai atasan
         visited = {self.nik}
         current = self.manager
         while current is not None:

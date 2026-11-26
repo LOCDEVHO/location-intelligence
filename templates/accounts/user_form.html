@@ -1,119 +1,160 @@
 {% extends "base.html" %}
-{% block title %}{{ page_title }} — Location Intelligence{% endblock %}
+{% block title %}{% if form.is_edit %}Edit Akun{% else %}Tambah Akun{% endif %} — Location Intelligence{% endblock %}
 
 {% block content %}
-<div class="max-w-2xl mx-auto">
-    <div class="mb-6">
-        <a href="{% url 'accounts:user_list' %}" class="text-xs font-bold text-[#0066B3] hover:underline uppercase tracking-wider">
-            ← Kembali ke Daftar Akun
+<div class="max-w-3xl mx-auto space-y-5">
+    <div class="flex items-center justify-between">
+        <div>
+            <h1 class="text-xl font-extrabold text-slate-900 tracking-tight">
+                {% if form.is_edit %}Edit Akun: {{ form.instance.username }} ({{ form.instance.nik }}){% else %}Tambah Akun Baru{% endif %}
+            </h1>
+            <p class="text-xs text-slate-500 mt-0.5">
+                Pengaturan kredensial, jabatan hierarki (SM &rarr; RLM &rarr; LOCAM &rarr; CABANG), dan penugasan cabang.
+            </p>
+        </div>
+        <a href="{% url 'accounts:user_list' %}"
+           class="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">
+            &larr; Kembali
         </a>
-        <h1 class="text-2xl font-extrabold text-slate-900 mt-2">{{ page_title }}</h1>
-        <p class="text-sm text-slate-500 mt-1">
-            Pastikan NIK terdiri dari tepat 10 digit angka dan atasan (manager) sesuai hierarki jabatan.
-        </p>
     </div>
 
-    <form method="post"
-          onsubmit="showLoadingModal('Saving account...', 'Validating hierarchy rules and updating user records.');"
-          class="bg-white rounded-xl border border-slate-200 shadow-2xs p-6 space-y-5">
+    <form method="post" class="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-5">
         {% csrf_token %}
 
         {% if form.non_field_errors %}
-        <div class="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
-            {{ form.non_field_errors }}
+        <div class="p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 space-y-1">
+            {% for err in form.non_field_errors %}
+            <p class="font-semibold">{{ err }}</p>
+            {% endfor %}
         </div>
         {% endif %}
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <!-- NIK -->
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1.5">{{ form.nik.label }} *</label>
+                <label class="block text-xs font-bold text-slate-700 mb-1">NIK / Account ID (10 Digit)</label>
                 {{ form.nik }}
-                {% if form.nik.errors %}<p class="text-xs text-[#E31E24] mt-1">{{ form.nik.errors.0 }}</p>{% endif %}
+                {% for err in form.nik.errors %}<p class="text-[11px] text-red-600 mt-1">{{ err }}</p>{% endfor %}
             </div>
 
             <!-- Username -->
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1.5">{{ form.username.label }} *</label>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Username / Inisial</label>
                 {{ form.username }}
-                {% if form.username.errors %}<p class="text-xs text-[#E31E24] mt-1">{{ form.username.errors.0 }}</p>{% endif %}
+                {% for err in form.username.errors %}<p class="text-[11px] text-red-600 mt-1">{{ err }}</p>{% endfor %}
             </div>
-        </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <!-- Full Name -->
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1.5">{{ form.full_name.label }}</label>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap</label>
                 {{ form.full_name }}
-                {% if form.full_name.errors %}<p class="text-xs text-[#E31E24] mt-1">{{ form.full_name.errors.0 }}</p>{% endif %}
+                {% for err in form.full_name.errors %}<p class="text-[11px] text-red-600 mt-1">{{ err }}</p>{% endfor %}
             </div>
 
             <!-- Email -->
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1.5">{{ form.email.label }}</label>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Email</label>
                 {{ form.email }}
-                {% if form.email.errors %}<p class="text-xs text-[#E31E24] mt-1">{{ form.email.errors.0 }}</p>{% endif %}
+                {% for err in form.email.errors %}<p class="text-[11px] text-red-600 mt-1">{{ err }}</p>{% endfor %}
             </div>
-        </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <!-- Role -->
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1.5">{{ form.role.label }} *</label>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Jabatan / Role</label>
                 {{ form.role }}
-                {% if form.role.errors %}<p class="text-xs text-[#E31E24] mt-1">{{ form.role.errors.0 }}</p>{% endif %}
+                {% for err in form.role.errors %}<p class="text-[11px] text-red-600 mt-1">{{ err }}</p>{% endfor %}
             </div>
 
             <!-- Manager -->
-            <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1.5">{{ form.manager.label }}</label>
+            <div id="manager-field-wrap">
+                <label class="block text-xs font-bold text-slate-700 mb-1">Atasan Langsung (Manager)</label>
                 {{ form.manager }}
-                <p id="manager-hint" class="text-[11px] text-slate-400 mt-1">Aturan: SM → RLM → LOCAM → CABANG</p>
-                {% if form.manager.errors %}<p class="text-xs text-[#E31E24] mt-1">{{ form.manager.errors.0 }}</p>{% endif %}
+                <p class="text-[11px] text-slate-400 mt-1">RLM &rarr; SM | LOCAM &rarr; RLM | CABANG &rarr; LOCAM</p>
+                {% for err in form.manager.errors %}<p class="text-[11px] text-red-600 mt-1">{{ err }}</p>{% endfor %}
+            </div>
+
+            <!-- Kode Cabang (Khusus Role CABANG) -->
+            <div id="kode-cabang-wrap" class="sm:col-span-2">
+                <label class="block text-xs font-bold text-slate-700 mb-1">Kode Cabang (Khusus Role CABANG)</label>
+                {{ form.kode_cabang }}
+                {% for err in form.kode_cabang.errors %}<p class="text-[11px] text-red-600 mt-1">{{ err }}</p>{% endfor %}
+            </div>
+
+            <!-- Password -->
+            <div class="sm:col-span-2">
+                <label class="block text-xs font-bold text-slate-700 mb-1">Password</label>
+                {{ form.password }}
+                <p class="text-[11px] text-slate-400 mt-1">{{ form.password.help_text }}</p>
+                {% for err in form.password.errors %}<p class="text-[11px] text-red-600 mt-1">{{ err }}</p>{% endfor %}
             </div>
         </div>
 
-        <!-- Kode Cabang -->
-        <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1.5">{{ form.kode_cabang.label }}</label>
-            {{ form.kode_cabang }}
-            <p class="text-[11px] text-slate-400 mt-1">Wajib dipilih untuk role CABANG. Opsional untuk LOCAM/RLM.</p>
-            {% if form.kode_cabang.errors %}<p class="text-xs text-[#E31E24] mt-1">{{ form.kode_cabang.errors.0 }}</p>{% endif %}
+        <!-- PANEL MULTI-SELECT BANYAK CABANG (OTOMATIS TAMPIL JIKA ROLE = LOCAM) -->
+        <div id="locam-branches-panel" class="hidden rounded-xl border border-[#0066B3]/30 bg-[#0066B3]/5 p-4 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                    <h3 class="text-xs font-extrabold uppercase tracking-wider text-[#0066B3]">
+                        Assign Banyak Cabang — Location Area Manager (LOCAM)
+                    </h3>
+                    <p class="text-[11px] text-slate-600 mt-0.5">
+                        Pilih satu atau lebih cabang yang dibawahi LOCAM ini. Cabang dari LOCAM lain yang dicentang akan otomatis dipindahkan ke sini.
+                    </p>
+                </div>
+                <span id="selected-branch-badge"
+                      class="px-2.5 py-1 rounded-full bg-[#0066B3] text-white text-[11px] font-bold self-start">
+                    0 Cabang Terpilih
+                </span>
+            </div>
+
+            <!-- Toolbar Search & Quick Actions -->
+            <div class="flex flex-col sm:flex-row gap-2">
+                <input type="text"
+                       id="branch-search-input"
+                       placeholder="Cari kode cabang, nama cabang, atau LOCAM saat ini (misal: BDG, JKT, belum)..."
+                       class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#0066B3] focus:outline-none">
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="toggleVisibleBranches(true)"
+                            class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                        Pilih Semua
+                    </button>
+                    <button type="button" onclick="toggleVisibleBranches(false)"
+                            class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                        Reset
+                    </button>
+                </div>
+            </div>
+
+            <!-- Daftar Checkbox Cabang (Scrollable Grid) -->
+            <div id="branch-checkbox-list"
+                 class="max-h-64 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-white p-3 rounded-lg border border-slate-200">
+                {% for checkbox in form.assigned_branches %}
+                <label class="branch-item flex items-start gap-2 px-2.5 py-1.5 rounded-md hover:bg-slate-50 cursor-pointer text-xs border border-transparent has-[:checked]:bg-[#0066B3]/10 has-[:checked]:border-[#0066B3]/30">
+                    <span class="mt-0.5">{{ checkbox.tag }}</span>
+                    <span class="branch-label text-slate-700 leading-snug">{{ checkbox.choice_label }}</span>
+                </label>
+                {% endfor %}
+            </div>
+            {% for err in form.assigned_branches.errors %}
+            <p class="text-[11px] text-red-600">{{ err }}</p>
+            {% endfor %}
         </div>
 
-        <!-- Password -->
-        <div>
-    <label for="{{ form.password.id_for_label }}" class="block text-xs font-bold text-slate-700 mb-1.5">
-        {{ form.password.label }}
-    </label>
-    <div class="relative">
-        {{ form.password }}
-        <button type="button"
-                onclick="const inp=document.getElementById('{{ form.password.id_for_label }}'); inp.type=inp.type==='password'?'text':'password'; this.textContent=inp.type==='password'?'Show':'Hide';"
-                class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-[#0066B3] hover:underline cursor-pointer">
-            Show
-        </button>
-    </div>
-    {% if form.password.errors %}<p class="text-xs text-[#E31E24] mt-1">{{ form.password.errors.0 }}</p>{% endif %}
-</div>
-
         <!-- Status Aktif -->
-        <div class="flex items-center gap-2.5 pt-1">
+        <div class="flex items-center gap-2 pt-2 border-t border-slate-100">
             {{ form.is_active }}
-            <label for="{{ form.is_active.id_for_label }}" class="text-xs font-bold text-slate-700 cursor-pointer">
-                Akun Aktif (Dapat melakukan login ke sistem)
+            <label for="{{ form.is_active.id_for_label }}" class="text-xs font-semibold text-slate-700">
+                Akun Aktif (Dapat Login)
             </label>
         </div>
 
-        <!-- Tombol Simpan -->
-        <div class="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+        <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
             <a href="{% url 'accounts:user_list' %}"
-               class="px-4 py-2.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold uppercase tracking-wider hover:bg-slate-50">
+               class="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50">
                 Batal
             </a>
             <button type="submit"
-                    class="px-6 py-2.5 rounded-lg bg-[#0066B3] hover:bg-[#005291] text-white text-xs font-bold uppercase tracking-wider shadow-xs cursor-pointer">
-                {{ submit_label }}
+                    class="px-5 py-2 rounded-lg bg-[#0066B3] hover:bg-[#005291] text-white text-xs font-bold transition cursor-pointer">
+                Simpan Akun
             </button>
         </div>
     </form>
@@ -122,44 +163,58 @@
 
 {% block extra_js %}
 <script>
-    // Filter opsi dropdown Manager secara real-time berdasarkan Role yang dipilih
-    document.addEventListener("DOMContentLoaded", function () {
-        const roleSelect = document.getElementById("id_role");
-        const managerSelect = document.getElementById("id_manager");
-        const hint = document.getElementById("manager-hint");
+    const roleSelect = document.getElementById("id_role");
+    const locamPanel = document.getElementById("locam-branches-panel");
+    const kodeCabangWrap = document.getElementById("kode-cabang-wrap");
+    const branchSearchInput = document.getElementById("branch-search-input");
+    const selectedBadge = document.getElementById("selected-branch-badge");
 
-        const allowedManagerMap = {
-            "ADMIN": "SUPERADMIN",
-            "RLM": "SM",
-            "LOCAM": "RLM",
-            "CABANG": "LOCAM"
-        };
-
-        function filterManagers() {
-            const selectedRole = roleSelect.value;
-            const expectedMgrRole = allowedManagerMap[selectedRole] || null;
-
-            Array.from(managerSelect.options).forEach(opt => {
-                if (!opt.value) {
-                    opt.hidden = false;
-                    return;
-                }
-                const matches = expectedMgrRole && opt.text.startsWith(`[${expectedMgrRole}]`);
-                opt.hidden = !matches;
-                if (!matches && opt.selected) {
-                    managerSelect.value = "";
-                }
-            });
-
-            if (expectedMgrRole) {
-                hint.textContent = `Atasan yang valid untuk ${selectedRole} hanya role ${expectedMgrRole}.`;
-            } else {
-                hint.textContent = `Role ${selectedRole} tidak memiliki atasan struktural.`;
-            }
+    function updateSelectedCount() {
+        const checkedCount = document.querySelectorAll('#branch-checkbox-list input[type="checkbox"]:checked').length;
+        if (selectedBadge) {
+            selectedBadge.textContent = `${checkedCount} Cabang Terpilih`;
         }
+    }
 
-        roleSelect.addEventListener("change", filterManagers);
-        filterManagers();
+    function syncRolePanels() {
+        if (!roleSelect) return;
+        const val = roleSelect.value;
+        if (locamPanel) {
+            locamPanel.classList.toggle("hidden", val !== "LOCAM");
+        }
+        if (kodeCabangWrap) {
+            kodeCabangWrap.classList.toggle("hidden", val !== "CABANG");
+        }
+    }
+
+    function toggleVisibleBranches(checked) {
+        document.querySelectorAll("#branch-checkbox-list .branch-item").forEach((item) => {
+            if (!item.classList.contains("hidden")) {
+                const cb = item.querySelector('input[type="checkbox"]');
+                if (cb) cb.checked = checked;
+            }
+        });
+        updateSelectedCount();
+    }
+
+    if (branchSearchInput) {
+        branchSearchInput.addEventListener("input", function () {
+            const q = this.value.trim().toLowerCase();
+            document.querySelectorAll("#branch-checkbox-list .branch-item").forEach((item) => {
+                const txt = item.textContent.toLowerCase();
+                item.classList.toggle("hidden", q !== "" && !txt.includes(q));
+            });
+        });
+    }
+
+    document.querySelectorAll('#branch-checkbox-list input[type="checkbox"]').forEach((cb) => {
+        cb.addEventListener("change", updateSelectedCount);
     });
+
+    if (roleSelect) {
+        roleSelect.addEventListener("change", syncRolePanels);
+        syncRolePanels();
+    }
+    updateSelectedCount();
 </script>
 {% endblock %}
