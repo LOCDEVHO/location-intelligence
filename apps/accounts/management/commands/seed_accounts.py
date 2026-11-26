@@ -2,6 +2,7 @@ from django.contrib.auth.hashers import make_password
 from django.core.management.base import BaseCommand
 from django.db import connections, transaction
 from apps.accounts.models import User
+import re
 
 
 class Command(BaseCommand):
@@ -73,16 +74,20 @@ class Command(BaseCommand):
             branch_count = 0
             for idx, (branch_id, region, branch_name) in enumerate(branches, start=1):
                 nik_cabang = 6666000000 + idx
-                clean_branch_id = str(branch_id).strip().upper()
+                raw_branch_id = str(branch_id).strip().upper()
+                # Bersihkan karakter selain huruf, angka, dan underscore untuk username & email
+                safe_username = re.sub(r"[^A-Z0-9_]", "_", raw_branch_id)
+                safe_username = re.sub(r"_+", "_", safe_username).strip("_")
+
                 User.objects.update_or_create(
                     nik=nik_cabang,
                     defaults={
-                        "username": clean_branch_id,
+                        "username": safe_username,
                         "full_name": f"Cabang {branch_name} ({region})",
-                        "email": f"{clean_branch_id.lower()}@locintel.local",
+                        "email": f"{safe_username.lower()}@locintel.local",
                         "password": hashed_password,
                         "role": User.RoleChoices.CABANG,
-                        "kode_cabang": clean_branch_id,
+                        "kode_cabang": raw_branch_id,
                         "is_superuser": False,
                         "is_staff": False,
                         "is_active": True,
