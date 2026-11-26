@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Resume Performance — Master Toko{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl mx-auto space-y-6">
+    <div>
+        <h1 class="text-2xl font-extrabold text-slate-900">Resume Performance (SQLite)</h1>
+        <p class="text-sm text-slate-500 mt-1">
+            Kelola data agregat performa per periode bulan yang ditampilkan pada Dashboard Resume.
+        </p>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Form Tambah / Edit -->
+        <div class="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs h-fit">
+            <h2 class="text-sm font-extrabold uppercase tracking-wider text-[#0066B3] mb-4">
+                {% if editing_resume %}Edit Periode {{ editing_resume.periode|date:"Y-m" }}{% else %}Input / Update Periode{% endif %}
+            </h2>
+
+            <form method="post" class="space-y-4">
+                {% csrf_token %}
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                        Periode (Bulan)
+                    </label>
+                    {{ resume_form.periode }}
+                    {% if resume_form.periode.errors %}
+                        <p class="text-xs text-red-600 mt-1">{{ resume_form.periode.errors.0 }}</p>
+                    {% endif %}
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                        Performance (%)
+                    </label>
+                    {{ resume_form.perf }}
+                    {% if resume_form.perf.errors %}
+                        <p class="text-xs text-red-600 mt-1">{{ resume_form.perf.errors.0 }}</p>
+                    {% endif %}
+                </div>
+
+                <div class="flex items-center gap-2 pt-2">
+                    <button type="submit"
+                            class="flex-1 py-2.5 px-4 rounded-lg bg-[#0066B3] hover:bg-[#005291] text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer">
+                        Simpan Data
+                    </button>
+                    {% if editing_resume %}
+                    <a href="{% url 'master_toko:admin_resume' %}"
+                       class="py-2.5 px-3 rounded-lg border border-slate-300 text-xs font-bold uppercase text-slate-600 hover:bg-slate-50">
+                        Batal
+                    </a>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+
+        <!-- Tabel Riwayat -->
+        <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-800">
+                    Daftar Periode Tersimpan ({{ resume_list.count }})
+                </h2>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            <th class="py-3 px-4">Periode</th>
+                            <th class="py-3 px-4">Performance</th>
+                            <th class="py-3 px-4">Updated By</th>
+                            <th class="py-3 px-4 text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-sm">
+                        {% for item in resume_list %}
+                        <tr class="hover:bg-sky-50/40">
+                            <td class="py-3 px-4 font-mono font-bold text-slate-800">{{ item.periode|date:"Y-m" }}</td>
+                            <td class="py-3 px-4 font-semibold text-[#0066B3]">{{ item.perf }}%</td>
+                            <td class="py-3 px-4 text-xs text-slate-500">{{ item.updated_by_id|default:"-" }}</td>
+                            <td class="py-3 px-4 text-right space-x-2">
+                                <a href="?edit={{ item.pk }}"
+                                   class="inline-block px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+                                    Edit
+                                </a>
+                                <form method="post" class="inline" onsubmit="return confirm('Hapus periode {{ item.periode|date:"Y-m" }}?');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="delete_resume">
+                                    <input type="hidden" name="resume_id" value="{{ item.pk }}">
+                                    <button type="submit"
+                                            class="px-2.5 py-1 rounded bg-red-50 hover:bg-red-100 text-[#E31E24] text-xs font-bold cursor-pointer">
+                                        Hapus
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="4" class="py-8 text-center text-sm text-slate-400">
+                                Belum ada data Resume Performance.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

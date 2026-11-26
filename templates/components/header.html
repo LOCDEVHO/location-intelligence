@@ -1,20 +1,9 @@
 {% load static %}
-<header class="bg-white shadow-xs z-20 shrink-0">
-    <div class="h-16 px-4 sm:px-6 flex items-center justify-between">
-        <!-- Kiri: Tombol Toggle Sidebar + Logo Brand -->
+<header class="bg-white shadow-xs z-30 shrink-0">
+    <div class="h-16 px-6 flex items-center justify-between">
+        <!-- Kiri: Logo Brand -->
         <div class="flex items-center gap-3">
-            <button type="button"
-                    id="sidebar-toggle-btn"
-                    onclick="toggleSidebar()"
-                    aria-label="Toggle Sidebar Menu"
-                    aria-expanded="true"
-                    class="p-2 rounded-lg text-[#0066B3] hover:bg-sky-50 border border-slate-200 transition cursor-pointer">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-                </svg>
-            </button>
-
-            <a href="{% url 'dashboard:index' %}" class="flex items-center">
+            <a href="{% url 'dashboard:resume' %}" class="flex items-center">
                 <img src="{% static 'img/logo-indomaret.png' %}"
                      alt="Indomaret"
                      width="108"
@@ -55,7 +44,7 @@
         </div>
     </div>
 
-    <!-- Bottom Accent Bar 3 Warna (Kuning - Biru - Merah) -->
+    <!-- Bottom Accent Bar 3 Warna -->
     <div class="h-1.5 w-full flex">
         <div class="w-28 bg-[#FFCC00]"></div>
         <div class="flex-1 bg-[#0066B3]"></div>

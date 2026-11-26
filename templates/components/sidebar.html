@@ -1,91 +1,199 @@
+{% load static %}
 {% with url_name=request.resolver_match.url_name app_name=request.resolver_match.app_name %}
-<aside id="app-sidebar" class="w-64 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 select-none transition-all duration-200 overflow-hidden">
-    <div class="w-64">
-        <!-- Header Sidebar Biru -->
-        <div class="bg-[#0066B3] px-5 py-5 text-white">
-            <p class="text-[10px] font-bold tracking-[0.2em] uppercase text-sky-100">WORKSPACE</p>
-            <h2 class="text-xl font-bold tracking-tight mt-0.5">Main menu</h2>
+<aside id="app-sidebar"
+       class="w-64 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 select-none transition-all duration-200 z-20">
+
+    <!-- Atas: Tombol Control Minimize / Expand di dalam Sidebar -->
+    <div class="flex-1 overflow-y-auto overflow-x-hidden">
+        <div class="px-3 pt-3 pb-2 flex items-center justify-between border-b border-slate-100">
+            <span class="sidebar-label px-2 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
+                NAVIGATION
+            </span>
+            <button type="button"
+                    onclick="toggleSidebarMode()"
+                    title="Minimize / Expand Sidebar"
+                    class="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#0066B3] transition cursor-pointer mx-auto sidebar-toggle-wrap">
+                <img src="{% static 'icons/sidebar-toggle.svg' %}" alt="Toggle" class="w-4 h-4">
+            </button>
         </div>
 
-        <!-- Garis Aksen 3 Warna -->
-        <div class="h-1 w-full flex">
-            <div class="flex-1 bg-[#FFCC00]"></div>
-            <div class="w-14 bg-[#E31E24]"></div>
-        </div>
-
-        <!-- Daftar Modul -->
-        <nav class="p-4 space-y-2">
-            <p class="px-3 pt-1 pb-2 text-[10px] font-bold tracking-[0.18em] text-[#0066B3] uppercase">
-                MODULES
-            </p>
-
-            <!-- 1. DASHBOARD -->
-            <a href="{% url 'dashboard:index' %}"
-               class="flex items-center justify-between px-4 py-3 rounded-lg text-xs font-bold tracking-wider uppercase transition
-                      {% if app_name == 'dashboard' %}bg-[#0066B3] text-white shadow-xs{% else %}text-[#0066B3] hover:bg-sky-50{% endif %}">
-                <span>DASHBOARD</span>
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-            </a>
-
-            <!-- 2. MASTER TOKO -->
-            <a href="{% url 'master_toko:index' %}"
-               class="flex items-center justify-between px-4 py-3 rounded-lg text-xs font-bold tracking-wider uppercase transition
-                      {% if app_name == 'master_toko' %}bg-[#0066B3] text-white shadow-xs{% else %}text-[#0066B3] hover:bg-sky-50{% endif %}">
-                <span>MASTER TOKO</span>
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-            </a>
-
-            <!-- 3. MASTER BUKA TOKO -->
-            <a href="{% url 'master_buka_toko:index' %}"
-               class="flex items-center justify-between px-4 py-3 rounded-lg text-xs font-bold tracking-wider uppercase transition
-                      {% if app_name == 'master_buka_toko' %}bg-[#0066B3] text-white shadow-xs{% else %}text-[#0066B3] hover:bg-sky-50{% endif %}">
-                <span>MASTER BUKA TOKO</span>
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-            </a>
-
-            <!-- BAGIAN AKUN & ADMINISTRASI -->
-            <div class="pt-3 mt-3 border-t border-slate-100 space-y-2">
-                <p class="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-600 uppercase">
-                    ACCOUNT & SYSTEM
+        <nav class="p-3 space-y-4">
+            <!-- =========================================================== -->
+            <!-- SECTION 1: MENU                                             -->
+            <!-- =========================================================== -->
+            <div class="space-y-1">
+                <p class="sidebar-label px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
+                    MENU
                 </p>
 
-                <!-- 4. ACCOUNT SETTINGS (SEMUA ROLE TERMASUK SUPERADMIN) -->
-                <a href="{% url 'accounts:settings' %}"
-                   class="flex items-center justify-between px-4 py-3 rounded-lg text-xs font-bold tracking-wider uppercase transition
-                          {% if app_name == 'accounts' and url_name == 'settings' %}bg-[#0066B3] text-white shadow-xs{% else %}text-[#0066B3] hover:bg-sky-50{% endif %}">
-                    <span>ACCOUNT SETTINGS</span>
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-                    </svg>
+                <!-- 1. DASHBOARD (Dropdown: Resume, Overview, Breakdown, Trend) -->
+                <div class="sidebar-group">
+                    <button type="button"
+                            onclick="toggleSubmenu('submenu-dashboard', this)"
+                            title="Dashboard"
+                            class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer
+                                   {% if app_name == 'dashboard' %}bg-[#0066B3]/10 text-[#0066B3] font-bold{% else %}text-slate-700 hover:bg-slate-100{% endif %}">
+                        <span class="flex items-center gap-3 min-w-0">
+                            <img src="{% static 'icons/dashboard.svg' %}" alt="" class="w-4 h-4 shrink-0">
+                            <span class="sidebar-label truncate">Dashboard</span>
+                        </span>
+                        <img src="{% static 'icons/chevron-right.svg' %}"
+                             alt=""
+                             class="sidebar-label chevron-icon w-3.5 h-3.5 shrink-0 transition-transform duration-200 {% if app_name == 'dashboard' %}rotate-90{% endif %}">
+                    </button>
+
+                    <div id="submenu-dashboard"
+                         class="sidebar-submenu pl-8 pr-2 pt-1 space-y-1 {% if app_name != 'dashboard' %}hidden{% endif %}">
+                        <a href="{% url 'dashboard:resume' %}"
+                           class="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition
+                                  {% if app_name == 'dashboard' and url_name == 'resume' %}bg-[#0066B3] text-white font-semibold{% else %}text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]{% endif %}">
+                            <img src="{% static 'icons/sub-chart.svg' %}" alt="" class="w-3.5 h-3.5 shrink-0">
+                            <span>Resume</span>
+                        </a>
+                        <a href="{% url 'dashboard:overview' %}"
+                           class="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition
+                                  {% if app_name == 'dashboard' and url_name == 'overview' %}bg-[#0066B3] text-white font-semibold{% else %}text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]{% endif %}">
+                            <img src="{% static 'icons/sub-chart.svg' %}" alt="" class="w-3.5 h-3.5 shrink-0">
+                            <span>Overview</span>
+                        </a>
+                        <a href="{% url 'dashboard:breakdown' %}"
+                           class="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition
+                                  {% if app_name == 'dashboard' and url_name == 'breakdown' %}bg-[#0066B3] text-white font-semibold{% else %}text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]{% endif %}">
+                            <img src="{% static 'icons/sub-chart.svg' %}" alt="" class="w-3.5 h-3.5 shrink-0">
+                            <span>Breakdown</span>
+                        </a>
+                        <a href="{% url 'dashboard:trend' %}"
+                           class="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition
+                                  {% if app_name == 'dashboard' and url_name == 'trend' %}bg-[#0066B3] text-white font-semibold{% else %}text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]{% endif %}">
+                            <img src="{% static 'icons/sub-chart.svg' %}" alt="" class="w-3.5 h-3.5 shrink-0">
+                            <span>Trend</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- 2. STORE OVERVIEW (Direct Link — Semua Role) -->
+                <a href="{% url 'master_toko:store_overview' %}"
+                   title="Store Overview"
+                   class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition
+                          {% if app_name == 'master_toko' and url_name == 'store_overview' %}bg-[#0066B3]/10 text-[#0066B3] font-bold border-l-4 border-[#0066B3]{% else %}text-slate-700 hover:bg-slate-100{% endif %}">
+                    <img src="{% static 'icons/store-overview.svg' %}" alt="" class="w-4 h-4 shrink-0">
+                    <span class="sidebar-label truncate">Store Overview</span>
                 </a>
 
-                <!-- 5. MASTER AKUN (KHUSUS SUPERADMIN) -->
+                <!-- 3. MASTER TOKO (Only Admin & Superadmin — 3 Sub-Menu Terpisah) -->
+                {% if request.user.is_superadmin or request.user.is_admin %}
+                {% with is_mt_admin=url_name|slice:":6" %}
+                <div class="sidebar-group">
+                    <button type="button"
+                            onclick="toggleSubmenu('submenu-master-toko', this)"
+                            title="Master Toko"
+                            class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer
+                                   {% if app_name == 'master_toko' and is_mt_admin == 'admin_' %}bg-[#0066B3]/10 text-[#0066B3] font-bold{% else %}text-slate-700 hover:bg-slate-100{% endif %}">
+                        <span class="flex items-center gap-3 min-w-0">
+                            <img src="{% static 'icons/master-toko.svg' %}" alt="" class="w-4 h-4 shrink-0">
+                            <span class="sidebar-label truncate">Master Toko</span>
+                        </span>
+                        <img src="{% static 'icons/chevron-right.svg' %}"
+                             alt=""
+                             class="sidebar-label chevron-icon w-3.5 h-3.5 shrink-0 transition-transform duration-200 {% if app_name == 'master_toko' and is_mt_admin == 'admin_' %}rotate-90{% endif %}">
+                    </button>
+
+                    <div id="submenu-master-toko"
+                         class="sidebar-submenu pl-8 pr-2 pt-1 space-y-1 {% if not app_name == 'master_toko' or is_mt_admin != 'admin_' %}hidden{% endif %}">
+                        <a href="{% url 'master_toko:admin_resume' %}"
+                           class="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition
+                                  {% if url_name == 'admin_resume' %}bg-[#0066B3] text-white font-semibold{% else %}text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]{% endif %}">
+                            <img src="{% static 'icons/sub-chart.svg' %}" alt="" class="w-3.5 h-3.5 shrink-0">
+                            <span>Resume Performance</span>
+                        </a>
+                        <a href="{% url 'master_toko:admin_store' %}"
+                           class="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition
+                                  {% if url_name == 'admin_store' %}bg-[#0066B3] text-white font-semibold{% else %}text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]{% endif %}">
+                            <img src="{% static 'icons/sub-edit.svg' %}" alt="" class="w-3.5 h-3.5 shrink-0">
+                            <span>Edit Master Toko</span>
+                        </a>
+                        <a href="{% url 'master_toko:admin_spd' %}"
+                           class="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition
+                                  {% if url_name == 'admin_spd' %}bg-[#0066B3] text-white font-semibold{% else %}text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]{% endif %}">
+                            <img src="{% static 'icons/sub-upload.svg' %}" alt="" class="w-3.5 h-3.5 shrink-0">
+                            <span>Upload CSV SPD</span>
+                        </a>
+                    </div>
+                </div>
+                {% endwith %}
+
+                <!-- 4. MASTER BUKA TOKO (Only Admin & Superadmin — Edit & Update) -->
+                <div class="sidebar-group">
+                    <button type="button"
+                            onclick="toggleSubmenu('submenu-master-buka-toko', this)"
+                            title="Master Buka Toko"
+                            class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer
+                                   {% if app_name == 'master_buka_toko' %}bg-[#0066B3]/10 text-[#0066B3] font-bold{% else %}text-slate-700 hover:bg-slate-100{% endif %}">
+                        <span class="flex items-center gap-3 min-w-0">
+                            <img src="{% static 'icons/master-buka-toko.svg' %}" alt="" class="w-4 h-4 shrink-0">
+                            <span class="sidebar-label truncate">Master Buka Toko</span>
+                        </span>
+                        <img src="{% static 'icons/chevron-right.svg' %}"
+                             alt=""
+                             class="sidebar-label chevron-icon w-3.5 h-3.5 shrink-0 transition-transform duration-200 {% if app_name == 'master_buka_toko' %}rotate-90{% endif %}">
+                    </button>
+
+                    <div id="submenu-master-buka-toko"
+                         class="sidebar-submenu pl-8 pr-2 pt-1 space-y-1 {% if app_name != 'master_buka_toko' %}hidden{% endif %}">
+                        <a href="{% url 'master_buka_toko:edit' %}"
+                           class="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition
+                                  {% if app_name == 'master_buka_toko' and url_name == 'edit' %}bg-[#0066B3] text-white font-semibold{% else %}text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]{% endif %}">
+                            <img src="{% static 'icons/sub-edit.svg' %}" alt="" class="w-3.5 h-3.5 shrink-0">
+                            <span>Edit Calon Toko</span>
+                        </a>
+                        <a href="{% url 'master_buka_toko:update' %}"
+                           class="flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition
+                                  {% if app_name == 'master_buka_toko' and url_name == 'update' %}bg-[#0066B3] text-white font-semibold{% else %}text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]{% endif %}">
+                            <img src="{% static 'icons/sub-upload.svg' %}" alt="" class="w-3.5 h-3.5 shrink-0">
+                            <span>Update &amp; Sync</span>
+                        </a>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- =========================================================== -->
+            <!-- SECTION 2: ACCOUNT & SETTINGS                               -->
+            <!-- =========================================================== -->
+            <div class="pt-3 border-t border-slate-100 space-y-1">
+                <p class="sidebar-label px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
+                    ACCOUNT &amp; SETTINGS
+                </p>
+
+                <!-- Master Akun (Khusus Superadmin) -->
                 {% if request.user.is_superadmin %}
                 <a href="{% url 'accounts:user_list' %}"
-                   class="flex items-center justify-between px-4 py-3 rounded-lg text-xs font-bold tracking-wider uppercase transition
-                          {% if app_name == 'accounts' and url_name != 'settings' %}bg-[#0066B3] text-white shadow-xs{% else %}text-[#0066B3] hover:bg-sky-50{% endif %}">
-                    <span>MASTER AKUN</span>
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-                    </svg>
+                   title="Master Akun"
+                   class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition
+                          {% if app_name == 'accounts' and url_name != 'settings' %}bg-[#0066B3]/10 text-[#0066B3] font-bold border-l-4 border-[#0066B3]{% else %}text-slate-700 hover:bg-slate-100{% endif %}">
+                    <img src="{% static 'icons/master-akun.svg' %}" alt="" class="w-4 h-4 shrink-0">
+                    <span class="sidebar-label truncate">Master Akun</span>
                 </a>
                 {% endif %}
+
+                <!-- Settings (Semua Role — Change Password) -->
+                <a href="{% url 'accounts:settings' %}"
+                   title="Settings"
+                   class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition
+                          {% if app_name == 'accounts' and url_name == 'settings' %}bg-[#0066B3]/10 text-[#0066B3] font-bold border-l-4 border-[#0066B3]{% else %}text-slate-700 hover:bg-slate-100{% endif %}">
+                    <img src="{% static 'icons/settings.svg' %}" alt="" class="w-4 h-4 shrink-0">
+                    <span class="sidebar-label truncate">Settings</span>
+                </a>
             </div>
         </nav>
     </div>
 
     <!-- Footer Sidebar -->
-    <div class="w-64 px-5 py-4 border-t border-slate-100 flex items-center justify-between">
-        <span class="text-xs font-semibold text-[#0066B3]">
-            {% if request.user.is_superadmin %}5 modules{% else %}4 modules{% endif %}
+    <div class="px-4 py-3 border-t border-slate-100 flex items-center justify-between">
+        <span class="sidebar-label text-[11px] font-semibold text-slate-500 truncate">
+            {{ request.user.get_role_display }}
         </span>
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 mx-auto sidebar-dots">
             <span class="w-2 h-2 rounded-full bg-[#0066B3]"></span>
             <span class="w-2 h-2 rounded-full bg-[#FFCC00]"></span>
             <span class="w-2 h-2 rounded-full bg-[#E31E24]"></span>

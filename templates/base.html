@@ -42,32 +42,58 @@
     {% include "components/loading_modal.html" %}
 
     <script>
-        function applySidebarState(collapsed) {
+        function applySidebarMinimized(minimized) {
             const sidebar = document.getElementById("app-sidebar");
-            const btn = document.getElementById("sidebar-toggle-btn");
             if (!sidebar) return;
-            if (collapsed) {
-                sidebar.classList.remove("w-64", "border-r");
-                sidebar.classList.add("w-0", "border-r-0");
-                if (btn) btn.setAttribute("aria-expanded", "false");
+
+            const labels = sidebar.querySelectorAll(".sidebar-label");
+            const submenus = sidebar.querySelectorAll(".sidebar-submenu");
+
+            if (minimized) {
+                sidebar.classList.remove("w-64");
+                sidebar.classList.add("w-[72px]");
+                labels.forEach(el => el.classList.add("hidden"));
+                submenus.forEach(el => el.classList.add("hidden"));
             } else {
-                sidebar.classList.remove("w-0", "border-r-0");
-                sidebar.classList.add("w-64", "border-r");
-                if (btn) btn.setAttribute("aria-expanded", "true");
+                sidebar.classList.remove("w-[72px]");
+                sidebar.classList.add("w-64");
+                labels.forEach(el => el.classList.remove("hidden"));
             }
         }
 
-        function toggleSidebar() {
+        function toggleSidebarMode() {
             const sidebar = document.getElementById("app-sidebar");
             if (!sidebar) return;
-            const willCollapse = !sidebar.classList.contains("w-0");
-            applySidebarState(willCollapse);
-            localStorage.setItem("locintel_sidebar_collapsed", willCollapse ? "1" : "0");
+            const willMinimize = !sidebar.classList.contains("w-[72px]");
+            applySidebarMinimized(willMinimize);
+            localStorage.setItem("locintel_sidebar_minimized", willMinimize ? "1" : "0");
+        }
+
+        function toggleSubmenu(submenuId, btn) {
+            const sidebar = document.getElementById("app-sidebar");
+            const submenu = document.getElementById(submenuId);
+            if (!submenu) return;
+
+            // Jika sidebar sedang minimized, otomatis expand ke full dulu
+            if (sidebar && sidebar.classList.contains("w-[72px]")) {
+                applySidebarMinimized(false);
+                localStorage.setItem("locintel_sidebar_minimized", "0");
+                submenu.classList.remove("hidden");
+                const chevron = btn.querySelector(".chevron-icon");
+                if (chevron) chevron.classList.add("rotate-90");
+                return;
+            }
+
+            const isHidden = submenu.classList.toggle("hidden");
+            const chevron = btn.querySelector(".chevron-icon");
+            if (chevron) {
+                chevron.classList.toggle("rotate-90", !isHidden);
+            }
         }
 
         document.addEventListener("DOMContentLoaded", function () {
-            if (localStorage.getItem("locintel_sidebar_collapsed") === "1") {
-                applySidebarState(true);
+            if (localStorage.getItem("locintel_sidebar_minimized") === "1") {
+                applySidebarMinimized(true);
             }
         });
     </script>

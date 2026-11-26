@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Edit Master Toko — Master Toko{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto space-y-6">
+    <div>
+        <h1 class="text-2xl font-extrabold text-slate-900">Edit Master Toko (Supabase)</h1>
+        <p class="text-sm text-slate-500 mt-1">
+            Cari toko berdasarkan KDTK, Nama Toko, atau Loc ID untuk memperbarui profil dan target RAB.
+        </p>
+    </div>
+
+    <!-- Bar Pencarian -->
+    <form method="get" class="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row gap-3">
+        <input type="text"
+               name="q"
+               value="{{ q_store }}"
+               placeholder="Cari KDTK, Nama Toko, atau Loc ID..."
+               class="flex-1 px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:border-[#0066B3] focus:outline-hidden">
+
+        <select name="branch" class="px-3.5 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:border-[#0066B3] focus:outline-hidden">
+            <option value="">Semua Cabang</option>
+            {% for b in branches %}
+            <option value="{{ b.branch_id }}" {% if branch_filter == b.branch_id %}selected{% endif %}>
+                {{ b.branch_id }} — {{ b.name }}
+            </option>
+            {% endfor %}
+        </select>
+
+        <button type="submit"
+                class="px-5 py-2 rounded-lg bg-[#0066B3] hover:bg-[#005291] text-white text-xs font-bold uppercase tracking-wider cursor-pointer">
+            Cari Toko
+        </button>
+    </form>
+
+    <!-- Hasil Pencarian -->
+    {% if store_results %}
+    <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-500">
+            Hasil Pencarian (Maks. 25 Toko)
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+                <thead>
+                    <tr class="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                        <th class="py-2.5 px-4">KDTK</th>
+                        <th class="py-2.5 px-4">Nama Toko</th>
+                        <th class="py-2.5 px-4">Cabang</th>
+                        <th class="py-2.5 px-4">Format</th>
+                        <th class="py-2.5 px-4">Status</th>
+                        <th class="py-2.5 px-4 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for s in store_results %}
+                    <tr class="hover:bg-sky-50/40 {% if selected_store and selected_store.kdtk == s.kdtk %}bg-sky-50{% endif %}">
+                        <td class="py-2.5 px-4 font-mono font-bold text-slate-800">{{ s.kdtk }}</td>
+                        <td class="py-2.5 px-4 font-semibold text-slate-900">{{ s.store_name }}</td>
+                        <td class="py-2.5 px-4 text-xs text-slate-600">{{ s.branch_name|default:"-" }}</td>
+                        <td class="py-2.5 px-4 text-xs text-slate-600">{{ s.store_format|default:"-" }}</td>
+                        <td class="py-2.5 px-4 text-xs">
+                            {% if s.is_current %}
+                            <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">Current</span>
+                            {% else %}
+                            <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold">Historis</span>
+                            {% endif %}
+                        </td>
+                        <td class="py-2.5 px-4 text-right">
+                            <a href="?q={{ q_store }}&branch={{ branch_filter }}&kdtk={{ s.kdtk }}"
+                               class="inline-block px-3 py-1 rounded bg-[#0066B3] text-white text-xs font-bold hover:bg-[#005291]">
+                                Pilih &amp; Edit
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% elif q_store or branch_filter %}
+    <div class="bg-white rounded-xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+        Tidak ditemukan toko yang sesuai dengan kata kunci pencarian.
+    </div>
+    {% endif %}
+
+    <!-- Form Edit Toko Terpilih -->
+    {% if selected_store and store_form %}
+    <form method="post" class="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-6">
+        {% csrf_token %}
+        <input type="hidden" name="kdtk" value="{{ selected_store.kdtk }}">
+
+        <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div>
+                <span class="text-xs font-mono font-bold text-[#0066B3]">KDTK: {{ selected_store.kdtk }}</span>
+                <h2 class="text-lg font-extrabold text-slate-900">{{ selected_store.store_name }}</h2>
+            </div>
+            <button type="submit"
+                    class="px-5 py-2.5 rounded-lg bg-[#0066B3] hover:bg-[#005291] text-white text-xs font-bold uppercase tracking-wider cursor-pointer shadow-xs">
+                Simpan Perubahan
+            </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+            {% for field in store_form %}
+            <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    {{ field.label }}
+                </label>
+                {{ field }}
+                {% if field.errors %}
+                <p class="text-xs text-red-600 mt-1">{{ field.errors.0 }}</p>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}
