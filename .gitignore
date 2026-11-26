@@ -1,22 +1,35 @@
+# Environment & Secrets
 .env
 *.env
+**/.env
 credentials.json
 *service-account*.json
+
+# Python / Backend
 venv/
-env/
 .venv/
+env/
+backend/venv/
+backend/.venv/
 __pycache__/
+**/__pycache__/
 *.py[cod]
 *$py.class
-db.sqlite3
-db.sqlite3-journal
-media/
-staticfiles/
+backend/db.sqlite3
+backend/db.sqlite3-journal
+backend/media/
+backend/staticfiles/
 *.log
+
+# Node / Frontend (React + Vite)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.local
+
+# IDE & OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
-
-# Tailwind Standalone Binary
-bin/
