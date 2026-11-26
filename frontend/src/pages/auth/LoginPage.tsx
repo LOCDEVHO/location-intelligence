@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { AlertCircle, Eye, EyeOff, Lock, MapPin, User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { LoadingModal } from '../../components/layout/LoadingModal';
 
 export const LoginPage: React.FC = () => {
   const { user, login } = useAuth();
@@ -25,90 +25,162 @@ export const LoginPage: React.FC = () => {
       await login(username.trim(), password);
       navigate('/dashboard/resume', { replace: true });
     } catch {
-      setErrorMsg('Username atau password salah, atau akun sedang dinonaktifkan.');
+      setErrorMsg('Username atau password tidak valid, atau akun Anda sedang dinonaktifkan.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col justify-center items-center px-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden">
-        {/* Accent Bar 3 Warna Indomaret */}
-        <div className="h-1.5 w-full flex">
-          <div className="w-1/3 bg-[#0066B3]" />
-          <div className="w-1/3 bg-[#FFCC00]" />
-          <div className="w-1/3 bg-[#E31E24]" />
+    <div className="min-h-dvh flex flex-col lg:flex-row bg-white text-slate-800">
+      {/* MOBILE / TABLET TOP BRAND BAR (< lg) */}
+      <div className="lg:hidden bg-[#0066B3] text-white px-6 py-5 border-b-4 border-[#FFCC00] flex items-center justify-between gap-3">
+        <img
+          src="/img/logo-indomaret.png"
+          alt="Indomaret"
+          className="h-9 w-auto object-contain bg-white px-2.5 py-1 rounded shadow-xs"
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).style.display = 'none';
+            const fallback = e.currentTarget.nextElementSibling as HTMLElement | null;
+            if (fallback) fallback.style.display = 'inline-flex';
+          }}
+        />
+        <span
+          style={{ display: 'none' }}
+          className="inline-flex items-center px-3 py-1 rounded bg-white text-[#0066B3] font-black tracking-tight text-sm border-b-2 border-[#FFCC00]"
+        >
+          INDOMARET
+        </span>
+        <span className="text-[11px] font-extrabold tracking-wider uppercase text-sky-100 text-right">
+          LOCATION INTELLIGENCE
+        </span>
+      </div>
+
+      {/* PANEL KIRI DESKTOP: BIRU INDOMARET (>= lg) */}
+      <div className="hidden lg:flex lg:w-[42%] bg-[#0066B3] text-white flex-col justify-between p-12">
+        <div>
+          <img
+            src="/img/logo-indomaret.png"
+            alt="Indomaret"
+            className="h-12 w-auto object-contain bg-white px-3 py-1.5 rounded-md shadow-xs"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = 'none';
+              const fallback = e.currentTarget.nextElementSibling as HTMLElement | null;
+              if (fallback) fallback.style.display = 'inline-flex';
+            }}
+          />
+          <span
+            style={{ display: 'none' }}
+            className="inline-flex items-center px-4 py-2 rounded bg-white text-[#0066B3] font-black tracking-tight text-lg border-b-4 border-[#FFCC00]"
+          >
+            INDOMARET
+          </span>
         </div>
 
-        <div className="p-8">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-[#0066B3] flex items-center justify-center text-white shadow-sm">
-              <MapPin className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
-                LOCATION <span className="text-[#0066B3]">INTELLIGENCE</span>
-              </h1>
-              <p className="text-xs text-slate-500">Masuk dengan akun operasional Anda</p>
-            </div>
-          </div>
+        <div>
+          <h1 className="text-3xl font-bold tracking-wide uppercase">LOCATION INTELLIGENCE</h1>
+          <p className="text-sky-100 text-sm mt-2 max-w-sm leading-relaxed">
+            Sistem Informasi Geografis &amp; Analitik Ekspansi Jaringan Toko.
+          </p>
+        </div>
+
+        <div className="w-full h-[2px] bg-[#FFCC00]/80" />
+      </div>
+
+      {/* PANEL KANAN: FORM LOGIN */}
+      <div className="flex-1 flex flex-col justify-between px-5 sm:px-12 lg:px-16 py-8 sm:py-10">
+        <div className="hidden lg:block" />
+
+        <div className="w-full max-w-md mx-auto my-auto">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">Welcome!</h2>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1.5">
+            Enter your details to sign in to your account.
+          </p>
 
           {errorMsg && (
-            <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-700">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#E31E24]" />
-              <span>{errorMsg}</span>
+            <div className="mt-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+              {errorMsg}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="mt-6 sm:mt-7 space-y-4 sm:space-y-5">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">Username</label>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Contoh: superadmin / admin01 / BDG"
-                  className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30 focus:border-[#0066B3]"
-                />
-              </div>
+              <label htmlFor="id_username" className="block text-xs font-bold text-slate-700 mb-1.5">
+                Username
+              </label>
+              <input
+                type="text"
+                id="id_username"
+                required
+                autoFocus
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Masukkan username (contoh: superadmin / BDG)"
+                className="w-full px-4 py-3 rounded-lg border border-slate-300 text-sm focus:outline-hidden focus:border-[#0066B3] focus:ring-2 focus:ring-[#0066B3]/20 transition"
+              />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">Password</label>
+              <label htmlFor="id_password" className="block text-xs font-bold text-slate-700 mb-1.5">
+                Password
+              </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  id="id_password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-9 pr-10 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30 focus:border-[#0066B3]"
+                  placeholder="Enter your password"
+                  className="w-full px-4 py-3 pr-16 rounded-lg border border-slate-300 text-sm focus:outline-hidden focus:border-[#0066B3] focus:ring-2 focus:ring-[#0066B3]/20 transition"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-[#0066B3] hover:underline cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showPassword ? 'Hide' : 'Show'}
                 </button>
               </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs">
+              <label className="inline-flex items-center gap-2 text-slate-500 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="rounded border-slate-300 text-[#0066B3] focus:ring-[#0066B3]"
+                />
+                <span>Remember me</span>
+              </label>
+              <span className="text-slate-400">Internal Network Access</span>
             </div>
 
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-2.5 px-4 bg-[#0066B3] hover:bg-[#005291] disabled:opacity-60 text-white text-sm font-bold rounded-lg shadow-xs transition cursor-pointer"
+              className="w-full py-3 rounded-lg bg-[#0066B3] hover:bg-[#005291] disabled:opacity-60 text-white text-sm font-bold transition shadow-sm cursor-pointer"
             >
-              {submitting ? 'Memverifikasi...' : 'Masuk ke Sistem'}
+              {submitting ? 'Signing in...' : 'Sign in'}
             </button>
           </form>
+
+          <p className="text-center text-xs text-slate-500 mt-6">
+            Having trouble? <span className="font-semibold text-[#E31E24]">Contact Location HO Admin</span>
+          </p>
+        </div>
+
+        <div className="text-center text-[11px] text-slate-400 space-x-3 pt-6">
+          <span>Indomaret Location Intelligence</span>
+          <span>•</span>
+          <span>Internal Portal</span>
         </div>
       </div>
+
+      <LoadingModal
+        isOpen={submitting}
+        title="Getting things ready"
+        subtitle="Verifying credentials and preparing your workspace."
+      />
     </div>
   );
 };

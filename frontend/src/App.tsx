@@ -2,6 +2,9 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { MainLayout } from './components/layout/MainLayout';
 import { LoginPage } from './pages/auth/LoginPage';
+import { UsersPage } from './pages/accounts/UsersPage';
+import { SettingsPage } from './pages/accounts/SettingsPage';
+import { DashboardResumePage } from './pages/dashboard/DashboardResumePage';
 import { DashboardPlaceholder } from './pages/dashboard/DashboardPlaceholder';
 
 export function App() {
@@ -13,7 +16,7 @@ export function App() {
 
           <Route element={<MainLayout />}>
             <Route path="/" element={<Navigate to="/dashboard/resume" replace />} />
-            <Route path="/dashboard/resume" element={<DashboardPlaceholder title="Dashboard — Resume" />} />
+            <Route path="/dashboard/resume" element={<DashboardResumePage />} />
             <Route path="/dashboard/overview" element={<DashboardPlaceholder title="Dashboard — Overview" />} />
             <Route path="/dashboard/breakdown" element={<DashboardPlaceholder title="Dashboard — Breakdown" />} />
             <Route path="/dashboard/trend" element={<DashboardPlaceholder title="Dashboard — Trend" />} />
@@ -23,8 +26,8 @@ export function App() {
             <Route path="/master-toko/admin/spd" element={<DashboardPlaceholder title="Admin — Upload CSV SPD" />} />
             <Route path="/master-buka-toko/edit" element={<DashboardPlaceholder title="Master Buka Toko — Edit Calon Toko" />} />
             <Route path="/master-buka-toko/update" element={<DashboardPlaceholder title="Master Buka Toko — Update & Sync" />} />
-            <Route path="/accounts/users" element={<DashboardPlaceholder title="Master Akun (Superadmin)" />} />
-            <Route path="/accounts/settings" element={<DashboardPlaceholder title="Account Settings" />} />
+            <Route path="/accounts/users" element={<UsersPage />} />
+            <Route path="/accounts/settings" element={<SettingsPage />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/dashboard/resume" replace />} />

@@ -1,15 +1,22 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Header } from './Header';
-import { LoadingModal } from './LoadingModal';
 import { Sidebar } from './Sidebar';
+import { LoadingModal } from './LoadingModal';
 
 export const MainLayout: React.FC = () => {
   const { user, isLoading } = useAuth();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   if (isLoading) {
-    return <LoadingModal isOpen={true} message="Memuat Sesi Pengguna..." />;
+    return (
+      <LoadingModal
+        isOpen={true}
+        title="Loading workspace"
+        subtitle="Verifying your session..."
+      />
+    );
   }
 
   if (!user) {
@@ -17,11 +24,14 @@ export const MainLayout: React.FC = () => {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-slate-50 overflow-hidden">
-      <Header />
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-        <Sidebar />
-        <main className="flex-1 overflow-y-auto p-6">
+    <div className="bg-slate-50 text-slate-800 flex flex-col h-dvh overflow-hidden">
+      <Header onOpenMobileMenu={() => setMobileMenuOpen(true)} />
+      <div className="flex flex-1 overflow-hidden relative">
+        <Sidebar
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+        />
+        <main className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <Outlet />
         </main>
       </div>

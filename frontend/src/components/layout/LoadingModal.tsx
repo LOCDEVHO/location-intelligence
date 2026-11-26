@@ -1,34 +1,33 @@
 import React from 'react';
 
-interface LoadingModalProps {
+export interface LoadingModalProps {
   isOpen: boolean;
-  message?: string;
-  subMessage?: string;
+  title?: string;
+  subtitle?: string;
 }
 
 export const LoadingModal: React.FC<LoadingModalProps> = ({
   isOpen,
-  message = 'Memproses Permintaan...',
-  subMessage = 'Mohon tunggu sebentar, sedang menyinkronkan data.',
+  title = 'Getting things ready',
+  subtitle = "Just a moment. We're preparing your workspace.",
 }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 max-w-sm w-full mx-4 text-center">
-        <div className="relative mx-auto w-12 h-12 mb-4">
-          <div className="w-12 h-12 rounded-full border-4 border-slate-100 border-t-[#0066B3] animate-spin" />
-          <div className="absolute inset-0 flex items-center justify-center">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#FFCC00]" />
-          </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs transition-opacity">
+      <div className="bg-white rounded-2xl shadow-2xl px-10 py-9 max-w-sm w-full mx-4 text-center border border-slate-100">
+        {/* Orbit Spinner 3 Warna Korporat */}
+        <div className="relative w-16 h-16 mx-auto mb-5">
+          <svg className="w-16 h-16 animate-spin" viewBox="0 0 64 64" fill="none">
+            <circle cx="32" cy="32" r="26" stroke="#E2E8F0" strokeWidth="4" />
+            <path d="M32 6 A26 26 0 1 1 8.5 43" stroke="#0066B3" strokeWidth="4.5" strokeLinecap="round" />
+            <path d="M8.5 43 A26 26 0 0 1 11 17" stroke="#FFCC00" strokeWidth="4.5" strokeLinecap="round" />
+            <path d="M11 17 A26 26 0 0 1 20 9" stroke="#E31E24" strokeWidth="4.5" strokeLinecap="round" />
+          </svg>
         </div>
-        <h3 className="text-sm font-bold text-slate-800">{message}</h3>
-        <p className="text-xs text-slate-500 mt-1">{subMessage}</p>
-        <div className="flex justify-center gap-1.5 mt-4">
-          <span className="w-2 h-2 rounded-full bg-[#0066B3]" />
-          <span className="w-2 h-2 rounded-full bg-[#FFCC00]" />
-          <span className="w-2 h-2 rounded-full bg-[#E31E24]" />
-        </div>
+        <h3 className="text-lg font-bold text-slate-900">{title}</h3>
+        <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">{subtitle}</p>
+        <p className="text-xs font-medium text-[#0066B3] mt-5">Please keep this window open</p>
       </div>
     </div>
   );

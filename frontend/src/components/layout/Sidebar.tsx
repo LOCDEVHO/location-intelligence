@@ -1,54 +1,79 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   BarChart3,
+  Building2,
   ChevronRight,
-  Database,
-  FileSpreadsheet,
-  LayoutDashboard,
-  MapPinned,
-  PanelLeft,
-  Pencil,
+  FileEdit,
+  LineChart,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   Store,
-  Upload,
+  UploadCloud,
   Users,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
-export const Sidebar: React.FC = () => {
+interface SidebarProps {
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
   const { user } = useAuth();
   const location = useLocation();
-  const [collapsed, setCollapsed] = useState(false);
+  const pathname = location.pathname;
 
-  const isDashboardActive = location.pathname.startsWith('/dashboard');
-  const isMasterTokoActive = location.pathname.startsWith('/master-toko/admin');
-  const isMasterBukaActive = location.pathname.startsWith('/master-buka-toko');
-
-  const [openMenus, setOpenMenus] = useState<{ [key: string]: boolean }>({
-    dashboard: isDashboardActive || true,
-    masterToko: isMasterTokoActive,
-    masterBuka: isMasterBukaActive,
+  const [minimized, setMinimized] = useState<boolean>(() => {
+    return localStorage.getItem('locintel_sidebar_minimized') === '1';
   });
 
-  const toggleSubmenu = (key: string) => {
-    if (collapsed) {
-      setCollapsed(false);
-      setOpenMenus((prev) => ({ ...prev, [key]: true }));
-      return;
-    }
-    setOpenMenus((prev) => ({ ...prev, [key]: !prev[key] }));
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    dashboard: pathname.startsWith('/dashboard'),
+    masterToko: pathname.startsWith('/master-toko'),
+    masterBukaToko: pathname.startsWith('/master-buka-toko'),
+  });
+
+  // Auto-buka grup menu aktif & otomatis tutup drawer mobile saat route berpindah
+  useEffect(() => {
+    setOpenGroups((prev) => ({
+      ...prev,
+      dashboard: prev.dashboard || pathname.startsWith('/dashboard'),
+      masterToko: prev.masterToko || pathname.startsWith('/master-toko'),
+      masterBukaToko: prev.masterBukaToko || pathname.startsWith('/master-buka-toko'),
+    }));
+    onCloseMobile();
+  }, [pathname]);
+
+  const toggleMinimize = () => {
+    const next = !minimized;
+    setMinimized(next);
+    localStorage.setItem('locintel_sidebar_minimized', next ? '1' : '0');
   };
 
-  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition ${
+  const toggleGroup = (key: string) => {
+    if (minimized && !mobileOpen) {
+      setMinimized(false);
+      localStorage.setItem('locintel_sidebar_minimized', '0');
+      setOpenGroups((prev) => ({ ...prev, [key]: true }));
+      return;
+    }
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const isCollapsed = minimized && !mobileOpen;
+
+  const subLinkClass = ({ isActive }: { isActive: boolean }) =>
+    `flex items-center gap-2.5 px-3 py-2.5 md:py-2 rounded-md text-xs transition ${
       isActive
         ? 'bg-[#0066B3] text-white font-semibold'
         : 'text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]'
     }`;
 
   const directLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition ${
+    `flex items-center gap-3 px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition ${
       isActive
         ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold border-l-4 border-[#0066B3]'
         : 'text-slate-700 hover:bg-slate-100'
@@ -57,33 +82,56 @@ export const Sidebar: React.FC = () => {
   return (
     <aside
       className={`${
-        collapsed ? 'w-16' : 'w-64'
-      } bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 select-none transition-all duration-200 z-20`}
+        mobileOpen
+          ? 'fixed inset-0 z-50 w-full h-dvh flex'
+          : 'hidden md:flex shrink-0'
+      } ${
+        isCollapsed ? 'md:w-[72px]' : 'md:w-64'
+      } bg-white border-r border-slate-200 flex-col justify-between select-none transition-all duration-200`}
     >
-      {/* Atas: Control Minimize / Expand */}
+      {/* Top Controls */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden">
-        <div className="px-3 pt-3 pb-2 flex items-center justify-between border-b border-slate-100">
-          {!collapsed && (
-            <span className="px-2 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
-              NAVIGATION
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => setCollapsed((prev) => !prev)}
-            title="Minimize / Expand Sidebar"
-            className={`p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#0066B3] transition cursor-pointer ${
-              collapsed ? 'mx-auto' : ''
-            }`}
-          >
-            <PanelLeft className="w-4 h-4" />
-          </button>
-        </div>
+        {/* Mobile Full-Screen Header + Tombol Close */}
+        {mobileOpen ? (
+          <div className="px-5 py-4 bg-[#0066B3] text-white flex items-center justify-between border-b-4 border-[#FFCC00]">
+            <div>
+              <p className="text-[10px] font-bold tracking-[0.2em] uppercase text-sky-100">
+                LOCATION INTELLIGENCE
+              </p>
+              <h2 className="text-base font-extrabold tracking-tight">Navigation Menu</h2>
+            </div>
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Tutup Menu"
+              className="p-2 rounded-lg bg-white/15 hover:bg-white/25 text-white transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        ) : (
+          /* Desktop Minimize / Expand Bar */
+          <div className="px-3 pt-3 pb-2 flex items-center justify-between border-b border-slate-100">
+            {!isCollapsed && (
+              <span className="px-2 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
+                NAVIGATION
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleMinimize}
+              title={isCollapsed ? 'Expand Sidebar' : 'Minimize Sidebar'}
+              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#0066B3] transition cursor-pointer mx-auto"
+            >
+              {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
+          </div>
+        )}
 
-        <nav className="p-3 space-y-4">
+        <nav className="p-4 md:p-3 space-y-4">
           {/* SECTION 1: MENU */}
           <div className="space-y-1">
-            {!collapsed && (
+            {!isCollapsed && (
               <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
                 MENU
               </p>
@@ -93,92 +141,99 @@ export const Sidebar: React.FC = () => {
             <div>
               <button
                 type="button"
-                onClick={() => toggleSubmenu('dashboard')}
+                onClick={() => toggleGroup('dashboard')}
                 title="Dashboard"
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  isDashboardActive ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold' : 'text-slate-700 hover:bg-slate-100'
+                className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  pathname.startsWith('/dashboard')
+                    ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
+                    : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <LayoutDashboard className="w-4 h-4 shrink-0" />
-                  {!collapsed && <span className="truncate">Dashboard</span>}
+                  <BarChart3 className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                  {!isCollapsed && <span className="truncate">Dashboard</span>}
                 </span>
-                {!collapsed && (
+                {!isCollapsed && (
                   <ChevronRight
                     className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
-                      openMenus.dashboard ? 'rotate-90' : ''
+                      openGroups.dashboard ? 'rotate-90' : ''
                     }`}
                   />
                 )}
               </button>
 
-              {!collapsed && openMenus.dashboard && (
+              {!isCollapsed && openGroups.dashboard && (
                 <div className="pl-8 pr-2 pt-1 space-y-1">
-                  <NavLink to="/dashboard/resume" className={navLinkClass}>
-                    <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                  <NavLink to="/dashboard/resume" onClick={onCloseMobile} className={subLinkClass}>
+                    <LineChart className="w-3.5 h-3.5 shrink-0" />
                     <span>Resume</span>
                   </NavLink>
-                  <NavLink to="/dashboard/overview" className={navLinkClass}>
-                    <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                  <NavLink to="/dashboard/overview" onClick={onCloseMobile} className={subLinkClass}>
+                    <LineChart className="w-3.5 h-3.5 shrink-0" />
                     <span>Overview</span>
                   </NavLink>
-                  <NavLink to="/dashboard/breakdown" className={navLinkClass}>
-                    <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                  <NavLink to="/dashboard/breakdown" onClick={onCloseMobile} className={subLinkClass}>
+                    <LineChart className="w-3.5 h-3.5 shrink-0" />
                     <span>Breakdown</span>
                   </NavLink>
-                  <NavLink to="/dashboard/trend" className={navLinkClass}>
-                    <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                  <NavLink to="/dashboard/trend" onClick={onCloseMobile} className={subLinkClass}>
+                    <LineChart className="w-3.5 h-3.5 shrink-0" />
                     <span>Trend</span>
                   </NavLink>
                 </div>
               )}
             </div>
 
-            {/* 2. STORE OVERVIEW (Semua Role) */}
-            <NavLink to="/store-overview" title="Store Overview" className={directLinkClass}>
-              <Store className="w-4 h-4 shrink-0" />
-              {!collapsed && <span className="truncate">Store Overview</span>}
+            {/* 2. STORE OVERVIEW */}
+            <NavLink
+              to="/store-overview"
+              onClick={onCloseMobile}
+              title="Store Overview"
+              className={directLinkClass}
+            >
+              <Store className="w-4 h-4 shrink-0 text-[#0066B3]" />
+              {!isCollapsed && <span className="truncate">Store Overview</span>}
             </NavLink>
 
-            {/* 3 & 4. MASTER TOKO & MASTER BUKA TOKO (Admin & Superadmin) */}
+            {/* 3. MASTER TOKO & 4. MASTER BUKA TOKO (Hanya Admin & Superadmin) */}
             {(user?.is_superadmin || user?.is_admin) && (
               <>
                 <div>
                   <button
                     type="button"
-                    onClick={() => toggleSubmenu('masterToko')}
+                    onClick={() => toggleGroup('masterToko')}
                     title="Master Toko"
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      isMasterTokoActive
+                    className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      pathname.startsWith('/master-toko')
                         ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
                         : 'text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <span className="flex items-center gap-3 min-w-0">
-                      <Database className="w-4 h-4 shrink-0" />
-                      {!collapsed && <span className="truncate">Master Toko</span>}
+                      <Building2 className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                      {!isCollapsed && <span className="truncate">Master Toko</span>}
                     </span>
-                    {!collapsed && (
+                    {!isCollapsed && (
                       <ChevronRight
                         className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
-                          openMenus.masterToko ? 'rotate-90' : ''
+                          openGroups.masterToko ? 'rotate-90' : ''
                         }`}
                       />
                     )}
                   </button>
 
-                  {!collapsed && openMenus.masterToko && (
+                  {!isCollapsed && openGroups.masterToko && (
                     <div className="pl-8 pr-2 pt-1 space-y-1">
-                      <NavLink to="/master-toko/admin/resume" className={navLinkClass}>
-                        <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                      <NavLink to="/master-toko/admin/resume" onClick={onCloseMobile} className={subLinkClass}>
+                        <LineChart className="w-3.5 h-3.5 shrink-0" />
                         <span>Resume Performance</span>
                       </NavLink>
-                      <NavLink to="/master-toko/admin/store" className={navLinkClass}>
-                        <Pencil className="w-3.5 h-3.5 shrink-0" />
+                      <NavLink to="/master-toko/admin/store" onClick={onCloseMobile} className={subLinkClass}>
+                        <FileEdit className="w-3.5 h-3.5 shrink-0" />
                         <span>Edit Master Toko</span>
                       </NavLink>
-                      <NavLink to="/master-toko/admin/spd" className={navLinkClass}>
-                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                      <NavLink to="/master-toko/admin/spd" onClick={onCloseMobile} className={subLinkClass}>
+                        <UploadCloud className="w-3.5 h-3.5 shrink-0" />
                         <span>Upload CSV SPD</span>
                       </NavLink>
                     </div>
@@ -188,35 +243,35 @@ export const Sidebar: React.FC = () => {
                 <div>
                   <button
                     type="button"
-                    onClick={() => toggleSubmenu('masterBuka')}
+                    onClick={() => toggleGroup('masterBukaToko')}
                     title="Master Buka Toko"
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      isMasterBukaActive
+                    className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      pathname.startsWith('/master-buka-toko')
                         ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
                         : 'text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <span className="flex items-center gap-3 min-w-0">
-                      <MapPinned className="w-4 h-4 shrink-0" />
-                      {!collapsed && <span className="truncate">Master Buka Toko</span>}
+                      <Store className="w-4 h-4 shrink-0 text-[#E31E24]" />
+                      {!isCollapsed && <span className="truncate">Master Buka Toko</span>}
                     </span>
-                    {!collapsed && (
+                    {!isCollapsed && (
                       <ChevronRight
                         className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
-                          openMenus.masterBuka ? 'rotate-90' : ''
+                          openGroups.masterBukaToko ? 'rotate-90' : ''
                         }`}
                       />
                     )}
                   </button>
 
-                  {!collapsed && openMenus.masterBuka && (
+                  {!isCollapsed && openGroups.masterBukaToko && (
                     <div className="pl-8 pr-2 pt-1 space-y-1">
-                      <NavLink to="/master-buka-toko/edit" className={navLinkClass}>
-                        <Pencil className="w-3.5 h-3.5 shrink-0" />
+                      <NavLink to="/master-buka-toko/edit" onClick={onCloseMobile} className={subLinkClass}>
+                        <FileEdit className="w-3.5 h-3.5 shrink-0" />
                         <span>Edit Calon Toko</span>
                       </NavLink>
-                      <NavLink to="/master-buka-toko/update" className={navLinkClass}>
-                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                      <NavLink to="/master-buka-toko/update" onClick={onCloseMobile} className={subLinkClass}>
+                        <UploadCloud className="w-3.5 h-3.5 shrink-0" />
                         <span>Update &amp; Sync</span>
                       </NavLink>
                     </div>
@@ -228,22 +283,32 @@ export const Sidebar: React.FC = () => {
 
           {/* SECTION 2: ACCOUNT & SETTINGS */}
           <div className="pt-3 border-t border-slate-100 space-y-1">
-            {!collapsed && (
+            {!isCollapsed && (
               <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
                 ACCOUNT &amp; SETTINGS
               </p>
             )}
 
             {user?.is_superadmin && (
-              <NavLink to="/accounts/users" title="Master Akun" className={directLinkClass}>
-                <Users className="w-4 h-4 shrink-0" />
-                {!collapsed && <span className="truncate">Master Akun</span>}
+              <NavLink
+                to="/accounts/users"
+                onClick={onCloseMobile}
+                title="Master Akun"
+                className={directLinkClass}
+              >
+                <Users className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                {!isCollapsed && <span className="truncate">Master Akun</span>}
               </NavLink>
             )}
 
-            <NavLink to="/accounts/settings" title="Settings" className={directLinkClass}>
-              <Settings className="w-4 h-4 shrink-0" />
-              {!collapsed && <span className="truncate">Settings</span>}
+            <NavLink
+              to="/accounts/settings"
+              onClick={onCloseMobile}
+              title="Settings"
+              className={directLinkClass}
+            >
+              <Settings className="w-4 h-4 shrink-0 text-slate-600" />
+              {!isCollapsed && <span className="truncate">Settings</span>}
             </NavLink>
           </div>
         </nav>
@@ -251,7 +316,7 @@ export const Sidebar: React.FC = () => {
 
       {/* Footer Sidebar */}
       <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between">
-        {!collapsed && (
+        {!isCollapsed && (
           <span className="text-[11px] font-semibold text-slate-500 truncate">{user?.role_display}</span>
         )}
         <div className="flex items-center gap-1.5 mx-auto">

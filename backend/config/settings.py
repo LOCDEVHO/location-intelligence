@@ -74,8 +74,8 @@ DATABASES = {
         "PASSWORD": os.getenv("MASTER_TOKO_DB_PASS"),
         "HOST": os.getenv("MASTER_TOKO_DB_HOST"),
         "PORT": os.getenv("MASTER_TOKO_DB_PORT", "5432"),
-        "OPTIONS": {"sslmode": "require"},
-        "CONN_MAX_AGE": 60,
+        "OPTIONS": {"sslmode": "require", "connect_timeout": 10, "prepare_threshold": None},
+        "CONN_MAX_AGE": 0,
     },
 }
 
@@ -88,7 +88,7 @@ if os.getenv("BUKA_TOKO_DB_PASS") and not os.getenv("BUKA_TOKO_DB_PASS").startsw
         "PASSWORD": os.getenv("BUKA_TOKO_DB_PASS"),
         "HOST": os.getenv("BUKA_TOKO_DB_HOST"),
         "PORT": os.getenv("BUKA_TOKO_DB_PORT", "5432"),
-        "OPTIONS": {"sslmode": "require"},
+        "OPTIONS": {"sslmode": "require", "connect_timeout": 10, "prepare_threshold": None},
         "CONN_MAX_AGE": 60,
     }
 
