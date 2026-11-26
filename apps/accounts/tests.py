@@ -214,11 +214,11 @@ class AuthenticationFlowTests(TestCase):
 
     def test_anonymous_user_redirected_to_login_from_protected_routes(self):
         protected_urls = [
-            reverse("dashboard:index"),
+            reverse("dashboard:resume"),
             reverse("accounts:settings"),
             reverse("accounts:user_list"),
-            reverse("master_toko:index"),
-            reverse("master_buka_toko:index"),
+            reverse("master_toko:store_overview"),
+            reverse("master_buka_toko:edit"),
         ]
         login_url = reverse("accounts:login")
         for url in protected_urls:
@@ -228,18 +228,17 @@ class AuthenticationFlowTests(TestCase):
                 self.assertIn(login_url, response.url)
 
     @patch("apps.dashboard.views.get_resume_new_store_performance", return_value=MOCK_EMPTY_NEW_STORE)
-    @patch("apps.dashboard.views.get_user_hierarchy_scope", return_value=MOCK_SCOPE_BDG)
     def test_login_success_and_authenticated_user_redirected_from_login_page(self, *_mocks):
         login_url = reverse("accounts:login")
         response = self.client.post(
             login_url,
             {"username": "admin01", "password": self.password},
         )
-        self.assertRedirects(response, reverse("dashboard:index"))
+        self.assertRedirects(response, reverse("dashboard:resume"))
         self.assertTrue(response.wsgi_request.user.is_authenticated)
 
         get_login_again = self.client.get(login_url)
-        self.assertRedirects(get_login_again, reverse("dashboard:index"))
+        self.assertRedirects(get_login_again, reverse("dashboard:resume"))
 
     def test_login_fails_for_wrong_password_or_inactive_user(self):
         login_url = reverse("accounts:login")
@@ -317,9 +316,8 @@ class RBACAccessAndSidebarTests(TestCase):
                     self.assertEqual(res.status_code, 403)
 
     @patch("apps.dashboard.views.get_resume_new_store_performance", return_value=MOCK_EMPTY_NEW_STORE)
-    @patch("apps.dashboard.views.get_user_hierarchy_scope", return_value=MOCK_SCOPE_BDG)
     def test_sidebar_menu_visibility_per_role(self, *_mocks):
-        dashboard_url = reverse("dashboard:index")
+        dashboard_url = reverse("dashboard:resume")
         master_akun_url = reverse("accounts:user_list")
         settings_url = reverse("accounts:settings")
 
@@ -406,7 +404,6 @@ class AccountSettingsTests(TestCase):
         self.assertEqual(self.user.password, old_hash)
 
     @patch("apps.dashboard.views.get_resume_new_store_performance", return_value=MOCK_EMPTY_NEW_STORE)
-    @patch("apps.dashboard.views.get_user_hierarchy_scope", return_value={"allowed_branches": ["SBY"], "branch_map": {"SBY": "SURABAYA"}})
     def test_update_password_retains_active_session_and_invalidates_old_password(self, *_mocks):
         self.client.force_login(self.user)
         new_password = "NewStrongPassword@2026"
@@ -422,7 +419,7 @@ class AccountSettingsTests(TestCase):
         )
         self.assertRedirects(res, self.settings_url)
 
-        dash_res = self.client.get(reverse("dashboard:index"))
+        dash_res = self.client.get(reverse("dashboard:resume"))
         self.assertEqual(dash_res.status_code, 200)
 
         self.user.refresh_from_db()

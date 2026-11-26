@@ -11,6 +11,15 @@ from apps.master_toko.models import Branch, FactSpdMonthly, ResumePerformance, S
 from apps.master_toko.services.spd_csv_updater import process_spd_csv_upload
 
 
+from django.contrib.auth.mixins import LoginRequiredMixin
+
+
+class StoreOverviewView(LoginRequiredMixin, View):
+    """Halaman Store Overview (Peta & Daftar Toko)."""
+
+    def get(self, request):
+        return render(request, "dashboard/index.html", {"section_title": "Master Toko — Store Overview"})
+
 class MasterTokoAdminResumeView(AdminOrSuperadminRequiredMixin, View):
     """Sub-menu 1: Input & Manajemen ResumePerformance (SQLite default)."""
 

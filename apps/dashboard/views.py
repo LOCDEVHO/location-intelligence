@@ -14,7 +14,7 @@ class DashboardResumeView(LoginRequiredMixin, View):
 
     def get(self, request):
         trend_data = get_resume_trend_pivot()
-        new_store_data = get_resume_new_store_performance()  # Bebas hierarki (Nasional)
+        new_store_data = get_resume_new_store_performance()
 
         context = {
             "trend_data": trend_data,
@@ -22,3 +22,11 @@ class DashboardResumeView(LoginRequiredMixin, View):
             "new_store": new_store_data,
         }
         return render(request, self.template_name, context)
+
+
+class DashboardPlaceholderView(LoginRequiredMixin, View):
+    """Placeholder sementara sebelum Sub-Phase 4C Overview/Breakdown/Trend dibangun."""
+    section_title = "Dashboard"
+
+    def get(self, request):
+        return render(request, "dashboard/index.html", {"section_title": self.section_title})

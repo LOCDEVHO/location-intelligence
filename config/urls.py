@@ -3,7 +3,7 @@ from django.shortcuts import redirect
 from django.urls import include, path
 
 urlpatterns = [
-    path("", lambda request: redirect("dashboard:index"), name="root"),
+    path("", lambda request: redirect("dashboard:resume"), name="root"),
     path("django-admin/", admin.site.urls),
     path("accounts/", include("apps.accounts.urls")),
     path("dashboard/", include("apps.dashboard.urls")),

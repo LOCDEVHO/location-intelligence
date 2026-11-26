@@ -97,7 +97,7 @@ AUTH_USER_MODEL = "accounts.User"
 
 # Auth Redirects
 LOGIN_URL = "accounts:login"
-LOGIN_REDIRECT_URL = "dashboard:index"
+LOGIN_REDIRECT_URL = "dashboard:resume"
 LOGOUT_REDIRECT_URL = "accounts:login"
 
 # Django REST Framework
