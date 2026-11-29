@@ -1,3 +1,5 @@
+import { StoreOverviewPage } from './pages/master_toko/StoreOverviewPage';
+import { StoreDetailPage } from './pages/master_toko/StoreDetailPage';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { MainLayout } from './components/layout/MainLayout';
@@ -8,6 +10,7 @@ import { DashboardResumePage } from './pages/dashboard/DashboardResumePage';
 import { DashboardPlaceholder } from './pages/dashboard/DashboardPlaceholder';
 import { OverviewPage } from './pages/dashboard/OverviewPage';
 import { TrendPage } from './pages/dashboard/TrendPage';
+import { BreakdownPage } from './pages/dashboard/BreakdownPage';
 
 export function App() {
   return (
@@ -20,9 +23,12 @@ export function App() {
             <Route path="/" element={<Navigate to="/dashboard/resume" replace />} />
             <Route path="/dashboard/resume" element={<DashboardResumePage />} />
             <Route path="/dashboard/overview" element={<OverviewPage />} />
-            <Route path="/dashboard/breakdown" element={<DashboardPlaceholder title="Dashboard — Breakdown" />} />
+            <Route path="/stores" element={<StoreOverviewPage />} />
+          <Route path="/stores/:kdtk" element={<StoreDetailPage />} />
+          <Route path="/master-toko/overview" element={<StoreOverviewPage />} />
+          <Route path="/dashboard/breakdown" element={<BreakdownPage />} />
             <Route path="/dashboard/trend" element={<TrendPage />} />
-            <Route path="/store-overview" element={<DashboardPlaceholder title="Store Overview" />} />
+            <Route path="/store-overview" element={<StoreOverviewPage />} />
             <Route path="/master-toko/admin/resume" element={<DashboardPlaceholder title="Admin — Resume Performance" />} />
             <Route path="/master-toko/admin/store" element={<DashboardPlaceholder title="Admin — Edit Master Toko" />} />
             <Route path="/master-toko/admin/spd" element={<DashboardPlaceholder title="Admin — Upload CSV SPD" />} />

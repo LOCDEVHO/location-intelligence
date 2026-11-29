@@ -68,3 +68,18 @@ class DashboardTrendAPIView(APIView):
             n_periode=6,
         )
         return Response(data)
+
+
+from apps.master_toko.services.analytics import get_dashboard_breakdown_data
+
+
+class DashboardBreakdownAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        data = get_dashboard_breakdown_data(
+            user=request.user,
+            periode_spd=request.query_params.get("periode_spd"),
+            bulan_go_list=request.query_params.getlist("bulan_go"),
+        )
+        return Response(data)
