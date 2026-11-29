@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarElement,
   CategoryScale,
@@ -13,8 +13,9 @@ import {
   type ChartOptions,
 } from 'chart.js';
 import { Chart } from 'react-chartjs-2';
-import { Check, Filter, Lock, RefreshCw, X } from 'lucide-react';
+import { Check, Filter, Lock, X } from 'lucide-react';
 import apiClient from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { LoadingModal } from '../../components/layout/LoadingModal';
 
 ChartJS.register(
@@ -69,17 +70,43 @@ const formatMonthLabel = (isoDate: string) => {
 };
 
 export const TrendPage: React.FC = () => {
+  const { user, isLoading: authLoading } = useAuth();
   const [data, setData] = useState<TrendResponse | null>(null);
-  const [selectedHier, setSelectedHier] = useState<Record<HierarchyLevel, string[]>>({
+
+  // Draft filter states (baru dieksekusi ke API saat tombol Filter diklik)
+  const [draftHier, setDraftHier] = useState<Record<HierarchyLevel, string[]>>({
     SM: [],
     RLM: [],
     LOCAM: [],
     CABANG: [],
   });
-  const [selectedBulanGo, setSelectedBulanGo] = useState<string[]>([]);
+  const [draftBulanGo, setDraftBulanGo] = useState<string[]>([]);
+
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  const filterBarRef = useRef<HTMLDivElement | null>(null);
+
+  // Tutup dropdown saat klik di luar area filter bar atau tekan Escape
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (filterBarRef.current && !filterBarRef.current.contains(e.target as Node)) {
+        setOpenDropdown(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenDropdown(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   const fetchTrend = useCallback(
     async (
@@ -100,7 +127,11 @@ export const TrendPage: React.FC = () => {
         const res = await apiClient.get<TrendResponse>(`/dashboard/trend/${qs ? `?${qs}` : ''}`);
         setData(res.data);
       } catch (err: any) {
-        setError(err?.response?.data?.detail || 'Gagal memuat data Dashboard Trend.');
+        if (err?.response?.status === 401) {
+          setError('Sesi login tidak valid atau kedaluwarsa (401 Unauthorized). Silakan login ulang.');
+        } else {
+          setError(err?.response?.data?.detail || 'Gagal memuat data Dashboard Trend.');
+        }
       } finally {
         setLoading(false);
       }
@@ -108,51 +139,57 @@ export const TrendPage: React.FC = () => {
     []
   );
 
+  // Initial load saat user siap (menggunakan default kosong = semua scope)
   useEffect(() => {
-    fetchTrend(selectedHier, selectedBulanGo);
-  }, []);
+    if (!authLoading && user) {
+      fetchTrend(
+        { SM: [], RLM: [], LOCAM: [], CABANG: [] },
+        []
+      );
+    }
+  }, [authLoading, user, fetchTrend]);
 
   const toggleHierarchyItem = (level: HierarchyLevel, value: string) => {
-    const current = selectedHier[level];
+    const current = draftHier[level];
     const updatedList = current.includes(value)
       ? current.filter((item) => item !== value)
       : [...current, value].sort();
 
     const nextHier: Record<HierarchyLevel, string[]> = {
-      ...selectedHier,
+      ...draftHier,
       [level]: updatedList,
       ...(level === 'SM' ? { RLM: [], LOCAM: [], CABANG: [] } : {}),
       ...(level === 'RLM' ? { LOCAM: [], CABANG: [] } : {}),
       ...(level === 'LOCAM' ? { CABANG: [] } : {}),
     };
 
-    setSelectedHier(nextHier);
-    fetchTrend(nextHier, selectedBulanGo);
+    setDraftHier(nextHier);
   };
 
   const clearHierarchyLevel = (level: HierarchyLevel) => {
     const nextHier: Record<HierarchyLevel, string[]> = {
-      ...selectedHier,
+      ...draftHier,
       [level]: [],
       ...(level === 'SM' ? { RLM: [], LOCAM: [], CABANG: [] } : {}),
       ...(level === 'RLM' ? { LOCAM: [], CABANG: [] } : {}),
       ...(level === 'LOCAM' ? { CABANG: [] } : {}),
     };
-    setSelectedHier(nextHier);
-    fetchTrend(nextHier, selectedBulanGo);
+    setDraftHier(nextHier);
   };
 
   const toggleBulanGo = (bulan: string) => {
-    const next = selectedBulanGo.includes(bulan)
-      ? selectedBulanGo.filter((b) => b !== bulan)
-      : [...selectedBulanGo, bulan].sort();
-    setSelectedBulanGo(next);
-    fetchTrend(selectedHier, next);
+    setDraftBulanGo((prev) =>
+      prev.includes(bulan) ? prev.filter((b) => b !== bulan) : [...prev, bulan].sort()
+    );
   };
 
   const clearBulanGo = () => {
-    setSelectedBulanGo([]);
-    fetchTrend(selectedHier, []);
+    setDraftBulanGo([]);
+  };
+
+  const handleApplyFilter = () => {
+    setOpenDropdown(null);
+    fetchTrend(draftHier, draftBulanGo);
   };
 
   const chartData: ChartData<'bar' | 'line', (number | null)[], string> = useMemo(() => {
@@ -278,7 +315,7 @@ export const TrendPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <LoadingModal
-        isOpen={loading}
+        isOpen={loading || authLoading}
         title="Memuat Dashboard Trend"
         subtitle="Mengolah tren pencapaian 6 periode terakhir..."
       />
@@ -295,7 +332,7 @@ export const TrendPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-end gap-2.5">
+          <div ref={filterBarRef} className="flex flex-wrap items-end gap-2.5">
             {data?.role === 'CABANG' && data?.locked_branch && (
               <div className="flex flex-col">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
@@ -310,7 +347,7 @@ export const TrendPage: React.FC = () => {
 
             {filterLevels.map((lvl) => {
               const options = data?.hierarchy_options?.[lvl] || [];
-              const selected = selectedHier[lvl];
+              const selected = draftHier[lvl];
               const isOpen = openDropdown === lvl;
 
               return (
@@ -351,20 +388,26 @@ export const TrendPage: React.FC = () => {
                       >
                         Semua {lvl} (ALL)
                       </button>
-                      {options.map((opt) => {
-                        const checked = selected.includes(opt);
-                        return (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() => toggleHierarchyItem(lvl, opt)}
-                            className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
-                          >
-                            <span>{opt}</span>
-                            {checked && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
-                          </button>
-                        );
-                      })}
+                      {options.length === 0 ? (
+                        <div className="px-2.5 py-2 text-xs text-slate-400">
+                          Tidak ada data {lvl}
+                        </div>
+                      ) : (
+                        options.map((opt) => {
+                          const checked = selected.includes(opt);
+                          return (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() => toggleHierarchyItem(lvl, opt)}
+                              className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                            >
+                              <span>{opt}</span>
+                              {checked && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
+                            </button>
+                          );
+                        })
+                      )}
                     </div>
                   )}
                 </div>
@@ -382,11 +425,11 @@ export const TrendPage: React.FC = () => {
               >
                 <span className="flex items-center gap-1.5 truncate">
                   <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  {selectedBulanGo.length === 0
+                  {draftBulanGo.length === 0
                     ? 'Semua Bulan GO'
-                    : `${selectedBulanGo.length} Bulan GO`}
+                    : `${draftBulanGo.length} Bulan GO`}
                 </span>
-                {selectedBulanGo.length > 0 && (
+                {draftBulanGo.length > 0 && (
                   <span
                     onClick={(e) => {
                       e.stopPropagation();
@@ -412,7 +455,7 @@ export const TrendPage: React.FC = () => {
                     Semua Bulan GO (ALL)
                   </button>
                   {(data?.bulan_go_options || []).map((b) => {
-                    const checked = selectedBulanGo.includes(b);
+                    const checked = draftBulanGo.includes(b);
                     return (
                       <button
                         key={b}
@@ -431,11 +474,11 @@ export const TrendPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => fetchTrend(selectedHier, selectedBulanGo)}
-              className="h-9 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              onClick={handleApplyFilter}
+              className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-[#0066B3] px-4 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Refresh
+              <Filter className="w-3.5 h-3.5" />
+              Filter
             </button>
           </div>
         </div>

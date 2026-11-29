@@ -61,6 +61,24 @@ def resolve_hierarchy_rows(user: User) -> tuple[list[dict], list[str]]:
     raw_rows = []
     mapped_branches = set()
 
+    # Daftarkan kombinasi SM -> RLM -> LOCAM terdaftar agar dropdown filter Trend selalu terisi
+    for u in all_users:
+        if u["role"] in ("SM", "RLM", "LOCAM"):
+            chain_u = {"SM": "-", "RLM": "-", "LOCAM": "-", "CABANG": ""}
+            chain_u[u["role"]] = u["username"].strip().upper()
+            curr_mgr_id = u["manager_id"]
+            visited = {u["nik"]}
+            while curr_mgr_id and curr_mgr_id not in visited:
+                visited.add(curr_mgr_id)
+                mgr = user_by_nik.get(curr_mgr_id)
+                if not mgr:
+                    break
+                if mgr["role"] in ("SM", "RLM", "LOCAM"):
+                    chain_u[mgr["role"]] = mgr["username"].strip().upper()
+                curr_mgr_id = mgr["manager_id"]
+            raw_rows.append(chain_u)
+
+    # Daftarkan setiap akun CABANG dan rantai atasannya
     for u in all_users:
         if u["role"] != User.RoleChoices.CABANG:
             continue
@@ -85,6 +103,7 @@ def resolve_hierarchy_rows(user: User) -> tuple[list[dict], list[str]]:
 
         raw_rows.append(chain)
 
+    # Tambahkan cabang dari master_toko_db yang belum memiliki akun user CABANG
     for b_code in sorted(valid_db_branches - mapped_branches):
         raw_rows.append({"SM": "-", "RLM": "-", "LOCAM": "-", "CABANG": b_code})
 
@@ -129,6 +148,7 @@ def get_filter_period_options(allowed_branches: list[str]) -> dict:
         )
         periode_options = [r[0].strftime("%Y-%m-%d") for r in cursor.fetchall() if r[0]]
 
+        # Hanya 12 bulan terakhir dari kolom tglbuka (tglgo)
         cursor.execute(
             """
             SELECT DISTINCT DATE_TRUNC('month', sp.tglbuka)::date AS bulan_go
@@ -141,7 +161,7 @@ def get_filter_period_options(allowed_branches: list[str]) -> dict:
               AND sp.tglbuka IS NOT NULL
               AND TRIM(sl.branch_id) = ANY(%s)
             ORDER BY bulan_go DESC
-            LIMIT 36
+            LIMIT 12
             """,
             [allowed_branches],
         )
@@ -159,11 +179,20 @@ def get_dashboard_overview_data(
     bulan_go_list: list[str] | None = None,
 ) -> dict:
     scoped_rows, levels_to_show = resolve_hierarchy_rows(user)
-    allowed_branches = sorted({r["CABANG"] for r in scoped_rows if r["CABANG"]})
+    branch_rows = [r for r in scoped_rows if r["CABANG"]]
+    allowed_branches = sorted({r["CABANG"] for r in branch_rows})
 
     filter_options = get_filter_period_options(allowed_branches)
     periode_clean = normalize_single_month(periode_spd)
-    bulan_go_clean = normalize_month_list(bulan_go_list)
+
+    raw_go = [str(v).strip().upper() for v in (bulan_go_list or []) if str(v).strip()]
+    if "ALL" in raw_go:
+        bulan_go_clean = []
+    elif raw_go:
+        bulan_go_clean = normalize_month_list(bulan_go_list)
+    else:
+        # Default: rentang 6 bulan terakhir dari bulan tglgo terbaru
+        bulan_go_clean = sorted(filter_options["bulan_go_options"][:6])
 
     if not allowed_branches:
         return {
@@ -248,7 +277,7 @@ def get_dashboard_overview_data(
     if not resolved_periode and filter_options["periode_options"]:
         resolved_periode = filter_options["periode_options"][0]
 
-    hier_by_cabang = {r["CABANG"]: r for r in scoped_rows}
+    hier_by_cabang = {r["CABANG"]: r for r in branch_rows}
     level_group_cols = {
         "SM": ["SM"],
         "RLM": ["SM", "RLM"],
@@ -260,7 +289,7 @@ def get_dashboard_overview_data(
     for lvl in levels_to_show:
         g_cols = level_group_cols[lvl]
         agg_map = {}
-        for r in scoped_rows:
+        for r in branch_rows:
             key = tuple(r[c] for c in g_cols)
             if key not in agg_map:
                 agg_map[key] = {
@@ -293,8 +322,10 @@ def get_dashboard_overview_data(
             for k_metric in tot_summary:
                 tot_summary[k_metric] += item[k_metric]
 
+        # Urutkan: baris dengan jumlah toko > 0 diurutkan % OVER ASC (TOTAL DESC), toko == 0 di paling bawah
         rows_out.sort(
             key=lambda x: (
+                1 if x["total"] == 0 else 0,
                 x["pct_over_num"],
                 -x["total"],
                 tuple(x[c] for c in g_cols),
@@ -497,160 +528,157 @@ def get_dashboard_trend_data(
 
 def get_resume_trend_pivot() -> dict:
     """
-    Mengambil data ResumePerformance dari SQLite (default) dan menyusunnya
-    menjadi pivot per tahun (Jan - Dec) untuk tabel & grafik tren halaman Resume.
+    Mengubah unpivoted table ResumePerformance menjadi struktur Chart + Tabel Pivot Jan-Dec
+    yang cocok 100% dengan TrendData di DashboardResumePage.tsx.
     """
-    records = ResumePerformance.objects.using("default").order_by("periode")
-    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    yearly_map = defaultdict(lambda: [None] * 12)
+    qs = ResumePerformance.objects.using("default").order_by("periode")
+    years_set = set()
+    data_map = {}
 
-    for rec in records:
-        yr = rec.periode.year
-        m_idx = rec.periode.month - 1
-        yearly_map[yr][m_idx] = float(rec.perf)
+    for item in qs:
+        yr = item.periode.year
+        mo = item.periode.month
+        years_set.add(yr)
+        data_map[(yr, mo)] = float(item.perf)
 
-    years = sorted(yearly_map.keys())
-    rows = []
+    years = sorted(years_set)
+    month_labels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    table_rows = []
+    chart_series = []
+
     for yr in years:
-        vals = yearly_map[yr]
-        valid_vals = [v for v in vals if v is not None]
-        avg_val = round(sum(valid_vals) / len(valid_vals), 1) if valid_vals else None
-        rows.append({
-            "year": yr,
-            "values": vals,
-            "avg": avg_val,
-        })
+        row_values = []
+        for m_idx in range(1, 13):
+            val = data_map.get((yr, m_idx))
+            row_values.append(round(val) if val is not None else None)
+        table_rows.append({"year": yr, "values": row_values})
+        chart_series.append({"year": yr, "data": [data_map.get((yr, m)) for m in range(1, 13)]})
 
     return {
-        "months": months,
-        "rows": rows,
-        "chart_series": [
-            {"year": r["year"], "data": r["values"]}
-            for r in rows
-        ],
+        "years": years,
+        "month_labels": month_labels,
+        "table_rows": table_rows,
+        "chart_series": chart_series,
     }
 
 
 def get_resume_new_store_performance(allowed_branches: list[str] | None = None) -> dict:
     """
-    Menghitung performa toko baru usia 1-6 bulan (Nasional) untuk halaman Dashboard Resume.
+    Menghitung tabel Resume Performance New Store (Usia 1-6 Bulan) dari master_toko_db.
     """
-    query = """
-    WITH latest_periods AS (
+    if allowed_branches is not None and not allowed_branches:
+        return {"spd_periode": None, "pnl_periode": None, "rows": [], "total": None}
+
+    branch_filter_sql = ""
+    params = []
+    if allowed_branches is not None:
+        branch_filter_sql = "AND TRIM(sl.branch_id) = ANY(%s)"
+        params.append(allowed_branches)
+
+    sql = f"""
+    WITH ref AS (
         SELECT
-            (SELECT MAX(periode) FROM fact_spd_monthly) AS spd_periode,
-            (SELECT MAX(periode) FROM fact_pnl) AS pnl_periode
+            (SELECT MAX(periode) FROM public.fact_spd_monthly) AS spd_per,
+            (SELECT MAX(periode) FROM public.fact_pnl) AS pnl_per
     ),
-    eligible_stores AS (
+    base_stores AS (
         SELECT
             sp.kdtk,
-            DATE_TRUNC('month', sp.tglbuka)::date AS bulan_go,
+            DATE_TRUNC('month', sp.tglbuka)::date AS open_month,
             COALESCE(sp.spdrab, 0) AS spdrab,
-            lp.spd_periode,
-            lp.pnl_periode,
+            COALESCE(spd.spd, 0) AS spd,
+            pnl.pnl AS pnl_val,
+            r.spd_per,
+            r.pnl_per,
             (
-                (EXTRACT(YEAR FROM lp.spd_periode) - EXTRACT(YEAR FROM DATE_TRUNC('month', sp.tglbuka)::date)) * 12
-                + (EXTRACT(MONTH FROM lp.spd_periode) - EXTRACT(MONTH FROM DATE_TRUNC('month', sp.tglbuka)::date))
-                + 1
+                (EXTRACT(YEAR FROM (r.spd_per + INTERVAL '1 month')) - EXTRACT(YEAR FROM DATE_TRUNC('month', sp.tglbuka))) * 12
+                + (EXTRACT(MONTH FROM (r.spd_per + INTERVAL '1 month')) - EXTRACT(MONTH FROM DATE_TRUNC('month', sp.tglbuka)))
             )::int AS usia_bulan
-        FROM store_profile sp
-        JOIN store_location sl ON sp.loc_id = sl.loc_id
-        CROSS JOIN latest_periods lp
+        FROM public.store_profile sp
+        JOIN public.store_location sl ON sp.loc_id = sl.loc_id
+        CROSS JOIN ref r
+        LEFT JOIN public.fact_spd_monthly spd ON sp.kdtk = spd.kdtk AND spd.periode = r.spd_per
+        LEFT JOIN public.fact_pnl pnl ON sp.kdtk = pnl.kdtk AND pnl.periode = r.pnl_per
         WHERE sl.status = 'ACTIVE'
           AND sp.is_current = TRUE
           AND sp.store_format = 'REG'
           AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
           AND sp.tglbuka IS NOT NULL
-    ),
-    filtered_stores AS (
-        SELECT
-            es.*,
-            COALESCE(spd.spd, 0) AS spd_val,
-            COALESCE(pnl.net_income, 0) AS pnl_val
-        FROM eligible_stores es
-        LEFT JOIN fact_spd_monthly spd
-            ON es.kdtk = spd.kdtk AND spd.periode = es.spd_periode
-        LEFT JOIN fact_pnl pnl
-            ON es.kdtk = pnl.kdtk AND pnl.periode = es.pnl_periode
-        WHERE es.usia_bulan BETWEEN 1 AND 6
+          {branch_filter_sql}
     )
     SELECT
+        open_month,
         usia_bulan,
-        MAX(bulan_go) AS bulan_go,
-        MAX(spd_periode) AS spd_periode,
-        MAX(pnl_periode) AS pnl_periode,
-        COUNT(*) FILTER (WHERE spd_val > spdrab)::int AS spd_over,
-        COUNT(*) FILTER (WHERE spd_val <= spdrab)::int AS spd_under,
-        COUNT(*) FILTER (WHERE pnl_val > 0)::int AS pnl_profit,
-        COUNT(*) FILTER (WHERE pnl_val <= 0)::int AS pnl_loss,
-        COUNT(*) FILTER (WHERE spd_val > spdrab AND pnl_val > 0)::int AS k1,
-        COUNT(*) FILTER (WHERE spd_val <= spdrab AND pnl_val > 0)::int AS k2,
-        COUNT(*) FILTER (WHERE spd_val <= spdrab AND pnl_val <= 0)::int AS k3,
-        COUNT(*) FILTER (WHERE spd_val > spdrab AND pnl_val <= 0)::int AS k4,
-        COUNT(*)::int AS total_toko
-    FROM filtered_stores
-    GROUP BY usia_bulan
-    ORDER BY usia_bulan ASC;
+        MAX(spd_per) AS spd_per,
+        MAX(pnl_per) AS pnl_per,
+        COUNT(*) FILTER (WHERE spd > spdrab)::int AS spd_over,
+        COUNT(*) FILTER (WHERE spd <= spdrab)::int AS spd_under,
+        COUNT(*)::int AS spd_total,
+        COUNT(*) FILTER (WHERE pnl_val IS NOT NULL AND pnl_val >= 0)::int AS pnl_profit,
+        COUNT(*) FILTER (WHERE pnl_val IS NOT NULL AND pnl_val < 0)::int AS pnl_loss,
+        COUNT(*) FILTER (WHERE pnl_val IS NOT NULL)::int AS pnl_total,
+        COUNT(*) FILTER (WHERE pnl_val IS NOT NULL AND spd > spdrab AND pnl_val >= 0)::int AS k1,
+        COUNT(*) FILTER (WHERE pnl_val IS NOT NULL AND spd <= spdrab AND pnl_val >= 0)::int AS k2,
+        COUNT(*) FILTER (WHERE pnl_val IS NOT NULL AND spd > spdrab AND pnl_val < 0)::int AS k3,
+        COUNT(*) FILTER (WHERE pnl_val IS NOT NULL AND spd <= spdrab AND pnl_val < 0)::int AS k4
+    FROM base_stores
+    WHERE usia_bulan BETWEEN 1 AND 6
+    GROUP BY open_month, usia_bulan
+    ORDER BY usia_bulan DESC, open_month ASC;
     """
 
+    with connections["master_toko_db"].cursor() as cursor:
+        cursor.execute(sql, params)
+        raw_rows = cursor.fetchall()
+
+    if not raw_rows:
+        return {"spd_periode": None, "pnl_periode": None, "rows": [], "total": None}
+
+    spd_per = raw_rows[0][2]
+    pnl_per = raw_rows[0][3]
+
     rows = []
-    spd_periode = None
-    pnl_periode = None
     tot = {
-        "spd_over": 0, "spd_under": 0,
-        "pnl_profit": 0, "pnl_loss": 0,
+        "spd_over": 0, "spd_under": 0, "spd_total": 0,
+        "pnl_profit": 0, "pnl_loss": 0, "pnl_total": 0,
         "k1": 0, "k2": 0, "k3": 0, "k4": 0,
-        "total": 0,
     }
 
-    with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(query)
-        for r in cursor.fetchall():
-            usia = r[0]
-            b_go = r[1]
-            if r[2]:
-                spd_periode = r[2]
-            if r[3]:
-                pnl_periode = r[3]
+    for r in raw_rows:
+        open_m, usia, _, _, s_over, s_under, s_tot, p_prof, p_loss, p_tot, k1, k2, k3, k4 = r
+        k_tot = k1 + k2 + k3 + k4
 
-            s_over, s_under = r[4] or 0, r[5] or 0
-            p_prof, p_loss = r[6] or 0, r[7] or 0
-            k1, k2, k3, k4 = r[8] or 0, r[9] or 0, r[10] or 0, r[11] or 0
-            total_row = r[12] or 0
+        row_dict = {
+            "bulan_opening": open_m.strftime("%B %Y").upper(),
+            "usia_label": f"{usia} BULAN",
+            "spd_over": s_over,
+            "spd_under": s_under,
+            "spd_total": s_tot,
+            "spd_pct_over": round(s_over * 100.0 / s_tot) if s_tot else 0,
+            "pnl_profit": p_prof,
+            "pnl_loss": p_loss,
+            "pnl_total": p_tot,
+            "pnl_pct_profit": round(p_prof * 100.0 / p_tot) if p_tot else 0,
+            "k1": k1,
+            "k2": k2,
+            "k3": k3,
+            "k4": k4,
+            "k_total": k_tot,
+        }
+        rows.append(row_dict)
 
-            rows.append({
-                "usia_bulan": usia,
-                "bulan_opening": b_go.strftime("%b %Y").upper() if b_go else "-",
-                "spd_over": s_over,
-                "spd_under": s_under,
-                "pct_spd_over": round((s_over * 100.0 / total_row), 1) if total_row > 0 else 0.0,
-                "pnl_profit": p_prof,
-                "pnl_loss": p_loss,
-                "pct_pnl_profit": round((p_prof * 100.0 / total_row), 1) if total_row > 0 else 0.0,
-                "k1": k1,
-                "k2": k2,
-                "k3": k3,
-                "k4": k4,
-                "total": total_row,
-            })
+        for key in tot:
+            tot[key] += row_dict[key]
 
-            tot["spd_over"] += s_over
-            tot["spd_under"] += s_under
-            tot["pnl_profit"] += p_prof
-            tot["pnl_loss"] += p_loss
-            tot["k1"] += k1
-            tot["k2"] += k2
-            tot["k3"] += k3
-            tot["k4"] += k4
-            tot["total"] += total_row
-
-    tot_cnt = tot["total"]
-    tot["pct_spd_over"] = round((tot["spd_over"] * 100.0 / tot_cnt), 1) if tot_cnt > 0 else 0.0
-    tot["pct_pnl_profit"] = round((tot["pnl_profit"] * 100.0 / tot_cnt), 1) if tot_cnt > 0 else 0.0
+    tot_k = tot["k1"] + tot["k2"] + tot["k3"] + tot["k4"]
+    tot["spd_pct_over"] = round(tot["spd_over"] * 100.0 / tot["spd_total"]) if tot["spd_total"] else 0
+    tot["pnl_pct_profit"] = round(tot["pnl_profit"] * 100.0 / tot["pnl_total"]) if tot["pnl_total"] else 0
+    tot["k_total"] = tot_k
 
     return {
-        "spd_periode": spd_periode,
-        "pnl_periode": pnl_periode,
+        "spd_periode": spd_per,
+        "pnl_periode": pnl_per,
         "rows": rows,
-        "total": tot if rows else None,
+        "total": tot,
     }

@@ -68,8 +68,8 @@ interface NewStoreTotal {
 }
 
 interface ResumeResponse {
-  trend_data: TrendData;
-  new_store: {
+  trend_data?: TrendData;
+  new_store?: {
     spd_periode: string | null;
     pnl_periode: string | null;
     rows: NewStoreRow[];
@@ -78,7 +78,7 @@ interface ResumeResponse {
   supabase_error?: string | null;
 }
 
-function formatMonthYearUpper(isoDate: string | null): string {
+function formatMonthYearUpper(isoDate: string | null | undefined): string {
   if (!isoDate) return '-';
   const dt = new Date(`${isoDate}T00:00:00`);
   if (Number.isNaN(dt.getTime())) return isoDate;
@@ -95,12 +95,30 @@ export const DashboardResumePage: React.FC = () => {
     setErrorMsg(null);
     try {
       const res = await apiClient.get<ResumeResponse>('/dashboard/resume/');
-      setData(res.data);
-      if (res.data.supabase_error) {
-        setErrorMsg(`Koneksi Supabase Master Toko gagal: ${res.data.supabase_error}`);
+      const payload = res.data;
+
+      if (!payload || typeof payload !== 'object') {
+        setData(null);
+        setErrorMsg('Format respons API Dashboard Resume tidak valid.');
+        return;
       }
-    } catch {
-      setErrorMsg('Gagal memuat data Dashboard Resume. Pastikan server backend Django aktif.');
+
+      setData(payload);
+
+      if (payload.supabase_error) {
+        setErrorMsg(`Koneksi Supabase Master Toko gagal: ${payload.supabase_error}`);
+      } else if (!payload.trend_data || !payload.new_store) {
+        setErrorMsg('Struktur data Dashboard Resume dari backend belum lengkap.');
+      }
+    } catch (err: unknown) {
+      setData(null);
+      const axiosErr = err as { response?: { data?: { detail?: string } } };
+      const detail = axiosErr?.response?.data?.detail;
+      setErrorMsg(
+        detail
+          ? `Gagal memuat data Dashboard Resume: ${detail}`
+          : 'Gagal memuat data Dashboard Resume. Pastikan server backend Django aktif dan sesi login valid.'
+      );
     } finally {
       setLoading(false);
     }
@@ -110,10 +128,26 @@ export const DashboardResumePage: React.FC = () => {
     fetchResume();
   }, []);
 
-  const chartData = useMemo(() => {
-    const series = data?.trend_data.chart_series || [];
-    const labels = data?.trend_data.month_labels || [];
+  const chartSeries = data?.trend_data?.chart_series ?? [];
+  const tableRows = data?.trend_data?.table_rows ?? [];
+  const monthLabels = data?.trend_data?.month_labels ?? [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const newStoreRows = data?.new_store?.rows ?? [];
+  const newStoreTotal = data?.new_store?.total ?? null;
 
+  const chartData = useMemo(() => {
     const palette = [
       { border: '#856404', bg: '#856404', dash: [] as number[] },
       { border: '#0079C2', bg: '#0079C2', dash: [] as number[] },
@@ -122,12 +156,12 @@ export const DashboardResumePage: React.FC = () => {
     ];
 
     return {
-      labels,
-      datasets: series.map((item, idx) => {
+      labels: monthLabels,
+      datasets: chartSeries.map((item, idx) => {
         const style = palette[idx % palette.length];
         return {
           label: String(item.year),
-          data: item.data,
+          data: item.data ?? [],
           borderColor: style.border,
           backgroundColor: style.bg,
           pointBackgroundColor: style.bg,
@@ -143,7 +177,7 @@ export const DashboardResumePage: React.FC = () => {
         };
       }),
     };
-  }, [data]);
+  }, [chartSeries, monthLabels]);
 
   const chartOptions: ChartOptions<'line'> = useMemo(
     () => ({
@@ -202,8 +236,8 @@ export const DashboardResumePage: React.FC = () => {
     []
   );
 
-  const spdCutOffLabel = formatMonthYearUpper(data?.new_store.spd_periode || null);
-  const pnlCutOffLabel = formatMonthYearUpper(data?.new_store.pnl_periode || null);
+  const spdCutOffLabel = formatMonthYearUpper(data?.new_store?.spd_periode ?? null);
+  const pnlCutOffLabel = formatMonthYearUpper(data?.new_store?.pnl_periode ?? null);
 
   return (
     <div className="w-full min-w-0 space-y-6">
@@ -263,7 +297,7 @@ export const DashboardResumePage: React.FC = () => {
                 <div className="h-full flex items-center justify-center text-xs text-slate-400">
                   Memuat grafik tren bulanan...
                 </div>
-              ) : data && data.trend_data.chart_series.length > 0 ? (
+              ) : chartSeries.length > 0 ? (
                 <Line data={chartData} options={chartOptions} />
               ) : (
                 <div className="h-full flex items-center justify-center text-xs text-slate-400">
@@ -281,20 +315,7 @@ export const DashboardResumePage: React.FC = () => {
                   <th className="py-2.5 px-3 border border-sky-700 text-left w-24 bg-[#0079C2] sticky left-0 z-10">
                     Tahun
                   </th>
-                  {(data?.trend_data.month_labels || [
-                    'Jan',
-                    'Feb',
-                    'Mar',
-                    'Apr',
-                    'May',
-                    'Jun',
-                    'Jul',
-                    'Aug',
-                    'Sep',
-                    'Oct',
-                    'Nov',
-                    'Dec',
-                  ]).map((m) => (
+                  {monthLabels.map((m) => (
                     <th key={m} className="py-2.5 px-2 border border-sky-700 bg-[#0079C2]">
                       {m}
                     </th>
@@ -308,13 +329,13 @@ export const DashboardResumePage: React.FC = () => {
                       Memuat tabel pivot...
                     </td>
                   </tr>
-                ) : data && data.trend_data.table_rows.length > 0 ? (
-                  data.trend_data.table_rows.map((row) => (
+                ) : tableRows.length > 0 ? (
+                  tableRows.map((row) => (
                     <tr key={row.year} className="hover:bg-sky-50/60 transition">
                       <td className="py-2 px-3 border border-slate-300 font-extrabold text-slate-800 bg-slate-50 text-left sticky left-0 z-10">
                         {row.year}
                       </td>
-                      {row.values.map((val, idx) => (
+                      {(row.values ?? []).map((val, idx) => (
                         <td
                           key={idx}
                           className={`py-2 px-2 border border-slate-300 font-semibold whitespace-nowrap ${
@@ -363,7 +384,7 @@ export const DashboardResumePage: React.FC = () => {
             <div className="py-10 text-center text-xs text-slate-400">
               Menghitung performa toko baru dari Master Toko...
             </div>
-          ) : data && data.new_store.rows.length > 0 ? (
+          ) : newStoreRows.length > 0 ? (
             <>
               <div className="w-full overflow-x-auto border border-slate-400 rounded-lg">
                 <table className="w-full min-w-[920px] text-center border-collapse text-xs leading-tight">
@@ -407,7 +428,7 @@ export const DashboardResumePage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.new_store.rows.map((r) => (
+                    {newStoreRows.map((r) => (
                       <tr key={r.bulan_opening} className="hover:bg-sky-50/50 transition">
                         <td className="py-2 px-3 border border-slate-300 font-bold text-slate-800 text-left whitespace-nowrap bg-white sticky left-0 z-10">
                           {r.bulan_opening}
@@ -443,7 +464,7 @@ export const DashboardResumePage: React.FC = () => {
                       </tr>
                     ))}
                   </tbody>
-                  {data.new_store.total && (
+                  {newStoreTotal && (
                     <tfoot>
                       <tr className="font-extrabold text-slate-900 border-t-2 border-slate-500 bg-[#FFF2CC]">
                         <td
@@ -453,38 +474,38 @@ export const DashboardResumePage: React.FC = () => {
                           Total Usia 1–6 Bulan
                         </td>
                         <td className="py-2.5 px-2.5 border border-slate-400 text-emerald-800">
-                          {data.new_store.total.spd_over}
+                          {newStoreTotal.spd_over}
                         </td>
                         <td className="py-2.5 px-2.5 border border-slate-400 text-red-700">
-                          {data.new_store.total.spd_under}
+                          {newStoreTotal.spd_under}
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400">{data.new_store.total.spd_total}</td>
+                        <td className="py-2.5 px-2.5 border border-slate-400">{newStoreTotal.spd_total}</td>
                         <td className="py-2.5 px-2.5 border border-slate-400 text-[#0079C2]">
-                          {data.new_store.total.spd_pct_over}%
+                          {newStoreTotal.spd_pct_over}%
                         </td>
                         <td className="py-2.5 px-2.5 border border-slate-400 text-emerald-800">
-                          {data.new_store.total.pnl_profit}
+                          {newStoreTotal.pnl_profit}
                         </td>
                         <td className="py-2.5 px-2.5 border border-slate-400 text-red-700">
-                          {data.new_store.total.pnl_loss}
+                          {newStoreTotal.pnl_loss}
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400">{data.new_store.total.pnl_total}</td>
+                        <td className="py-2.5 px-2.5 border border-slate-400">{newStoreTotal.pnl_total}</td>
                         <td className="py-2.5 px-2.5 border border-slate-400 text-emerald-800">
-                          {data.new_store.total.pnl_pct_profit}%
+                          {newStoreTotal.pnl_pct_profit}%
                         </td>
                         <td className="py-2.5 px-2.5 border border-slate-400 text-emerald-800">
-                          {data.new_store.total.k1}
+                          {newStoreTotal.k1}
                         </td>
                         <td className="py-2.5 px-2.5 border border-slate-400 text-sky-800">
-                          {data.new_store.total.k2}
+                          {newStoreTotal.k2}
                         </td>
                         <td className="py-2.5 px-2.5 border border-slate-400 text-amber-800">
-                          {data.new_store.total.k3}
+                          {newStoreTotal.k3}
                         </td>
                         <td className="py-2.5 px-2.5 border border-slate-400 text-red-700">
-                          {data.new_store.total.k4}
+                          {newStoreTotal.k4}
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400">{data.new_store.total.k_total}</td>
+                        <td className="py-2.5 px-2.5 border border-slate-400">{newStoreTotal.k_total}</td>
                       </tr>
                     </tfoot>
                   )}
@@ -518,3 +539,5 @@ export const DashboardResumePage: React.FC = () => {
     </div>
   );
 };
+
+export default DashboardResumePage;

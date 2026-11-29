@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Filter, RefreshCw, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Filter, X } from 'lucide-react';
 import apiClient from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { LoadingModal } from '../../components/layout/LoadingModal';
 
 interface OverviewRow {
@@ -44,32 +45,78 @@ const formatMonthLabel = (isoDate: string) => {
 };
 
 export const OverviewPage: React.FC = () => {
+  const { user, isLoading: authLoading } = useAuth();
   const [data, setData] = useState<OverviewResponse | null>(null);
-  const [selectedPeriode, setSelectedPeriode] = useState<string>('');
-  const [selectedBulanGo, setSelectedBulanGo] = useState<string[]>([]);
+
+  // Draft filter states (berubah saat user memilih di UI, dieksekusi saat klik tombol Filter)
+  const [draftPeriode, setDraftPeriode] = useState<string>('');
+  const [draftBulanGo, setDraftBulanGo] = useState<string[]>([]);
+  const [draftAllBulanGo, setDraftAllBulanGo] = useState<boolean>(false);
+
+  // Applied filter states (yang sedang aktif ditampilkan di tabel)
+  const [appliedBulanGo, setAppliedBulanGo] = useState<string[]>([]);
+  const [appliedAllBulanGo, setAppliedAllBulanGo] = useState<boolean>(false);
+
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  // Tutup dropdown saat klik di luar area dropdown atau tekan Escape
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
   const fetchOverview = useCallback(
-    async (periodeParam?: string, bulanGoParam?: string[]) => {
+    async (periodeParam?: string, bulanGoParam?: string[], isAllBulanGo?: boolean) => {
       setLoading(true);
       setError(null);
       try {
         const params = new URLSearchParams();
-        if (periodeParam) params.append('periode_spd', periodeParam);
-        if (bulanGoParam && bulanGoParam.length > 0) {
+        if (periodeParam) {
+          params.append('periode_spd', periodeParam);
+        }
+        if (isAllBulanGo) {
+          params.append('bulan_go', 'ALL');
+        } else if (bulanGoParam && bulanGoParam.length > 0) {
           bulanGoParam.forEach((b) => params.append('bulan_go', b));
         }
+
         const queryString = params.toString();
         const url = `/dashboard/overview/${queryString ? `?${queryString}` : ''}`;
         const res = await apiClient.get<OverviewResponse>(url);
         setData(res.data);
-        if (!periodeParam && res.data.active_periode_spd) {
-          setSelectedPeriode(res.data.active_periode_spd);
-        }
+
+        const resolvedPeriode = periodeParam || res.data.active_periode_spd || '';
+        const resolvedBulanGo = isAllBulanGo ? [] : res.data.active_bulan_go || [];
+
+        setDraftPeriode(resolvedPeriode);
+        setDraftBulanGo(resolvedBulanGo);
+        setDraftAllBulanGo(Boolean(isAllBulanGo));
+        setAppliedBulanGo(resolvedBulanGo);
+        setAppliedAllBulanGo(Boolean(isAllBulanGo));
       } catch (err: any) {
-        setError(err?.response?.data?.detail || 'Gagal memuat data Dashboard Overview.');
+        if (err?.response?.status === 401) {
+          setError('Sesi login tidak valid atau kedaluwarsa (401 Unauthorized). Silakan login ulang.');
+        } else {
+          setError(err?.response?.data?.detail || 'Gagal memuat data Dashboard Overview.');
+        }
       } finally {
         setLoading(false);
       }
@@ -77,34 +124,45 @@ export const OverviewPage: React.FC = () => {
     []
   );
 
+  // Tunggu sampai AuthContext selesai memastikan token siap sebelum memanggil API
   useEffect(() => {
-    fetchOverview();
-  }, [fetchOverview]);
+    if (!authLoading && user) {
+      fetchOverview();
+    }
+  }, [authLoading, user, fetchOverview]);
 
-  const handlePeriodeChange = (newPeriode: string) => {
-    setSelectedPeriode(newPeriode);
-    fetchOverview(newPeriode, selectedBulanGo);
+  const toggleDraftBulanGo = (bulan: string) => {
+    setDraftAllBulanGo(false);
+    setDraftBulanGo((prev) =>
+      prev.includes(bulan) ? prev.filter((b) => b !== bulan) : [...prev, bulan].sort()
+    );
   };
 
-  const toggleBulanGo = (bulan: string) => {
-    const next = selectedBulanGo.includes(bulan)
-      ? selectedBulanGo.filter((b) => b !== bulan)
-      : [...selectedBulanGo, bulan].sort();
-    setSelectedBulanGo(next);
-    fetchOverview(selectedPeriode, next);
+  const selectAllDraftBulanGo = () => {
+    setDraftAllBulanGo(true);
+    setDraftBulanGo([]);
+    setDropdownOpen(false);
   };
 
-  const clearBulanGo = () => {
-    setSelectedBulanGo([]);
-    fetchOverview(selectedPeriode, []);
+  const handleApplyFilter = () => {
+    setDropdownOpen(false);
+    fetchOverview(draftPeriode, draftBulanGo, draftAllBulanGo);
   };
+
+  const bulanGoButtonLabel = draftAllBulanGo
+    ? 'Semua Bulan GO (ALL)'
+    : draftBulanGo.length === 0
+    ? 'Pilih Bulan GO'
+    : draftBulanGo.length === 1
+    ? formatMonthLabel(draftBulanGo[0])
+    : `${draftBulanGo.length} Bulan Dipilih`;
 
   return (
     <div className="space-y-6">
       <LoadingModal
-        isOpen={loading}
+        isOpen={loading || authLoading}
         title="Memuat Dashboard Overview"
-        subtitle="Menghitung ringkasan performa toko per level hierarki..."
+        subtitle="Menghitung ringkasan performa new store reguler per level hierarki..."
       />
 
       {/* Header & Filter Bar */}
@@ -115,53 +173,35 @@ export const OverviewPage: React.FC = () => {
               Dashboard — Overview
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Pencapaian SPD vs SPDRAB Toko Reguler (Non-Predecessor) per Level Hierarki
+              Pencapaian SPD vs SPDRAB New Store Reguler per Level Hierarki
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Single-Select Periode SPD */}
-            <div className="flex flex-col">
+          {/* Urutan Filter: 1. Bulan GO -> 2. Periode SPD -> 3. Tombol Filter */}
+          <div className="flex flex-wrap items-end gap-3">
+            {/* 1. Multi-Select Bulan GO (12 Bulan Terakhir, Default 6 Bulan Terakhir) */}
+            <div ref={dropdownRef} className="relative flex flex-col">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                Periode SPD
-              </label>
-              <select
-                value={selectedPeriode}
-                onChange={(e) => handlePeriodeChange(e.target.value)}
-                className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none"
-              >
-                {(data?.periode_options || []).map((p) => (
-                  <option key={p} value={p}>
-                    {formatMonthLabel(p)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Multi-Select Bulan GO */}
-            <div className="relative flex flex-col">
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                Bulan GO (Multi-Select)
+                Bulan GO
               </label>
               <button
                 type="button"
                 onClick={() => setDropdownOpen((o) => !o)}
-                className="h-9 min-w-[210px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                className="h-9 min-w-[215px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
               >
                 <span className="flex items-center gap-1.5 truncate">
                   <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  {selectedBulanGo.length === 0
-                    ? 'Semua Bulan GO (ALL)'
-                    : `${selectedBulanGo.length} Bulan Dipilih`}
+                  {bulanGoButtonLabel}
                 </span>
-                {selectedBulanGo.length > 0 && (
+                {!draftAllBulanGo && draftBulanGo.length > 0 && (
                   <span
                     onClick={(e) => {
                       e.stopPropagation();
-                      clearBulanGo();
+                      setDraftBulanGo([]);
+                      setDraftAllBulanGo(true);
                     }}
                     className="text-slate-400 hover:text-red-600 p-0.5"
-                    title="Reset Bulan GO"
+                    title="Reset ke Semua Bulan GO"
                   >
                     <X className="w-3.5 h-3.5" />
                   </span>
@@ -169,24 +209,27 @@ export const OverviewPage: React.FC = () => {
               </button>
 
               {dropdownOpen && (
-                <div className="absolute right-0 top-full mt-1.5 z-30 w-64 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
+                <div className="absolute left-0 lg:right-0 lg:left-auto top-full mt-1.5 z-30 w-64 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      clearBulanGo();
-                      setDropdownOpen(false);
-                    }}
-                    className="w-full text-left px-3 py-1.5 text-xs font-semibold text-[#0066B3] hover:bg-blue-50 rounded-lg mb-1 cursor-pointer"
+                    onClick={selectAllDraftBulanGo}
+                    className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold rounded-lg mb-1 cursor-pointer ${
+                      draftAllBulanGo
+                        ? 'bg-blue-50 text-[#0066B3]'
+                        : 'text-[#0066B3] hover:bg-blue-50'
+                    }`}
                   >
-                    Tampilkan Semua (ALL)
+                    <span>Tampilkan Semua (ALL)</span>
+                    {draftAllBulanGo && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
                   </button>
+                  <div className="border-t border-slate-100 my-1" />
                   {(data?.bulan_go_options || []).map((b) => {
-                    const checked = selectedBulanGo.includes(b);
+                    const checked = !draftAllBulanGo && draftBulanGo.includes(b);
                     return (
                       <button
                         key={b}
                         type="button"
-                        onClick={() => toggleBulanGo(b)}
+                        onClick={() => toggleDraftBulanGo(b)}
                         className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
                       >
                         <span>{formatMonthLabel(b)}</span>
@@ -198,41 +241,59 @@ export const OverviewPage: React.FC = () => {
               )}
             </div>
 
-            <div className="flex flex-col justify-end">
-              <span className="text-[11px] opacity-0 mb-1 select-none">Act</span>
-              <button
-                type="button"
-                onClick={() => fetchOverview(selectedPeriode, selectedBulanGo)}
-                className="h-9 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            {/* 2. Single-Select Periode SPD (Default Periode Terakhir SPD) */}
+            <div className="flex flex-col">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                Periode SPD
+              </label>
+              <select
+                value={draftPeriode}
+                onChange={(e) => setDraftPeriode(e.target.value)}
+                className="h-9 min-w-[140px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Refresh
-              </button>
+                {(data?.periode_options || []).map((p) => (
+                  <option key={p} value={p}>
+                    {formatMonthLabel(p)}
+                  </option>
+                ))}
+              </select>
             </div>
+
+            {/* 3. Tombol Filter */}
+            <button
+              type="button"
+              onClick={handleApplyFilter}
+              className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-[#0066B3] px-4 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
+            >
+              <Filter className="w-3.5 h-3.5" />
+              Filter
+            </button>
           </div>
         </div>
 
-        {/* Active Bulan GO Chips */}
-        {selectedBulanGo.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-slate-100">
-            <span className="text-xs text-slate-500 mr-1">Filter Bulan GO:</span>
-            {selectedBulanGo.map((b) => (
+        {/* Informasi Filter yang Sedang Aktif Diterapkan */}
+        <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-slate-100">
+          <span className="text-xs text-slate-500 mr-1">Filter Aktif:</span>
+          {data?.active_periode_spd && (
+            <span className="inline-flex items-center rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+              Periode SPD: {formatMonthLabel(data.active_periode_spd)}
+            </span>
+          )}
+          {appliedAllBulanGo ? (
+            <span className="inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
+              Bulan GO: Semua Bulan (ALL)
+            </span>
+          ) : (
+            appliedBulanGo.map((b) => (
               <span
                 key={b}
-                className="inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-semibold text-blue-800"
+                className="inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-semibold text-blue-800"
               >
                 {formatMonthLabel(b)}
-                <button
-                  type="button"
-                  onClick={() => toggleBulanGo(b)}
-                  className="hover:text-red-600 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
               </span>
-            ))}
-          </div>
-        )}
+            ))
+          )}
+        </div>
       </div>
 
       {error && (
@@ -249,7 +310,7 @@ export const OverviewPage: React.FC = () => {
         >
           <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
-              Performance by {tbl.level}
+              Performance by {tbl.level === 'CABANG' ? 'Cabang' : tbl.level}
             </h2>
             <span className="text-xs font-semibold text-slate-500">
               {tbl.row_count} Entitas
@@ -281,7 +342,7 @@ export const OverviewPage: React.FC = () => {
                     colSpan={6}
                     className="px-3 py-1.5 text-center font-bold border-r border-slate-200 bg-amber-50/70 text-amber-900"
                   >
-                    PROPORSIONAL UNDER (GAP TERHADAP SPDRAB)
+                    PROPORSIONAL UNDER
                   </th>
                   <th
                     rowSpan={2}
@@ -301,22 +362,22 @@ export const OverviewPage: React.FC = () => {
                     TOTAL
                   </th>
                   <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
-                    0-10%
+                    A(1-10%)
                   </th>
                   <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
-                    10-20%
+                    B(11-20%)
                   </th>
                   <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
-                    20-30%
+                    C(21-30%)
                   </th>
                   <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
-                    30-40%
+                    D(31-40%)
                   </th>
                   <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
-                    40-50%
+                    E(41-50%)
                   </th>
                   <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
-                    &gt;50%
+                    F(&gt;50%)
                   </th>
                 </tr>
               </thead>
@@ -324,14 +385,16 @@ export const OverviewPage: React.FC = () => {
                 {tbl.rows.map((row, rIdx) => (
                   <tr
                     key={`${tbl.level}-${rIdx}`}
-                    className="hover:bg-blue-50/40 transition-colors"
+                    className={`hover:bg-blue-50/40 transition-colors ${
+                      row.total === 0 ? 'bg-slate-50/60 text-slate-400' : ''
+                    }`}
                   >
                     {tbl.hierarchy_cols.map((col, cIdx) => (
                       <td
                         key={col}
-                        className={`px-3 py-2 font-semibold text-slate-800 border-r border-slate-200 ${
-                          cIdx === 0 ? 'sticky left-0 z-10 bg-white' : ''
-                        }`}
+                        className={`px-3 py-2 font-semibold border-r border-slate-200 ${
+                          row.total === 0 ? 'text-slate-500' : 'text-slate-800'
+                        } ${cIdx === 0 ? 'sticky left-0 z-10 bg-white' : ''}`}
                       >
                         {row[col]}
                       </td>
@@ -375,7 +438,7 @@ export const OverviewPage: React.FC = () => {
                     colSpan={tbl.hierarchy_cols.length}
                     className="sticky left-0 z-10 bg-slate-100 px-3 py-2 text-left border-r border-slate-200"
                   >
-                    TOTAL {tbl.level}
+                    TOTAL {tbl.level === 'CABANG' ? 'CABANG' : tbl.level}
                   </td>
                   <td className="px-3 py-2 text-right text-emerald-700 border-r border-slate-200">
                     {tbl.total.over}
