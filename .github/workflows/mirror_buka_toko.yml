@@ -1,15 +1,30 @@
 name: Mirror Master Buka Toko (Sheets -> Supabase)
 
 on:
-  workflow_dispatch: # Bisa dipicu manual kapan saja untuk tes
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Entitas target mirroring (all, gm, bank_ulok, ebt)"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - gm
+          - bank_ulok
+          - ebt
+      triggered_by:
+        description: "Identitas pemicu sinkronisasi"
+        required: false
+        default: "manual_github"
+        type: string
   schedule:
-    # 06:00 - 20:55 WIB (23:00 - 13:55 UTC) -> Setiap 5 menit
-    - cron: "*/5 23 * * *"
-    - cron: "*/5 0-13 * * *"
-    # 21:00 - 05:00 WIB (14:00 - 22:00 UTC) -> Setiap 1 jam
+    # Tiap 15 menit pada jam kerja 06:00 - 20:59 WIB (23:00 - 13:59 UTC)
+    - cron: "*/15 23 * * *"
+    - cron: "*/15 0-13 * * *"
+    # Tiap 1 jam di luar jam kerja 21:00 - 05:59 WIB (14:00 - 22:59 UTC)
     - cron: "0 14-22 * * *"
 
-# Cegah batch bertabrakan jika batch sebelumnya belum selesai
 concurrency:
   group: mirror-master-buka-toko
   cancel-in-progress: false
@@ -28,13 +43,15 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install --quiet gspread google-auth google-api-python-client psycopg2-binary pandas
+          pip install --quiet gspread google-auth psycopg2-binary pandas
 
-      - name: Run Mirroring Script
+      - name: Run One-Way Mirroring Script
         env:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           SUPABASE_BUKA_TOKO_URI: ${{ secrets.SUPABASE_BUKA_TOKO_URI }}
-          FOLDER_GM_ID: ${{ secrets.FOLDER_GM_ID }}
-          FOLDER_BANK_ULOK_ID: ${{ secrets.FOLDER_BANK_ULOK_ID }}
-          FOLDER_EBT_ID: ${{ secrets.FOLDER_EBT_ID }}
+          SPREADSHEET_GM_ID: ${{ vars.SPREADSHEET_GM_ID }}
+          SPREADSHEET_BANK_ULOK_ID: ${{ vars.SPREADSHEET_BANK_ULOK_ID }}
+          SPREADSHEET_EBT_ID: ${{ vars.SPREADSHEET_EBT_ID }}
+          SYNC_TARGET: ${{ inputs.target || 'all' }}
+          TRIGGERED_BY: ${{ inputs.triggered_by || 'scheduler' }}
         run: python scripts/sync_master_buka_toko.py
