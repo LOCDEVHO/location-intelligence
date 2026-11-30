@@ -35,7 +35,7 @@ export const AdminMasterTokoPage: React.FC<{ defaultSection?: AdminSectionKey }>
   defaultSection = 'resume',
 }) => {
   const { user, isLoading } = useAuth();
-  const { section } = useParams<{ section?: string }>();
+  const { tab } = useParams<{ tab?: string }>();
 
   if (isLoading) {
     return null;
@@ -53,7 +53,7 @@ export const AdminMasterTokoPage: React.FC<{ defaultSection?: AdminSectionKey }>
     );
   }
 
-  const activeSection = (section || defaultSection) as AdminSectionKey;
+  const activeSection = (tab || defaultSection) as AdminSectionKey;
   if (!VALID_SECTIONS.includes(activeSection)) {
     return <Navigate to="/master-toko/admin/resume" replace />;
   }
