@@ -1,6 +1,5 @@
 import React from 'react';
 import { Navigate, useParams } from 'react-router-dom';
-import { ShieldAlert } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ResumePerformanceTab } from './admin/ResumePerformanceTab';
 import { EditMasterTokoTab } from './admin/EditMasterTokoTab';
@@ -41,16 +40,12 @@ export const AdminMasterTokoPage: React.FC<{ defaultSection?: AdminSectionKey }>
     return null;
   }
 
-  if (!user || (!user.is_superadmin && !user.is_admin)) {
-    return (
-      <div className="bg-white rounded-xl border border-red-200 shadow-sm p-8 text-center space-y-2">
-        <ShieldAlert className="w-10 h-10 text-red-600 mx-auto" />
-        <h2 className="text-lg font-bold text-slate-900">Akses Ditolak (403 Forbidden)</h2>
-        <p className="text-sm text-slate-500">
-          Halaman Admin Master Toko hanya dapat diakses oleh role SUPERADMIN dan ADMIN.
-        </p>
-      </div>
-    );
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!user.is_superadmin && !user.is_admin) {
+    return <Navigate to="/403" replace />;
   }
 
   const activeSection = (tab || defaultSection) as AdminSectionKey;

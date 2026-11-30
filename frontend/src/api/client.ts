@@ -1,7 +1,15 @@
 import axios from 'axios';
 
+type ServerErrorHandler = (fromPath: string) => void;
+let serverErrorHandler: ServerErrorHandler | null = null;
+
+export const registerServerErrorHandler = (handler: ServerErrorHandler) => {
+  serverErrorHandler = handler;
+};
+
 const apiClient = axios.create({
   baseURL: '/api/v1',
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -19,7 +27,15 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
-    if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url?.includes('/auth/login/')) {
+    const status = error.response?.status;
+
+    // 1. Penanganan 401 Unauthorized -> Auto-refresh token atau redirect ke /login
+    if (
+      status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !originalRequest.url?.includes('/auth/login/')
+    ) {
       originalRequest._retry = true;
       const refresh = localStorage.getItem('refresh_token');
       if (refresh) {
@@ -34,10 +50,47 @@ apiClient.interceptors.response.use(
         } catch {
           localStorage.removeItem('access_token');
           localStorage.removeItem('refresh_token');
+          if (window.location.pathname !== '/login') {
+            window.location.href = '/login';
+          }
+          return Promise.reject(error);
+        }
+      } else {
+        localStorage.removeItem('access_token');
+        if (window.location.pathname !== '/login') {
           window.location.href = '/login';
         }
+        return Promise.reject(error);
       }
     }
+
+    // 2. Penanganan HTTP >= 500 (500, 502, 503, 504 Gateway Timeout) atau Network Timeout
+    const isServerOrGatewayError =
+      (typeof status === 'number' && status >= 500) ||
+      (!error.response && error.code === 'ECONNABORTED');
+
+    const skipGlobalErrorRedirect = Boolean(
+      (originalRequest as { skipErrorRedirect?: boolean } | undefined)?.skipErrorRedirect
+    );
+
+    if (
+      isServerOrGatewayError &&
+      !skipGlobalErrorRedirect &&
+      !originalRequest?.url?.includes('/auth/login/') &&
+      window.location.pathname !== '/500' &&
+      window.location.pathname !== '/login'
+    ) {
+      const currentPath = `${window.location.pathname}${window.location.search}`;
+      const hasToken = Boolean(localStorage.getItem('access_token'));
+      if (!hasToken) {
+        window.location.href = '/login';
+      } else if (serverErrorHandler) {
+        serverErrorHandler(currentPath);
+      } else {
+        window.location.href = '/500';
+      }
+    }
+
     return Promise.reject(error);
   }
 );

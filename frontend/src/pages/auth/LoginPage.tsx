@@ -1,11 +1,16 @@
 import React, { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { LoadingModal } from '../../components/layout/LoadingModal';
 
 export const LoginPage: React.FC = () => {
   const { user, login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fromLocation = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
+  const redirectTarget = fromLocation?.pathname && !['/login', '/403', '/500'].includes(fromLocation.pathname)
+    ? `${fromLocation.pathname}${fromLocation.search || ''}`
+    : '/dashboard/resume';
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -14,7 +19,7 @@ export const LoginPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (user) {
-    return <Navigate to="/dashboard/resume" replace />;
+    return <Navigate to={redirectTarget} replace />;
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -23,7 +28,7 @@ export const LoginPage: React.FC = () => {
     setSubmitting(true);
     try {
       await login(username.trim(), password);
-      navigate('/dashboard/resume', { replace: true });
+      navigate(redirectTarget, { replace: true });
     } catch {
       setErrorMsg('Username atau password tidak valid, atau akun Anda sedang dinonaktifkan.');
     } finally {

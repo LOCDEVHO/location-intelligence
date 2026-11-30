@@ -123,7 +123,7 @@ export const UsersPage: React.FC = () => {
   }, [currentUser]);
 
   if (!currentUser?.is_superadmin) {
-    return <Navigate to="/dashboard/resume" replace />;
+    return <Navigate to="/403" replace />;
   }
 
   const filteredUsers = useMemo(() => {
