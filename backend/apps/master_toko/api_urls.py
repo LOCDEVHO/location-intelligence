@@ -1,9 +1,17 @@
+from apps.master_toko.api_views import (
+    AdminUploadCloseStoreCsvAPIView,
+    AdminUploadMutateStoreCsvAPIView,
+    AdminUploadNewStoreCsvAPIView,
+)
 from django.urls import path
 from apps.master_toko.api_views import StoreDetailAPIView, StoreDirectoryAPIView
 
 urlpatterns = [
     path("stores/", StoreDirectoryAPIView.as_view(), name="api_store_directory"),
     path("stores/<str:kdtk>/", StoreDetailAPIView.as_view(), name="api_store_detail"),
+    path("master-toko/admin/upload-toko-baru/", AdminUploadNewStoreCsvAPIView.as_view(), name="api_admin_upload_toko_baru"),
+    path("master-toko/admin/upload-toko-tutup/", AdminUploadCloseStoreCsvAPIView.as_view(), name="api_admin_upload_toko_tutup"),
+    path("master-toko/admin/upload-mutasi-toko/", AdminUploadMutateStoreCsvAPIView.as_view(), name="api_admin_upload_mutasi_toko"),
 ]
 
 

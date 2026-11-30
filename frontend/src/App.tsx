@@ -36,7 +36,7 @@ export function App() {
             <Route path="/master-buka-toko/edit" element={<DashboardPlaceholder title="Master Buka Toko — Edit Calon Toko" />} />
             <Route path="/master-buka-toko/update" element={<DashboardPlaceholder title="Master Buka Toko — Update & Sync" />} />
             <Route path="/accounts/users" element={<UsersPage />} />
-            <Route path="/master-toko/admin" element={<AdminMasterTokoPage defaultTab="resume" />} />
+            <Route path="/master-toko/admin" element={<AdminMasterTokoPage defaultSection="resume" />} />
             <Route path="/master-toko/admin/:tab" element={<AdminMasterTokoPage />} />
             <Route path="/accounts/settings" element={<SettingsPage />} />
           </Route>

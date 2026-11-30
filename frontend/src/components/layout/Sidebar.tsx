@@ -36,7 +36,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     masterBukaToko: pathname.startsWith('/master-buka-toko'),
   });
 
-  // Auto-buka grup menu aktif & otomatis tutup drawer mobile saat route berpindah
   useEffect(() => {
     setOpenGroups((prev) => ({
       ...prev,
@@ -89,9 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         isCollapsed ? 'md:w-[72px]' : 'md:w-64'
       } bg-white border-r border-slate-200 flex-col justify-between select-none transition-all duration-200`}
     >
-      {/* Top Controls */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden">
-        {/* Mobile Full-Screen Header + Tombol Close */}
         {mobileOpen ? (
           <div className="px-5 py-4 bg-[#0066B3] text-white flex items-center justify-between border-b-4 border-[#FFCC00]">
             <div>
@@ -110,7 +107,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             </button>
           </div>
         ) : (
-          /* Desktop Minimize / Expand Bar */
           <div className="px-3 pt-3 pb-2 flex items-center justify-between border-b border-slate-100">
             {!isCollapsed && (
               <span className="px-2 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
@@ -240,6 +236,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                         <UploadCloud className="w-3.5 h-3.5 shrink-0" />
                         <span>Upload CSV P&amp;L</span>
                       </NavLink>
+                      <NavLink to="/master-toko/admin/toko-baru" onClick={onCloseMobile} className={subLinkClass}>
+                        <Store className="w-3.5 h-3.5 shrink-0" />
+                        <span>Upload Toko Baru</span>
+                      </NavLink>
+                      <NavLink to="/master-toko/admin/toko-tutup" onClick={onCloseMobile} className={subLinkClass}>
+                        <X className="w-3.5 h-3.5 shrink-0" />
+                        <span>Upload Toko Tutup</span>
+                      </NavLink>
+                      <NavLink to="/master-toko/admin/mutasi-toko" onClick={onCloseMobile} className={subLinkClass}>
+                        <FileEdit className="w-3.5 h-3.5 shrink-0" />
+                        <span>Upload Mutasi KDTK</span>
+                      </NavLink>
                     </div>
                   )}
                 </div>
@@ -318,7 +326,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         </nav>
       </div>
 
-      {/* Footer Sidebar */}
       <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between">
         {!isCollapsed && (
           <span className="text-[11px] font-semibold text-slate-500 truncate">{user?.role_display}</span>

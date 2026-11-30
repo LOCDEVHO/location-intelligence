@@ -299,3 +299,97 @@ class AdminPnlCsvUploadAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+# ==============================================================================
+# TAHAP 6.1: ADMIN API VIEWS SIKLUS HIDUP TOKO (TOKO BARU, TUTUP, MUTASI KDTK)
+# ==============================================================================
+from apps.master_toko.serializers import (
+    CloseStoreCsvUploadSerializer,
+    MutateStoreCsvUploadSerializer,
+    NewStoreCsvUploadSerializer,
+)
+from apps.master_toko.services.store_lifecycle_csv import (
+    process_close_store_csv,
+    process_mutate_store_csv,
+    process_new_store_csv,
+)
+
+
+class AdminUploadNewStoreCsvAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        serializer = NewStoreCsvUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        d = serializer.validated_data
+        col_map = {k: v for k, v in d.items() if k.startswith("col_")}
+        try:
+            result = process_new_store_csv(
+                uploaded_file=d["csv_file"],
+                col_map=col_map,
+                user=request.user,
+            )
+            return Response(
+                {
+                    "detail": f"Berhasil menambahkan {result['inserted_count']} toko baru.",
+                    **result,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AdminUploadCloseStoreCsvAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        serializer = CloseStoreCsvUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        d = serializer.validated_data
+        try:
+            result = process_close_store_csv(
+                uploaded_file=d["csv_file"],
+                col_kdtk=d["col_kdtk"],
+                col_tgltutup=d.get("col_tgltutup"),
+                col_tokotutup=d.get("col_tokotutup"),
+                user=request.user,
+            )
+            return Response(
+                {
+                    "detail": f"Berhasil memperbarui status INACTIVE untuk {result['updated_count']} toko.",
+                    **result,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AdminUploadMutateStoreCsvAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        serializer = MutateStoreCsvUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        d = serializer.validated_data
+        col_map = {k: v for k, v in d.items() if k.startswith("col_")}
+        try:
+            result = process_mutate_store_csv(
+                uploaded_file=d["csv_file"],
+                col_map=col_map,
+                user=request.user,
+            )
+            return Response(
+                {
+                    "detail": f"Berhasil memproses mutasi KDTK untuk {result['mutated_count']} toko.",
+                    **result,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)

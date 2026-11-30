@@ -148,3 +148,108 @@ class PnlCsvUploadSerializer(serializers.Serializer):
                 "Pilih minimal 1 kolom metrik P&L (Net P&L, EBIT, atau EBITDA)."
             )
         return attrs
+
+
+# ==============================================================================
+# TAHAP 6.1: SERIALIZERS SIKLUS HIDUP TOKO (TOKO BARU, TUTUP, MUTASI KDTK)
+# ==============================================================================
+class NewStoreCsvUploadSerializer(serializers.Serializer):
+    csv_file = serializers.FileField(required=True)
+    col_kdtk = serializers.CharField(required=True)
+    col_branch_id = serializers.CharField(required=True)
+    col_store_name = serializers.CharField(required=True)
+
+    # Opsional Lokasi & Koordinat
+    col_province = serializers.CharField(required=False, allow_blank=True, default="")
+    col_regency = serializers.CharField(required=False, allow_blank=True, default="")
+    col_district = serializers.CharField(required=False, allow_blank=True, default="")
+    col_village = serializers.CharField(required=False, allow_blank=True, default="")
+    col_latitude = serializers.CharField(required=False, allow_blank=True, default="")
+    col_longitude = serializers.CharField(required=False, allow_blank=True, default="")
+
+    # Opsional Profil, Klasifikasi & RAB
+    col_branch_name = serializers.CharField(required=False, allow_blank=True, default="")
+    col_dc = serializers.CharField(required=False, allow_blank=True, default="")
+    col_store_format = serializers.CharField(required=False, allow_blank=True, default="")
+    col_class = serializers.CharField(required=False, allow_blank=True, default="")
+    col_subclass = serializers.CharField(required=False, allow_blank=True, default="")
+    col_domain = serializers.CharField(required=False, allow_blank=True, default="")
+    col_subdomain = serializers.CharField(required=False, allow_blank=True, default="")
+    col_socioclass = serializers.CharField(required=False, allow_blank=True, default="")
+    col_store_type = serializers.CharField(required=False, allow_blank=True, default="")
+    col_modis = serializers.CharField(required=False, allow_blank=True, default="")
+    col_cooler = serializers.CharField(required=False, allow_blank=True, default="")
+    col_spdrab = serializers.CharField(required=False, allow_blank=True, default="")
+    col_spdrab_dry = serializers.CharField(required=False, allow_blank=True, default="")
+    col_spdrab_coffee = serializers.CharField(required=False, allow_blank=True, default="")
+    col_spdrab_noncoffee = serializers.CharField(required=False, allow_blank=True, default="")
+    col_tglbuka = serializers.CharField(required=False, allow_blank=True, default="")
+    col_tglpkm = serializers.CharField(required=False, allow_blank=True, default="")
+    col_tokobaru = serializers.CharField(required=False, allow_blank=True, default="")
+
+    # Opsional Dimensi Fisik & Utilitas
+    col_bentuk_bangunan = serializers.CharField(required=False, allow_blank=True, default="")
+    col_area_digunakan = serializers.CharField(required=False, allow_blank=True, default="")
+    col_daya_listrik_watt = serializers.CharField(required=False, allow_blank=True, default="")
+    col_jumlah_lantai = serializers.CharField(required=False, allow_blank=True, default="")
+    col_lebar_tanah_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_panjang_tanah_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_luas_tanah_m2 = serializers.CharField(required=False, allow_blank=True, default="")
+    col_lebar_bangunan_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_panjang_bangunan_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_luas_bangunan_m2 = serializers.CharField(required=False, allow_blank=True, default="")
+    col_lebar_sales_area_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_panjang_sales_area_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_luas_sales_area_m2 = serializers.CharField(required=False, allow_blank=True, default="")
+    col_luas_gudang_m2 = serializers.CharField(required=False, allow_blank=True, default="")
+    col_luas_parkir_m2 = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class CloseStoreCsvUploadSerializer(serializers.Serializer):
+    csv_file = serializers.FileField(required=True)
+    col_kdtk = serializers.CharField(required=True)
+    col_tgltutup = serializers.CharField(required=False, allow_blank=True, default="")
+    col_tokotutup = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class MutateStoreCsvUploadSerializer(serializers.Serializer):
+    csv_file = serializers.FileField(required=True)
+    col_kdtk_old = serializers.CharField(required=True)
+    col_kdtk_new = serializers.CharField(required=True)
+
+    # Opsional Atribut Baru (jika kosong/NULL akan mewarisi nilai kdtk_old)
+    col_branch_name = serializers.CharField(required=False, allow_blank=True, default="")
+    col_dc = serializers.CharField(required=False, allow_blank=True, default="")
+    col_store_name = serializers.CharField(required=False, allow_blank=True, default="")
+    col_store_format = serializers.CharField(required=False, allow_blank=True, default="")
+    col_class = serializers.CharField(required=False, allow_blank=True, default="")
+    col_subclass = serializers.CharField(required=False, allow_blank=True, default="")
+    col_domain = serializers.CharField(required=False, allow_blank=True, default="")
+    col_subdomain = serializers.CharField(required=False, allow_blank=True, default="")
+    col_socioclass = serializers.CharField(required=False, allow_blank=True, default="")
+    col_store_type = serializers.CharField(required=False, allow_blank=True, default="")
+    col_modis = serializers.CharField(required=False, allow_blank=True, default="")
+    col_cooler = serializers.CharField(required=False, allow_blank=True, default="")
+    col_spdrab = serializers.CharField(required=False, allow_blank=True, default="")
+    col_spdrab_dry = serializers.CharField(required=False, allow_blank=True, default="")
+    col_spdrab_coffee = serializers.CharField(required=False, allow_blank=True, default="")
+    col_spdrab_noncoffee = serializers.CharField(required=False, allow_blank=True, default="")
+    col_tglbuka = serializers.CharField(required=False, allow_blank=True, default="")
+    col_tglpkm = serializers.CharField(required=False, allow_blank=True, default="")
+    col_mutasiin = serializers.CharField(required=False, allow_blank=True, default="")
+    col_mutasiout = serializers.CharField(required=False, allow_blank=True, default="")
+    col_bentuk_bangunan = serializers.CharField(required=False, allow_blank=True, default="")
+    col_area_digunakan = serializers.CharField(required=False, allow_blank=True, default="")
+    col_daya_listrik_watt = serializers.CharField(required=False, allow_blank=True, default="")
+    col_jumlah_lantai = serializers.CharField(required=False, allow_blank=True, default="")
+    col_lebar_tanah_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_panjang_tanah_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_luas_tanah_m2 = serializers.CharField(required=False, allow_blank=True, default="")
+    col_lebar_bangunan_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_panjang_bangunan_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_luas_bangunan_m2 = serializers.CharField(required=False, allow_blank=True, default="")
+    col_lebar_sales_area_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_panjang_sales_area_m = serializers.CharField(required=False, allow_blank=True, default="")
+    col_luas_sales_area_m2 = serializers.CharField(required=False, allow_blank=True, default="")
+    col_luas_gudang_m2 = serializers.CharField(required=False, allow_blank=True, default="")
+    col_luas_parkir_m2 = serializers.CharField(required=False, allow_blank=True, default="")

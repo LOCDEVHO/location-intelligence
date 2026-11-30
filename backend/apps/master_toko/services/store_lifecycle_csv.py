@@ -1,0 +1,561 @@
+"""
+Service bulk upload CSV untuk siklus hidup master toko pada master_toko_db:
+1. Toko Baru (auto-generate loc_id + insert store_location & store_profile)
+2. Toko Tutup Permanen (kdtk -> loc_id -> update store_location.status = 'INACTIVE')
+3. Mutasi / Pergantian KDTK (kdtk_old is_current=False -> kdtk_new is_current=True dengan pewarisan kolom NULL)
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+import pandas as pd
+from django.db import connections, transaction
+
+from apps.accounts.models import User
+from apps.master_toko.services.bulk_csv_updater import _excel_col_to_idx
+
+PROFILE_INHERITABLE_COLS = [
+    "branch_name",
+    "dc",
+    "store_name",
+    "store_format",
+    "class",
+    "subclass",
+    "domain",
+    "subdomain",
+    "socioclass",
+    "store_type",
+    "modis",
+    "cooler",
+    "spdrab",
+    "spdrab_dry",
+    "spdrab_coffee",
+    "spdrab_noncoffee",
+    "tglbuka",
+    "tglpkm",
+    "tgltutup",
+    "tokobaru",
+    "tokotutup",
+    "mutasiin",
+    "mutasiout",
+    "bentuk_bangunan",
+    "area_digunakan",
+    "daya_listrik_watt",
+    "jumlah_lantai",
+    "lebar_tanah_m",
+    "panjang_tanah_m",
+    "luas_tanah_m2",
+    "lebar_bangunan_m",
+    "panjang_bangunan_m",
+    "luas_bangunan_m2",
+    "lebar_sales_area_m",
+    "panjang_sales_area_m",
+    "luas_sales_area_m2",
+    "luas_gudang_m2",
+    "luas_parkir_m2",
+]
+
+INT_PROFILE_COLS = {"modis", "cooler", "daya_listrik_watt", "jumlah_lantai"}
+DECIMAL_PROFILE_COLS = {
+    "spdrab",
+    "spdrab_dry",
+    "spdrab_coffee",
+    "spdrab_noncoffee",
+    "lebar_tanah_m",
+    "panjang_tanah_m",
+    "luas_tanah_m2",
+    "lebar_bangunan_m",
+    "panjang_bangunan_m",
+    "luas_bangunan_m2",
+    "lebar_sales_area_m",
+    "panjang_sales_area_m",
+    "luas_sales_area_m2",
+    "luas_gudang_m2",
+    "luas_parkir_m2",
+}
+DATE_PROFILE_COLS = {"tglbuka", "tglpkm", "tgltutup", "tokobaru", "tokotutup", "mutasiin", "mutasiout"}
+
+
+def _read_csv_flexible(uploaded_file) -> pd.DataFrame:
+    uploaded_file.seek(0)
+    raw_bytes = uploaded_file.read()
+    text = raw_bytes.decode("utf-8-sig", errors="replace")
+    first_line = text.splitlines()[0] if text.splitlines() else ""
+    sep = ";" if first_line.count(";") > first_line.count(",") else ","
+
+    uploaded_file.seek(0)
+    return pd.read_csv(
+        uploaded_file,
+        sep=sep,
+        dtype=str,
+        keep_default_na=False,
+        encoding="utf-8-sig",
+        encoding_errors="replace",
+    )
+
+
+def _clean_str(val: Any, uppercase: bool = False) -> str | None:
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s or s.lower() in {"nan", "none", "null", "na", "n/a", "-"}:
+        return None
+    return s.upper() if uppercase else s
+
+
+def _clean_int(val: Any) -> int | None:
+    s = _clean_str(val)
+    if s is None:
+        return None
+    cleaned = re.sub(r"[^\d\-]", "", s.split(".")[0].split(",")[0])
+    if not cleaned or cleaned == "-":
+        return None
+    try:
+        return int(cleaned)
+    except ValueError:
+        return None
+
+
+def _clean_decimal(val: Any) -> Decimal | None:
+    s = _clean_str(val)
+    if s is None:
+        return None
+    s = s.replace("Rp", "").replace("rp", "").replace(" ", "")
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
+    s = re.sub(r"[^0-9.\-]", "", s)
+    if not s or s in {"-", "."}:
+        return None
+    try:
+        return Decimal(s)
+    except InvalidOperation:
+        return None
+
+
+def _clean_date(val: Any) -> date | None:
+    s = _clean_str(val)
+    if s is None:
+        return None
+    parsed = pd.to_datetime(s, errors="coerce", dayfirst=True)
+    if pd.isna(parsed):
+        parsed = pd.to_datetime(s, errors="coerce")
+    if pd.isna(parsed):
+        return None
+    return parsed.date()
+
+
+def _coerce_profile_field(col_name: str, raw_val: Any) -> Any:
+    if col_name in INT_PROFILE_COLS:
+        return _clean_int(raw_val)
+    if col_name in DECIMAL_PROFILE_COLS:
+        return _clean_decimal(raw_val)
+    if col_name in DATE_PROFILE_COLS:
+        return _clean_date(raw_val)
+    uppercase = col_name in {"branch_name", "dc", "store_name", "store_format", "class", "subclass", "domain", "subdomain", "socioclass", "store_type"}
+    return _clean_str(raw_val, uppercase=uppercase)
+
+
+def _extract_col_series(df: pd.DataFrame, col_letter: str | None) -> list[str | None]:
+    if not col_letter or not col_letter.strip():
+        return [None] * len(df)
+    idx = _excel_col_to_idx(col_letter)
+    if idx < 0 or idx >= df.shape[1]:
+        raise ValueError(
+            f"Huruf kolom '{col_letter.upper()}' (indeks {idx + 1}) melebihi jumlah kolom CSV ({df.shape[1]} kolom)."
+        )
+    return df.iloc[:, idx].tolist()
+
+
+def _parse_lat_lon(lat_raw: Any, lon_raw: Any) -> tuple[float | None, float | None]:
+    lat_s = _clean_str(lat_raw)
+    lon_s = _clean_str(lon_raw)
+    if lat_s and not lon_s and "," in lat_s:
+        parts = [p.strip() for p in lat_s.split(",")]
+        if len(parts) == 2:
+            lat_s, lon_s = parts[0], parts[1]
+    if not lat_s or not lon_s:
+        return None, None
+    try:
+        lat = float(lat_s.replace(",", "."))
+        lon = float(lon_s.replace(",", "."))
+        if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
+            return lat, lon
+    except ValueError:
+        pass
+    return None, None
+
+
+def _get_next_loc_id_generator(cursor):
+    cursor.execute(
+        """
+        SELECT
+            COALESCE(
+                MAX(NULLIF(REGEXP_REPLACE(loc_id, '[^0-9]', '', 'g'), '')::BIGINT),
+                0
+            )
+        FROM store_location
+        """
+    )
+    max_num = cursor.fetchone()[0] or 0
+
+    cursor.execute("SELECT loc_id FROM store_location WHERE loc_id IS NOT NULL LIMIT 1")
+    sample = cursor.fetchone()
+    sample_id = str(sample[0]).strip() if sample and sample[0] else "LOC_00001"
+    match = re.match(r"^([^0-9]*)([0-9]+)$", sample_id)
+    if match:
+        prefix, digits = match.group(1), match.group(2)
+        pad_len = max(len(digits), 5)
+    else:
+        prefix, pad_len = "LOC_", 5
+
+    counter = int(max_num)
+
+    def next_id() -> str:
+        nonlocal counter
+        counter += 1
+        return f"{prefix}{str(counter).zfill(pad_len)}"
+
+    return next_id
+
+
+def process_new_store_csv(
+    uploaded_file,
+    col_map: dict[str, str | None],
+    user: User,
+) -> dict:
+    """
+    Upload CSV Toko Baru:
+    - Generate loc_id otomatis berurutan dari data eksisting store_location.
+    - Insert ke store_location (status = 'ACTIVE') & store_profile (is_current = TRUE).
+    """
+    df = _read_csv_flexible(uploaded_file)
+    if df.empty:
+        raise ValueError("File CSV kosong (tidak ada baris data).")
+
+    kdtk_vals = _extract_col_series(df, col_map.get("col_kdtk"))
+    branch_vals = _extract_col_series(df, col_map.get("col_branch_id"))
+    store_name_vals = _extract_col_series(df, col_map.get("col_store_name"))
+
+    loc_fields = ["province", "regency", "district", "village"]
+    loc_series = {f: _extract_col_series(df, col_map.get(f"col_{f}")) for f in loc_fields}
+    lat_series = _extract_col_series(df, col_map.get("col_latitude"))
+    lon_series = _extract_col_series(df, col_map.get("col_longitude"))
+
+    prof_series = {
+        col: _extract_col_series(df, col_map.get(f"col_{col}"))
+        for col in PROFILE_INHERITABLE_COLS
+        if col != "store_name"
+    }
+
+    inserted_stores: list[dict] = []
+    skipped_existing_kdtk: list[str] = []
+    skipped_invalid_rows = 0
+
+    with transaction.atomic(using="master_toko_db"):
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute("SELECT TRIM(kdtk) FROM store_profile")
+            existing_kdtks = {str(r[0]).strip().upper() for r in cursor.fetchall() if r[0]}
+
+            cursor.execute("SELECT TRIM(branch_id), branch_name FROM branch")
+            branch_lookup = {
+                str(r[0]).strip().upper(): (r[1] or str(r[0]).strip().upper())
+                for r in cursor.fetchall()
+                if r[0]
+            }
+
+            generate_loc_id = _get_next_loc_id_generator(cursor)
+
+            for i in range(len(df)):
+                kdtk = _clean_str(kdtk_vals[i], uppercase=True)
+                branch_id = _clean_str(branch_vals[i], uppercase=True)
+                store_name = _clean_str(store_name_vals[i], uppercase=True)
+
+                if not kdtk or not branch_id or not store_name:
+                    skipped_invalid_rows += 1
+                    continue
+
+                if kdtk in existing_kdtks:
+                    skipped_existing_kdtk.append(kdtk)
+                    continue
+
+                loc_id = generate_loc_id()
+                province = _clean_str(loc_series["province"][i], uppercase=True)
+                regency = _clean_str(loc_series["regency"][i], uppercase=True)
+                district = _clean_str(loc_series["district"][i], uppercase=True)
+                village = _clean_str(loc_series["village"][i], uppercase=True)
+                lat, lon = _parse_lat_lon(lat_series[i], lon_series[i])
+
+                if lat is not None and lon is not None:
+                    cursor.execute(
+                        """
+                        INSERT INTO store_location (
+                            loc_id, branch_id, province, regency, district, village,
+                            coordinate, status, created_at, created_by_id, updated_by_id, updated_at
+                        ) VALUES (
+                            %s, %s, %s, %s, %s, %s,
+                            ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography,
+                            'ACTIVE', NOW(), %s, %s, NOW()
+                        )
+                        """,
+                        [loc_id, branch_id, province, regency, district, village, lon, lat, user.nik, user.nik],
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        INSERT INTO store_location (
+                            loc_id, branch_id, province, regency, district, village,
+                            coordinate, status, created_at, created_by_id, updated_by_id, updated_at
+                        ) VALUES (
+                            %s, %s, %s, %s, %s, %s,
+                            NULL, 'ACTIVE', NOW(), %s, %s, NOW()
+                        )
+                        """,
+                        [loc_id, branch_id, province, regency, district, village, user.nik, user.nik],
+                    )
+
+                prof_payload: dict[str, Any] = {
+                    "kdtk": kdtk,
+                    "loc_id": loc_id,
+                    "store_name": store_name,
+                    "is_current": True,
+                    "predecessor": None,
+                    "created_by_id": user.nik,
+                    "updated_by_id": user.nik,
+                }
+                for col, vals in prof_series.items():
+                    prof_payload[col] = _coerce_profile_field(col, vals[i])
+
+                if not prof_payload.get("branch_name"):
+                    prof_payload["branch_name"] = branch_lookup.get(branch_id, branch_id)
+
+                cols = list(prof_payload.keys()) + ["updated_at"]
+                placeholders = ["%s"] * len(prof_payload) + ["NOW()"]
+                sql_cols = ", ".join(f'"{c}"' for c in cols)
+                sql_vals = ", ".join(placeholders)
+
+                cursor.execute(
+                    f"INSERT INTO store_profile ({sql_cols}) VALUES ({sql_vals})",
+                    list(prof_payload.values()),
+                )
+
+                existing_kdtks.add(kdtk)
+                inserted_stores.append({"kdtk": kdtk, "loc_id": loc_id, "store_name": store_name})
+
+    return {
+        "rows_in_csv": len(df),
+        "inserted_count": len(inserted_stores),
+        "skipped_existing_count": len(skipped_existing_kdtk),
+        "skipped_existing_kdtk": skipped_existing_kdtk[:30],
+        "skipped_invalid_rows": skipped_invalid_rows,
+        "sample_inserted": inserted_stores[:15],
+    }
+
+
+def process_close_store_csv(
+    uploaded_file,
+    col_kdtk: str,
+    col_tgltutup: str | None,
+    col_tokotutup: str | None,
+    user: User,
+) -> dict:
+    """
+    Upload CSV Toko Tutup Permanen:
+    - Cari kdtk di store_profile -> ambil loc_id -> update store_location.status = 'INACTIVE'.
+    - Jika kolom tgltutup / tokotutup dipetakan dan terisi, ikut update ke store_profile.
+    """
+    df = _read_csv_flexible(uploaded_file)
+    if df.empty:
+        raise ValueError("File CSV kosong (tidak ada baris data).")
+
+    kdtk_vals = _extract_col_series(df, col_kdtk)
+    tgltutup_vals = _extract_col_series(df, col_tgltutup)
+    tokotutup_vals = _extract_col_series(df, col_tokotutup)
+
+    updated_count = 0
+    not_found_kdtk: list[str] = []
+    skipped_invalid_rows = 0
+
+    with transaction.atomic(using="master_toko_db"):
+        with connections["master_toko_db"].cursor() as cursor:
+            for i in range(len(df)):
+                kdtk = _clean_str(kdtk_vals[i], uppercase=True)
+                if not kdtk:
+                    skipped_invalid_rows += 1
+                    continue
+
+                cursor.execute(
+                    "SELECT loc_id FROM store_profile WHERE TRIM(UPPER(kdtk)) = %s LIMIT 1",
+                    [kdtk],
+                )
+                row = cursor.fetchone()
+                if not row or not row[0]:
+                    not_found_kdtk.append(kdtk)
+                    continue
+
+                loc_id = str(row[0]).strip()
+                cursor.execute(
+                    """
+                    UPDATE store_location
+                    SET status = 'INACTIVE',
+                        updated_by_id = %s,
+                        updated_at = NOW()
+                    WHERE TRIM(loc_id) = %s
+                    """,
+                    [user.nik, loc_id],
+                )
+
+                tgltutup = _clean_date(tgltutup_vals[i])
+                tokotutup = _clean_date(tokotutup_vals[i])
+                if tgltutup or tokotutup:
+                    cursor.execute(
+                        """
+                        UPDATE store_profile
+                        SET tgltutup = COALESCE(%s, tgltutup),
+                            tokotutup = COALESCE(%s, tokotutup),
+                            updated_by_id = %s,
+                            updated_at = NOW()
+                        WHERE TRIM(UPPER(kdtk)) = %s
+                        """,
+                        [tgltutup, tokotutup, user.nik, kdtk],
+                    )
+
+                updated_count += 1
+
+    return {
+        "rows_in_csv": len(df),
+        "updated_count": updated_count,
+        "not_found_count": len(not_found_kdtk),
+        "not_found_kdtk": not_found_kdtk[:30],
+        "skipped_invalid_rows": skipped_invalid_rows,
+    }
+
+
+def process_mutate_store_csv(
+    uploaded_file,
+    col_map: dict[str, str | None],
+    user: User,
+) -> dict:
+    """
+    Upload CSV Mutasi / Pergantian KDTK:
+    - Cari kdtk_old di store_profile -> set is_current = False.
+    - Insert/Update kdtk_new pada loc_id yang sama dengan is_current = True, predecessor = kdtk_old.
+    - Setiap kolom atribut kdtk_new yang NULL/kosong di CSV otomatis mewarisi nilai dari kdtk_old.
+    """
+    df = _read_csv_flexible(uploaded_file)
+    if df.empty:
+        raise ValueError("File CSV kosong (tidak ada baris data).")
+
+    old_kdtk_vals = _extract_col_series(df, col_map.get("col_kdtk_old"))
+    new_kdtk_vals = _extract_col_series(df, col_map.get("col_kdtk_new"))
+
+    prof_series = {
+        col: _extract_col_series(df, col_map.get(f"col_{col}"))
+        for col in PROFILE_INHERITABLE_COLS
+    }
+
+    mutated_items: list[dict] = []
+    not_found_old_kdtk: list[str] = []
+    skipped_invalid_rows = 0
+
+    select_cols_sql = ", ".join(f'"{c}"' for c in PROFILE_INHERITABLE_COLS)
+
+    with transaction.atomic(using="master_toko_db"):
+        with connections["master_toko_db"].cursor() as cursor:
+            for i in range(len(df)):
+                kdtk_old = _clean_str(old_kdtk_vals[i], uppercase=True)
+                kdtk_new = _clean_str(new_kdtk_vals[i], uppercase=True)
+
+                if not kdtk_old or not kdtk_new or kdtk_old == kdtk_new:
+                    skipped_invalid_rows += 1
+                    continue
+
+                cursor.execute(
+                    f"""
+                    SELECT loc_id, {select_cols_sql}
+                    FROM store_profile
+                    WHERE TRIM(UPPER(kdtk)) = %s
+                    LIMIT 1
+                    """,
+                    [kdtk_old],
+                )
+                old_row = cursor.fetchone()
+                if not old_row or not old_row[0]:
+                    not_found_old_kdtk.append(kdtk_old)
+                    continue
+
+                loc_id = str(old_row[0]).strip()
+                old_attrs = dict(zip(PROFILE_INHERITABLE_COLS, old_row[1:]))
+
+                mutasiout_csv = _clean_date(prof_series["mutasiout"][i]) if "mutasiout" in prof_series else None
+                cursor.execute(
+                    """
+                    UPDATE store_profile
+                    SET is_current = FALSE,
+                        mutasiout = COALESCE(%s, mutasiout),
+                        updated_by_id = %s,
+                        updated_at = NOW()
+                    WHERE TRIM(UPPER(kdtk)) = %s
+                    """,
+                    [mutasiout_csv, user.nik, kdtk_old],
+                )
+
+                new_payload: dict[str, Any] = {
+                    "kdtk": kdtk_new,
+                    "loc_id": loc_id,
+                    "predecessor": kdtk_old,
+                    "is_current": True,
+                    "created_by_id": user.nik,
+                    "updated_by_id": user.nik,
+                }
+                for col in PROFILE_INHERITABLE_COLS:
+                    csv_val = _coerce_profile_field(col, prof_series[col][i])
+                    new_payload[col] = csv_val if csv_val is not None else old_attrs.get(col)
+
+                cursor.execute(
+                    "SELECT 1 FROM store_profile WHERE TRIM(UPPER(kdtk)) = %s LIMIT 1",
+                    [kdtk_new],
+                )
+                already_exists = cursor.fetchone() is not None
+
+                if already_exists:
+                    update_cols = [c for c in new_payload.keys() if c not in {"kdtk", "created_by_id"}]
+                    set_clause = ", ".join(f'"{c}" = %s' for c in update_cols) + ", updated_at = NOW()"
+                    cursor.execute(
+                        f'UPDATE store_profile SET {set_clause} WHERE TRIM(UPPER(kdtk)) = %s',
+                        [new_payload[c] for c in update_cols] + [kdtk_new],
+                    )
+                else:
+                    cols = list(new_payload.keys()) + ["updated_at"]
+                    placeholders = ["%s"] * len(new_payload) + ["NOW()"]
+                    sql_cols = ", ".join(f'"{c}"' for c in cols)
+                    sql_vals = ", ".join(placeholders)
+                    cursor.execute(
+                        f"INSERT INTO store_profile ({sql_cols}) VALUES ({sql_vals})",
+                        list(new_payload.values()),
+                    )
+
+                mutated_items.append(
+                    {
+                        "kdtk_old": kdtk_old,
+                        "kdtk_new": kdtk_new,
+                        "loc_id": loc_id,
+                        "store_name": new_payload.get("store_name"),
+                    }
+                )
+
+    return {
+        "rows_in_csv": len(df),
+        "mutated_count": len(mutated_items),
+        "not_found_old_count": len(not_found_old_kdtk),
+        "not_found_old_kdtk": not_found_old_kdtk[:30],
+        "skipped_invalid_rows": skipped_invalid_rows,
+        "sample_mutated": mutated_items[:15],
+    }
