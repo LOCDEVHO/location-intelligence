@@ -41,3 +41,261 @@ class StoreDetailAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response(data)
+
+
+# ==============================================================================
+# TAHAP 6: ADMIN MASTER TOKO API (SUPERADMIN & ADMIN ONLY)
+# ==============================================================================
+from django.db import connections
+from django.shortcuts import get_object_or_404
+from rest_framework import permissions, status
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounts.models import User
+from apps.accounts.permissions import IsAdminOrSuperadmin
+from apps.master_toko.models import ResumePerformance
+from apps.master_toko.serializers import (
+    AdminStorePatchSerializer,
+    PnlCsvUploadSerializer,
+    ResumePerformanceSerializer,
+    ResumePerformanceUpsertSerializer,
+    SpdCsvUploadSerializer,
+)
+from apps.master_toko.services.bulk_csv_updater import (
+    process_pnl_csv_upload,
+    process_spd_csv_upload,
+)
+from apps.master_toko.services.store_admin import (
+    get_admin_store_detail,
+    get_all_branches_list,
+    search_admin_stores,
+    update_admin_store,
+)
+
+
+class AdminResumePerformanceListCreateAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
+
+    def get(self, request):
+        records = ResumePerformance.objects.using("default").order_by("-periode")
+        serializer = ResumePerformanceSerializer(records, many=True)
+
+        # Resolusi nama pengubah terakhir dari SQLite default
+        niks = {r.updated_by_id for r in records if r.updated_by_id}
+        user_map = {
+            u["nik"]: (u["full_name"] or u["username"])
+            for u in User.objects.using("default")
+            .filter(nik__in=niks)
+            .values("nik", "username", "full_name")
+        }
+
+        items = []
+        for item in serializer.data:
+            uid = item.get("updated_by_id")
+            item["updated_by_name"] = user_map.get(uid) if uid else None
+            items.append(item)
+
+        return Response({"count": len(items), "results": items})
+
+    def post(self, request):
+        serializer = ResumePerformanceUpsertSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        periode_norm = serializer.validated_data["periode"]
+        perf_val = serializer.validated_data["perf"]
+
+        obj, created = ResumePerformance.objects.using("default").update_or_create(
+            periode=periode_norm,
+            defaults={
+                "perf": perf_val,
+                "updated_by_id": request.user.nik,
+            },
+        )
+        out = ResumePerformanceSerializer(obj).data
+        out["updated_by_name"] = request.user.full_name or request.user.username
+        return Response(
+            {
+                "detail": f"Resume Performance periode {periode_norm:%Y-%m} berhasil {'ditambahkan' if created else 'diperbarui'}.",
+                "created": created,
+                "item": out,
+            },
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class AdminResumePerformanceDeleteAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
+
+    def delete(self, request, pk: int):
+        obj = get_object_or_404(ResumePerformance.objects.using("default"), pk=pk)
+        periode_str = obj.periode.strftime("%Y-%m")
+        obj.delete(using="default")
+        return Response(
+            {"detail": f"Resume Performance periode {periode_str} berhasil dihapus."},
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminStoreSearchAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
+
+    def get(self, request):
+        q = request.query_params.get("q", "")
+        branch_id = request.query_params.get("branch_id", "")
+        limit = int(request.query_params.get("limit", 30))
+
+        stores = search_admin_stores(q=q, branch_id=branch_id, limit=limit)
+        branches = get_all_branches_list()
+        return Response(
+            {
+                "count": len(stores),
+                "results": stores,
+                "branches": branches,
+            }
+        )
+
+
+class AdminStoreDetailUpdateAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
+
+    def get(self, request, kdtk: str):
+        detail = get_admin_store_detail(kdtk)
+        if not detail:
+            return Response(
+                {"detail": f"Toko dengan KDTK '{kdtk.upper()}' tidak ditemukan."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        detail["branches"] = get_all_branches_list()
+        return Response(detail)
+
+    def patch(self, request, kdtk: str):
+        serializer = AdminStorePatchSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            updated = update_admin_store(
+                kdtk=kdtk,
+                location_data=serializer.validated_data.get("location") or {},
+                profile_data=serializer.validated_data.get("profile") or {},
+                updated_by_nik=request.user.nik,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not updated:
+            return Response(
+                {"detail": f"Toko dengan KDTK '{kdtk.upper()}' tidak ditemukan."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        updated["branches"] = get_all_branches_list()
+        return Response(
+            {
+                "detail": f"Data Master Toko {kdtk.upper()} berhasil diperbarui.",
+                **updated,
+            }
+        )
+
+
+class AdminSpdCsvUploadAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request):
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute("SELECT MAX(periode) FROM fact_spd_monthly;")
+            latest = cursor.fetchone()[0]
+        return Response(
+            {
+                "latest_periode": latest.strftime("%Y-%m-%d") if latest else None,
+                "latest_periode_display": latest.strftime("%Y-%m") if latest else None,
+            }
+        )
+
+    def post(self, request):
+        serializer = SpdCsvUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        cd = serializer.validated_data
+
+        try:
+            stats = process_spd_csv_upload(
+                uploaded_file=cd["csv_file"],
+                periode=cd["periode"],
+                col_kdtk=cd["col_kdtk"],
+                col_spd=cd.get("col_spd") or "",
+                col_spd_dry=cd.get("col_spd_dry") or "",
+                col_spd_coffee=cd.get("col_spd_coffee") or "",
+                col_spd_noncoffee=cd.get("col_spd_noncoffee") or "",
+                col_std=cd.get("col_std") or "",
+                col_apc=cd.get("col_apc") or "",
+                col_gm=cd.get("col_gm") or "",
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal memproses CSV SPD: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "detail": (
+                    f"Upload SPD periode {stats['periode'][:7]} berhasil! "
+                    f"{stats['processed_rows']:,} baris di-upsert (kolom: {', '.join(stats['updated_columns'])})."
+                ),
+                "stats": stats,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminPnlCsvUploadAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request):
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute("SELECT MAX(periode) FROM fact_pnl;")
+            latest = cursor.fetchone()[0]
+        return Response(
+            {
+                "latest_periode": latest.strftime("%Y-%m-%d") if latest else None,
+                "latest_periode_display": latest.strftime("%Y-%m") if latest else None,
+            }
+        )
+
+    def post(self, request):
+        serializer = PnlCsvUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        cd = serializer.validated_data
+
+        try:
+            stats = process_pnl_csv_upload(
+                uploaded_file=cd["csv_file"],
+                periode=cd["periode"],
+                col_kdtk=cd["col_kdtk"],
+                col_pnl=cd.get("col_pnl") or "",
+                col_ebit=cd.get("col_ebit") or "",
+                col_ebitda=cd.get("col_ebitda") or "",
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal memproses CSV P&L: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "detail": (
+                    f"Upload P&L periode {stats['periode'][:7]} berhasil! "
+                    f"{stats['processed_rows']:,} baris di-upsert (kolom: {', '.join(stats['updated_columns'])})."
+                ),
+                "stats": stats,
+            },
+            status=status.HTTP_200_OK,
+        )

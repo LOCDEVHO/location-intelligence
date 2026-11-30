@@ -115,3 +115,94 @@ class StoreDirectoryAndDetailRBACTests(TestCase):
             res = get_store_directory_data(self.superadmin, q="BDG001")
             self.assertEqual(res["total_count"], 1)
             self.assertEqual(res["items"][0]["kdtk"], "BDG001")
+
+
+# ==============================================================================
+# TAHAP 6: ADMIN MASTER TOKO API & RBAC TESTS
+# ==============================================================================
+from decimal import Decimal
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APITestCase
+from apps.accounts.models import User
+from apps.master_toko.models import ResumePerformance
+
+
+class AdminMasterTokoApiTests(APITestCase):
+    databases = {"default"}
+
+    def setUp(self):
+        self.superadmin = User.objects.create_user(
+            nik=9999000000,
+            username="superadmin",
+            password="Password123!",
+            role=User.RoleChoices.SUPERADMIN,
+        )
+        self.admin = User.objects.create_user(
+            nik=9999000001,
+            username="admin01",
+            password="Password123!",
+            role=User.RoleChoices.ADMIN,
+        )
+        self.viewer = User.objects.create_user(
+            nik=6666000001,
+            username="BDG",
+            kode_cabang="BDG",
+            password="Password123!",
+            role=User.RoleChoices.CABANG,
+        )
+
+    def test_rbac_forbids_non_admin_roles(self):
+        self.client.force_authenticate(user=self.viewer)
+        endpoints = [
+            reverse("api_admin_resume_list_create"),
+            reverse("api_admin_store_search"),
+            reverse("api_admin_upload_spd"),
+            reverse("api_admin_upload_pnl"),
+        ]
+        for url in endpoints:
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_resume_performance_crud_and_audit_nik(self):
+        self.client.force_authenticate(user=self.admin)
+        url = reverse("api_admin_resume_list_create")
+
+        # 1. Create periode baru (YYYY-MM dinormalisasi menjadi YYYY-MM-01)
+        res_create = self.client.post(url, {"periode": "2026-10", "perf": "51.25"}, format="json")
+        self.assertEqual(res_create.status_code, status.HTTP_201_CREATED)
+        obj = ResumePerformance.objects.using("default").get(periode="2026-10-01")
+        self.assertEqual(obj.perf, Decimal("51.25"))
+        self.assertEqual(obj.updated_by_id, self.admin.nik)
+
+        # 2. Upsert periode yang sama
+        res_update = self.client.post(url, {"periode": "2026-10-01", "perf": "54.80"}, format="json")
+        self.assertEqual(res_update.status_code, status.HTTP_200_OK)
+        obj.refresh_from_db(using="default")
+        self.assertEqual(obj.perf, Decimal("54.80"))
+
+        # 3. Delete periode
+        del_url = reverse("api_admin_resume_delete", kwargs={"pk": obj.pk})
+        res_del = self.client.delete(del_url)
+        self.assertEqual(res_del.status_code, status.HTTP_200_OK)
+        self.assertFalse(ResumePerformance.objects.using("default").filter(pk=obj.pk).exists())
+
+    def test_upload_csv_requires_at_least_one_metric_column(self):
+        self.client.force_authenticate(user=self.admin)
+        dummy_csv = SimpleUploadedFile("test.csv", b"KDTK,SPD\nT001,1000000\n", content_type="text/csv")
+
+        res_spd = self.client.post(
+            reverse("api_admin_upload_spd"),
+            {"csv_file": dummy_csv, "periode": "2026-10", "col_kdtk": "A"},
+            format="multipart",
+        )
+        self.assertEqual(res_spd.status_code, status.HTTP_400_BAD_REQUEST)
+
+        dummy_csv_pnl = SimpleUploadedFile("pnl.csv", b"KDTK,PNL\nT001,500000\n", content_type="text/csv")
+        res_pnl = self.client.post(
+            reverse("api_admin_upload_pnl"),
+            {"csv_file": dummy_csv_pnl, "periode": "2026-10", "col_kdtk": "A"},
+            format="multipart",
+        )
+        self.assertEqual(res_pnl.status_code, status.HTTP_400_BAD_REQUEST)

@@ -1,3 +1,4 @@
+import { AdminMasterTokoPage } from './pages/master_toko/AdminMasterTokoPage';
 import { StoreOverviewPage } from './pages/master_toko/StoreOverviewPage';
 import { StoreDetailPage } from './pages/master_toko/StoreDetailPage';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -29,12 +30,14 @@ export function App() {
           <Route path="/dashboard/breakdown" element={<BreakdownPage />} />
             <Route path="/dashboard/trend" element={<TrendPage />} />
             <Route path="/store-overview" element={<StoreOverviewPage />} />
-            <Route path="/master-toko/admin/resume" element={<DashboardPlaceholder title="Admin — Resume Performance" />} />
-            <Route path="/master-toko/admin/store" element={<DashboardPlaceholder title="Admin — Edit Master Toko" />} />
-            <Route path="/master-toko/admin/spd" element={<DashboardPlaceholder title="Admin — Upload CSV SPD" />} />
+            
+            
+            
             <Route path="/master-buka-toko/edit" element={<DashboardPlaceholder title="Master Buka Toko — Edit Calon Toko" />} />
             <Route path="/master-buka-toko/update" element={<DashboardPlaceholder title="Master Buka Toko — Update & Sync" />} />
             <Route path="/accounts/users" element={<UsersPage />} />
+            <Route path="/master-toko/admin" element={<AdminMasterTokoPage defaultTab="resume" />} />
+            <Route path="/master-toko/admin/:tab" element={<AdminMasterTokoPage />} />
             <Route path="/accounts/settings" element={<SettingsPage />} />
           </Route>
 

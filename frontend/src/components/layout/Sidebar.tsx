@@ -236,6 +236,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                         <UploadCloud className="w-3.5 h-3.5 shrink-0" />
                         <span>Upload CSV SPD</span>
                       </NavLink>
+                      <NavLink to="/master-toko/admin/pnl" onClick={onCloseMobile} className={subLinkClass}>
+                        <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+                        <span>Upload CSV P&amp;L</span>
+                      </NavLink>
                     </div>
                   )}
                 </div>

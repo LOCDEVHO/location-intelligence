@@ -1,0 +1,256 @@
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, CheckCircle2, Edit3, PlusCircle, RefreshCw, Trash2, X } from 'lucide-react';
+import apiClient from '../../../api/client';
+import type { ResumePerformanceItem } from '../../../types/adminMasterToko';
+
+export const ResumePerformanceTab: React.FC = () => {
+  const [items, setItems] = useState<ResumePerformanceItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+
+  const [periode, setPeriode] = useState<string>('');
+  const [perf, setPerf] = useState<string>('');
+  const [editingPeriode, setEditingPeriode] = useState<string | null>(null);
+
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const fetchItems = async () => {
+    setLoading(true);
+    try {
+      const { data } = await apiClient.get<{ count: number; results: ResumePerformanceItem[] }>(
+        '/admin/master-toko/resume/'
+      );
+      setItems(data.results || []);
+    } catch {
+      setFeedback({ type: 'error', message: 'Gagal memuat daftar Resume Performance.' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchItems();
+  }, []);
+
+  const resetForm = () => {
+    setPeriode('');
+    setPerf('');
+    setEditingPeriode(null);
+  };
+
+  const handleEditClick = (item: ResumePerformanceItem) => {
+    setFeedback(null);
+    setEditingPeriode(item.periode_display);
+    setPeriode(item.periode_display);
+    setPerf(String(item.perf));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    setSubmitting(true);
+    try {
+      const { data } = await apiClient.post('/admin/master-toko/resume/', {
+        periode,
+        perf: parseFloat(perf),
+      });
+      setFeedback({ type: 'success', message: data.detail || 'Data berhasil disimpan.' });
+      resetForm();
+      await fetchItems();
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+        'Gagal menyimpan data Resume Performance. Periksa kembali format periode & persentase.';
+      setFeedback({ type: 'error', message: msg });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async (item: ResumePerformanceItem) => {
+    if (!window.confirm(`Hapus data Resume Performance periode ${item.periode_display}?`)) {
+      return;
+    }
+    setFeedback(null);
+    try {
+      const { data } = await apiClient.delete(`/admin/master-toko/resume/${item.id}/`);
+      setFeedback({ type: 'success', message: data.detail || 'Data berhasil dihapus.' });
+      if (editingPeriode === item.periode_display) {
+        resetForm();
+      }
+      await fetchItems();
+    } catch {
+      setFeedback({ type: 'error', message: 'Gagal menghapus data periode.' });
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {feedback && (
+        <div
+          className={`p-3.5 rounded-xl border flex items-start gap-2.5 text-xs font-medium ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          {feedback.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0 text-[#E31E24] mt-0.5" />
+          )}
+          <span>{feedback.message}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Form Tambah / Update */}
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs h-fit">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3]">
+              {editingPeriode ? `Edit Periode ${editingPeriode}` : 'Input / Update Periode'}
+            </h3>
+            {editingPeriode && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="text-xs text-slate-500 hover:text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" /> Batal
+              </button>
+            )}
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                Periode Bulan
+              </label>
+              <input
+                type="month"
+                required
+                value={periode}
+                onChange={(e) => setPeriode(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30 focus:border-[#0066B3]"
+              />
+              <p className="text-[11px] text-slate-400 mt-1">
+                Otomatis disimpan sebagai tanggal 1 (YYYY-MM-01) pada SQLite.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                Performance (%)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="999.99"
+                required
+                placeholder="Contoh: 48.50"
+                value={perf}
+                onChange={(e) => setPerf(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30 focus:border-[#0066B3]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-2.5 px-4 rounded-lg bg-[#0066B3] hover:bg-[#005291] disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
+            >
+              <PlusCircle className="w-4 h-4" />
+              {submitting ? 'Menyimpan...' : editingPeriode ? 'Simpan Perubahan' : 'Simpan / Upsert Periode'}
+            </button>
+          </form>
+        </div>
+
+        {/* Tabel Riwayat Tersimpan */}
+        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                Riwayat Resume Performance ({items.length} Periode)
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Sumber data grafik &amp; tabel pivot pada Dashboard — Resume
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={fetchItems}
+              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#0066B3] transition cursor-pointer"
+              title="Muat ulang data"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+
+          <div className="overflow-x-auto max-h-[480px] overflow-y-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="py-3 px-4">Periode</th>
+                  <th className="py-3 px-4">Performance</th>
+                  <th className="py-3 px-4">Diperbarui Oleh</th>
+                  <th className="py-3 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {loading ? (
+                  <tr>
+                    <td colSpan={4} className="py-8 text-center text-slate-400">
+                      Memuat data periode...
+                    </td>
+                  </tr>
+                ) : items.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-8 text-center text-slate-400">
+                      Belum ada data Resume Performance tersimpan.
+                    </td>
+                  </tr>
+                ) : (
+                  items.map((item) => (
+                    <tr
+                      key={item.id}
+                      className={`hover:bg-sky-50/40 transition ${
+                        editingPeriode === item.periode_display ? 'bg-sky-50/70' : ''
+                      }`}
+                    >
+                      <td className="py-2.5 px-4 font-mono font-bold text-slate-800">
+                        {item.periode_display}
+                      </td>
+                      <td className="py-2.5 px-4 font-bold text-[#0066B3]">{item.perf}%</td>
+                      <td className="py-2.5 px-4 text-slate-500">
+                        {item.updated_by_name
+                          ? `${item.updated_by_name} (${item.updated_by_id})`
+                          : item.updated_by_id || '-'}
+                      </td>
+                      <td className="py-2.5 px-4 text-right space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleEditClick(item)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition cursor-pointer"
+                        >
+                          <Edit3 className="w-3 h-3" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-red-50 hover:bg-red-100 text-[#E31E24] font-semibold transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" /> Hapus
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
