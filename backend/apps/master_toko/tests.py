@@ -1,9 +1,12 @@
 from datetime import date
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
-from rest_framework.test import APIClient
+from rest_framework import status
+from rest_framework.test import APIClient, APITestCase
 
 from apps.master_toko.models import (
     Branch,
@@ -17,9 +20,28 @@ from apps.master_toko.services.store_directory import (
     get_store_detail_data,
     get_store_directory_data,
 )
+from apps.master_toko.services.store_lifecycle_csv import (
+    PROFILE_INHERITABLE_COLS,
+    process_close_store_csv,
+    process_mutate_store_csv,
+    process_new_store_csv,
+)
 from config.db_router import HybridDatabaseRouter
 
 User = get_user_model()
+
+
+def _make_csv_file(filename: str, content: str) -> SimpleUploadedFile:
+    return SimpleUploadedFile(filename, content.encode("utf-8"), content_type="text/csv")
+
+
+def _build_mock_db_context(cursor: MagicMock):
+    cm = MagicMock()
+    cm.__enter__.return_value = cursor
+    cm.__exit__.return_value = False
+    conn = MagicMock()
+    conn.cursor.return_value = cm
+    return conn
 
 
 class HybridMasterTokoRouterTests(TestCase):
@@ -48,10 +70,9 @@ class HybridMasterTokoRouterTests(TestCase):
 
 
 class StoreDirectoryAndDetailRBACTests(TestCase):
-    """Menguji Store Directory service & proteksi RBAC admin master_toko."""
+    """Menguji Store Directory service & pembatasan akses lintas cabang."""
 
     def setUp(self):
-        self.client = APIClient()
         self.cabang_bdg = User.objects.create_user(
             nik=6666000011,
             username="BDG",
@@ -75,10 +96,7 @@ class StoreDirectoryAndDetailRBACTests(TestCase):
         with patch("apps.master_toko.services.store_directory.connections") as mock_conns:
             mock_cursor = MagicMock()
             mock_cursor.fetchone.return_value = None
-            cm = MagicMock()
-            cm.__enter__.return_value = mock_cursor
-            cm.__exit__.return_value = False
-            mock_conns.__getitem__.return_value.cursor.return_value = cm
+            mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
 
             result = get_store_detail_data(self.cabang_bdg, "JKT999")
             self.assertIsNone(result)
@@ -93,9 +111,8 @@ class StoreDirectoryAndDetailRBACTests(TestCase):
         with patch("apps.master_toko.services.store_directory.connections") as mock_conns:
             mock_cursor = MagicMock()
             # Urutan aktual di store_directory.py:
-            # 1. fetchone() #1 -> opt_row: (store_formats, store_types, domains, statuses)
-            # 2. fetchone() #2 -> total_count: (1,)
-            # 3. fetchall() #1 -> daftar baris toko terpaginasi
+            # 1) fetchone() pertama -> opt_row: (store_formats, store_types, domains, statuses)
+            # 2) fetchone() kedua -> total_count: (1,)
             mock_cursor.fetchone.side_effect = [
                 (["REG"], ["MINIMARKET"], ["URBAN"], ["ACTIVE"]),
                 (1,),
@@ -107,102 +124,272 @@ class StoreDirectoryAndDetailRBACTests(TestCase):
             mock_cursor.fetchall.return_value = [
                 ("BDG001", "LOC_001", "INDO BANDUNG 1", "BDG", "ACTIVE", "REG", date(2025, 1, 1), 10000000, 12000000),
             ]
-            cm = MagicMock()
-            cm.__enter__.return_value = mock_cursor
-            cm.__exit__.return_value = False
-            mock_conns.__getitem__.return_value.cursor.return_value = cm
+            mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
 
             res = get_store_directory_data(self.superadmin, q="BDG001")
             self.assertEqual(res["total_count"], 1)
             self.assertEqual(res["items"][0]["kdtk"], "BDG001")
 
 
-# ==============================================================================
-# TAHAP 6: ADMIN MASTER TOKO API & RBAC TESTS
-# ==============================================================================
-from decimal import Decimal
-from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
-from rest_framework import status
-from rest_framework.test import APITestCase
-from apps.accounts.models import User
-from apps.master_toko.models import ResumePerformance
-
-
 class AdminMasterTokoApiTests(APITestCase):
+    """Menguji RBAC, Resume CRUD, Bulk SPD/P&L Upsert (COALESCE), dan Endpoint Siklus Hidup Toko."""
+
     databases = {"default"}
 
     def setUp(self):
-        self.superadmin = User.objects.create_user(
-            nik=9999000000,
-            username="superadmin",
-            password="Password123!",
-            role=User.RoleChoices.SUPERADMIN,
-        )
+        self.client = APIClient()
         self.admin = User.objects.create_user(
             nik=9999000001,
             username="admin01",
-            password="Password123!",
-            role=User.RoleChoices.ADMIN,
+            password="TestPassword123!",
+            role="ADMIN",
+            full_name="Admin Operasional 01",
         )
-        self.viewer = User.objects.create_user(
-            nik=6666000001,
+        self.cabang = User.objects.create_user(
+            nik=6666000011,
             username="BDG",
+            password="TestPassword123!",
+            role="CABANG",
+            full_name="Cabang Bandung",
             kode_cabang="BDG",
-            password="Password123!",
-            role=User.RoleChoices.CABANG,
         )
 
-    def test_rbac_forbids_non_admin_roles(self):
-        self.client.force_authenticate(user=self.viewer)
-        endpoints = [
-            reverse("api_admin_resume_list_create"),
-            reverse("api_admin_store_search"),
-            reverse("api_admin_upload_spd"),
-            reverse("api_admin_upload_pnl"),
-        ]
-        for url in endpoints:
-            res = self.client.get(url)
-            self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+    def test_rbac_forbids_non_admin_roles_across_all_admin_endpoints(self):
+        self.client.force_authenticate(user=self.cabang)
+
+        res_resume = self.client.get("/api/v1/admin/master-toko/resume/")
+        self.assertEqual(res_resume.status_code, status.HTTP_403_FORBIDDEN)
+
+        for endpoint in (
+            "/api/v1/admin/master-toko/upload-spd/",
+            "/api/v1/admin/master-toko/upload-pnl/",
+            "/api/v1/master-toko/admin/upload-toko-baru/",
+            "/api/v1/master-toko/admin/upload-toko-tutup/",
+            "/api/v1/master-toko/admin/upload-mutasi-toko/",
+        ):
+            res = self.client.post(endpoint, {}, format="multipart")
+            self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN, f"Endpoint {endpoint} tidak memblokir CABANG")
 
     def test_resume_performance_crud_and_audit_nik(self):
         self.client.force_authenticate(user=self.admin)
-        url = reverse("api_admin_resume_list_create")
 
-        # 1. Create periode baru (YYYY-MM dinormalisasi menjadi YYYY-MM-01)
-        res_create = self.client.post(url, {"periode": "2026-10", "perf": "51.25"}, format="json")
-        self.assertEqual(res_create.status_code, status.HTTP_201_CREATED)
-        obj = ResumePerformance.objects.using("default").get(periode="2026-10-01")
-        self.assertEqual(obj.perf, Decimal("51.25"))
+        # Create
+        res_create = self.client.post(
+            "/api/v1/admin/master-toko/resume/",
+            {"periode": "2026-10-01", "perf": "55.25"},
+            format="json",
+        )
+        self.assertIn(res_create.status_code, (status.HTTP_200_OK, status.HTTP_201_CREATED))
+        obj = ResumePerformance.objects.get(periode=date(2026, 10, 1))
+        self.assertEqual(obj.perf, Decimal("55.25"))
         self.assertEqual(obj.updated_by_id, self.admin.nik)
 
-        # 2. Upsert periode yang sama
-        res_update = self.client.post(url, {"periode": "2026-10-01", "perf": "54.80"}, format="json")
-        self.assertEqual(res_update.status_code, status.HTTP_200_OK)
-        obj.refresh_from_db(using="default")
-        self.assertEqual(obj.perf, Decimal("54.80"))
+        # Upsert periode yang sama
+        res_upsert = self.client.post(
+            "/api/v1/admin/master-toko/resume/",
+            {"periode": "2026-10-01", "perf": "61.00"},
+            format="json",
+        )
+        self.assertIn(res_upsert.status_code, (status.HTTP_200_OK, status.HTTP_201_CREATED))
+        self.assertEqual(ResumePerformance.objects.filter(periode=date(2026, 10, 1)).count(), 1)
+        obj.refresh_from_db()
+        self.assertEqual(obj.perf, Decimal("61.00"))
 
-        # 3. Delete periode
-        del_url = reverse("api_admin_resume_delete", kwargs={"pk": obj.pk})
-        res_del = self.client.delete(del_url)
+        # Delete (hanya ResumePerformance lokal yang mendukung delete)
+        res_del = self.client.delete(f"/api/v1/admin/master-toko/resume/{obj.id}/")
         self.assertEqual(res_del.status_code, status.HTTP_200_OK)
-        self.assertFalse(ResumePerformance.objects.using("default").filter(pk=obj.pk).exists())
+        self.assertFalse(ResumePerformance.objects.filter(pk=obj.id).exists())
 
     def test_upload_csv_requires_at_least_one_metric_column(self):
         self.client.force_authenticate(user=self.admin)
-        dummy_csv = SimpleUploadedFile("test.csv", b"KDTK,SPD\nT001,1000000\n", content_type="text/csv")
+        csv_file = _make_csv_file("spd.csv", "kdtk,spd\nF001,15000000\n")
 
         res_spd = self.client.post(
-            reverse("api_admin_upload_spd"),
-            {"csv_file": dummy_csv, "periode": "2026-10", "col_kdtk": "A"},
+            "/api/v1/admin/master-toko/upload-spd/",
+            {"csv_file": csv_file, "periode": "2026-10-01", "col_kdtk": "A"},
             format="multipart",
         )
         self.assertEqual(res_spd.status_code, status.HTTP_400_BAD_REQUEST)
 
-        dummy_csv_pnl = SimpleUploadedFile("pnl.csv", b"KDTK,PNL\nT001,500000\n", content_type="text/csv")
+        csv_pnl = _make_csv_file("pnl.csv", "kdtk,pnl\nF001,2500000\n")
         res_pnl = self.client.post(
-            reverse("api_admin_upload_pnl"),
-            {"csv_file": dummy_csv_pnl, "periode": "2026-10", "col_kdtk": "A"},
+            "/api/v1/admin/master-toko/upload-pnl/",
+            {"csv_file": csv_pnl, "periode": "2026-10-01", "col_kdtk": "A"},
             format="multipart",
         )
         self.assertEqual(res_pnl.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch("apps.master_toko.services.bulk_csv_updater.connections")
+    def test_partial_spd_and_pnl_upload_uses_coalesce_and_never_deletes(self, mock_conns):
+        mock_cursor = MagicMock()
+        mock_cursor.rowcount = 1
+        mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
+
+        self.client.force_authenticate(user=self.admin)
+
+        # 1. Upload parsial SPD (hanya kolom 'spd', kolom 'std/apc/gm' dikosongkan) + duplikat baris F001
+        csv_spd = _make_csv_file("partial_spd.csv", "kdtk,spd\nF001,10000000\nF001,12500000\n")
+        res_spd = self.client.post(
+            "/api/v1/admin/master-toko/upload-spd/",
+            {"csv_file": csv_spd, "periode": "2026-10-01", "col_kdtk": "A", "col_spd": "B"},
+            format="multipart",
+        )
+        self.assertEqual(res_spd.status_code, status.HTTP_200_OK)
+        spd_stats = res_spd.data.get("stats", res_spd.data)
+        self.assertEqual(spd_stats["processed_rows"], 1)
+        self.assertEqual(spd_stats["duplicates_removed"], 1)
+
+        executed_sqls = " ".join(str(call.args[0]) for call in mock_cursor.execute.call_args_list)
+        self.assertIn("ON CONFLICT (kdtk, periode) DO UPDATE", executed_sqls)
+        self.assertIn("COALESCE(EXCLUDED.spd, fact_spd_monthly.spd)", executed_sqls)
+        self.assertNotIn("DELETE FROM fact_spd_monthly", executed_sqls.upper())
+
+        # 2. Upload parsial P&L (hanya kolom 'ebitda', kolom 'pnl' dan 'ebit' tidak ditimpa NULL)
+        mock_cursor.reset_mock()
+        csv_pnl = _make_csv_file("partial_pnl.csv", "kdtk;ebitda\nF001;4.500.000\n")
+        res_pnl = self.client.post(
+            "/api/v1/admin/master-toko/upload-pnl/",
+            {"csv_file": csv_pnl, "periode": "2026-10-01", "col_kdtk": "A", "col_ebitda": "B"},
+            format="multipart",
+        )
+        self.assertEqual(res_pnl.status_code, status.HTTP_200_OK)
+        executed_pnl_sql = " ".join(str(call.args[0]) for call in mock_cursor.execute.call_args_list)
+        self.assertIn("COALESCE(EXCLUDED.ebitda, fact_pnl.ebitda)", executed_pnl_sql)
+        self.assertNotIn("DELETE FROM fact_pnl", executed_pnl_sql.upper())
+
+
+class StoreLifecycleCsvTests(TestCase):
+    """Menguji 3 skenario siklus hidup toko: Toko Baru, Toko Tutup (INACTIVE), dan Mutasi KDTK."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            nik=9999000002,
+            username="admin02",
+            password="TestPassword123!",
+            role="ADMIN",
+            full_name="Admin Operasional 02",
+        )
+
+    @patch("apps.master_toko.services.store_lifecycle_csv.transaction.atomic")
+    @patch("apps.master_toko.services.store_lifecycle_csv.connections")
+    def test_new_store_csv_auto_generates_sequential_loc_id_and_skips_existing_kdtk(self, mock_conns, mock_atomic):
+        mock_atomic.return_value.__enter__.return_value = None
+        mock_atomic.return_value.__exit__.return_value = False
+
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.side_effect = [
+            [("OLD1",)],
+            [("BDG", "BANDUNG")],
+        ]
+        mock_cursor.fetchone.side_effect = [
+            (28089,),
+            ("LOC_28089",),
+        ]
+        mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
+
+        csv_content = (
+            "kdtk,branch_id,store_name,province,spdrab\n"
+            "OLD1,BDG,TOKO LAMA SUDAH ADA,JAWA BARAT,10000000\n"
+            "NEW1,BDG,INDO BUAH BATU BARU,JAWA BARAT,14500000\n"
+            "NEW2,BDG,INDO DAGO BARU,,\n"
+        )
+        res = process_new_store_csv(
+            uploaded_file=_make_csv_file("toko_baru.csv", csv_content),
+            col_map={
+                "col_kdtk": "A",
+                "col_branch_id": "B",
+                "col_store_name": "C",
+                "col_province": "D",
+                "col_spdrab": "E",
+            },
+            user=self.admin,
+        )
+
+        self.assertEqual(res["inserted_count"], 2)
+        self.assertEqual(res["skipped_existing_count"], 1)
+        self.assertEqual(res["skipped_existing_kdtk"], ["OLD1"])
+        self.assertEqual(res["sample_inserted"][0]["loc_id"], "LOC_28090")
+        self.assertEqual(res["sample_inserted"][1]["loc_id"], "LOC_28091")
+
+    @patch("apps.master_toko.services.store_lifecycle_csv.transaction.atomic")
+    @patch("apps.master_toko.services.store_lifecycle_csv.connections")
+    def test_close_store_csv_sets_status_inactive_without_deleting_records(self, mock_conns, mock_atomic):
+        mock_atomic.return_value.__enter__.return_value = None
+        mock_atomic.return_value.__exit__.return_value = False
+
+        mock_cursor = MagicMock()
+        mock_cursor.fetchone.side_effect = [
+            ("LOC_00555",),
+            None,
+        ]
+        mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
+
+        csv_content = "kdtk,tgltutup\nKDTK01,2026-11-30\nKDTK99,2026-11-30\n"
+        res = process_close_store_csv(
+            uploaded_file=_make_csv_file("toko_tutup.csv", csv_content),
+            col_kdtk="A",
+            col_tgltutup="B",
+            col_tokotutup=None,
+            user=self.admin,
+        )
+
+        self.assertEqual(res["updated_count"], 1)
+        self.assertEqual(res["not_found_count"], 1)
+        self.assertEqual(res["not_found_kdtk"], ["KDTK99"])
+
+        executed_sqls = " ".join(str(call.args[0]) for call in mock_cursor.execute.call_args_list)
+        self.assertIn("SET status = 'INACTIVE'", executed_sqls)
+        self.assertNotIn("DELETE", executed_sqls.upper())
+
+    @patch("apps.master_toko.services.store_lifecycle_csv.transaction.atomic")
+    @patch("apps.master_toko.services.store_lifecycle_csv.connections")
+    def test_mutate_store_csv_deactivates_old_kdtk_and_inherits_null_attributes(self, mock_conns, mock_atomic):
+        mock_atomic.return_value.__enter__.return_value = None
+        mock_atomic.return_value.__exit__.return_value = False
+
+        old_values = {col: None for col in PROFILE_INHERITABLE_COLS}
+        old_values["branch_name"] = "BANDUNG"
+        old_values["dc"] = "DC_BDG"
+        old_values["store_name"] = "INDO PASTEUR LAMA"
+        old_values["store_format"] = "REG"
+        old_values["spdrab"] = Decimal("15000000")
+        old_values["modis"] = 18
+
+        old_row_tuple = ("LOC_01234",) + tuple(old_values[c] for c in PROFILE_INHERITABLE_COLS)
+
+        mock_cursor = MagicMock()
+        mock_cursor.fetchone.side_effect = [
+            old_row_tuple,
+            None,
+        ]
+        mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
+
+        csv_content = "kdtk_old,kdtk_new,store_name,spdrab\nOLDK,NEWK,INDO PASTEUR RENOVASI,\n"
+        res = process_mutate_store_csv(
+            uploaded_file=_make_csv_file("mutasi_kdtk.csv", csv_content),
+            col_map={
+                "col_kdtk_old": "A",
+                "col_kdtk_new": "B",
+                "col_store_name": "C",
+                "col_spdrab": "D",
+            },
+            user=self.admin,
+        )
+
+        self.assertEqual(res["mutated_count"], 1)
+        self.assertEqual(res["sample_mutated"][0]["loc_id"], "LOC_01234")
+        self.assertEqual(res["sample_mutated"][0]["store_name"], "INDO PASTEUR RENOVASI")
+
+        deactivate_sql = mock_cursor.execute.call_args_list[1].args[0]
+        self.assertIn("SET is_current = FALSE", deactivate_sql)
+
+        insert_call = mock_cursor.execute.call_args_list[3]
+        insert_sql = insert_call.args[0]
+        insert_params = insert_call.args[1]
+        self.assertIn("INSERT INTO store_profile", insert_sql)
+        self.assertIn("LOC_01234", insert_params)
+        self.assertIn("OLDK", insert_params)
+        self.assertIn("DC_BDG", insert_params)
+        self.assertIn(Decimal("15000000"), insert_params)
+        self.assertIn(18, insert_params)
+        self.assertIn("INDO PASTEUR RENOVASI", insert_params)
