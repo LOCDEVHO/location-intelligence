@@ -7,9 +7,7 @@ import {
   RefreshCw,
   ShieldX,
 } from 'lucide-react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
-import { LoadingModal } from '../../components/layout/LoadingModal';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 export type ErrorCode = 403 | 404 | 500;
 
@@ -62,24 +60,8 @@ const ERROR_CONFIGS: Record<ErrorCode, ErrorConfig> = {
 };
 
 export const ErrorPage: React.FC<ErrorPageProps> = ({ code, customMessage }) => {
-  const { user, isLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-
-  if (isLoading) {
-    return (
-      <LoadingModal
-        isOpen={true}
-        title="Memverifikasi sesi"
-        subtitle="Mohon tunggu sebentar..."
-      />
-    );
-  }
-
-  // Jika user BELUM login, redirect otomatis ke /login sambil menyimpan tujuan asal
-  if (!user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
-  }
 
   const config = ERROR_CONFIGS[code];
   const { Icon } = config;

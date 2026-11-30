@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { registerServerErrorHandler } from './api/client';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { MainLayout } from './components/layout/MainLayout';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { SettingsPage } from './pages/accounts/SettingsPage';
 import { UsersPage } from './pages/accounts/UsersPage';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -29,6 +29,27 @@ function AxiosNavigationBridge() {
   return null;
 }
 
+function ServerErrorRoute() {
+  const { user } = useAuth();
+  const location = useLocation();
+  const hasToken = Boolean(localStorage.getItem('access_token'));
+
+  if (!user && !hasToken) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (user) {
+    return <ErrorPage code={500} />;
+  }
+
+  // Fallback jika server sedang 500/504 saat refresh halaman sehingga /auth/me/ belum ter-load
+  return (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <ErrorPage code={500} />
+    </div>
+  );
+}
+
 export function App() {
   return (
     <ErrorBoundary>
@@ -37,6 +58,7 @@ export function App() {
           <AxiosNavigationBridge />
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/500" element={<ServerErrorRoute />} />
 
             {/* Rute Terproteksi di dalam MainLayout (otomatis redirect ke /login jika belum login) */}
             <Route element={<MainLayout />}>
@@ -67,7 +89,6 @@ export function App() {
 
               {/* Halaman Error Terpadu di dalam Layout */}
               <Route path="/403" element={<ErrorPage code={403} />} />
-              <Route path="/500" element={<ErrorPage code={500} />} />
               <Route path="*" element={<ErrorPage code={404} />} />
             </Route>
           </Routes>
