@@ -11,6 +11,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pathlib
+from urllib.parse import quote_plus, urlparse
+from dotenv import load_dotenv
 import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -134,8 +137,41 @@ def detect_schedule_mode() -> str:
     return "5m" if 6 <= now_wib.hour <= 20 else "1h"
 
 
-def get_gspread_client() -> gspread.Client:
-    raw_json = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+def resolve_runtime_credentials() -> tuple[str, str]:
+    """Ambil kredensial dari env (CI/CD) atau fallback ke .env & service-account.json lokal."""
+    for env_file in (pathlib.Path(".env"), pathlib.Path("backend/.env")):
+        if env_file.exists():
+            load_dotenv(env_file, override=False)
+
+    sa_json = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+    if not sa_json and pathlib.Path("service-account.json").exists():
+        sa_json = pathlib.Path("service-account.json").read_text(encoding="utf-8")
+    if not sa_json:
+        raise RuntimeError("GOOGLE_SERVICE_ACCOUNT_JSON kosong dan service-account.json tidak ditemukan.")
+
+    db_uri = os.getenv("SUPABASE_BUKA_TOKO_URI", "").strip()
+    if not db_uri:
+        user = os.getenv("BUKA_TOKO_DB_USER", "").strip()
+        pw = os.getenv("BUKA_TOKO_DB_PASS", "").strip()
+        host = os.getenv("BUKA_TOKO_DB_HOST", "").strip()
+        port = os.getenv("BUKA_TOKO_DB_PORT", "6543").strip()
+        name = os.getenv("BUKA_TOKO_DB_NAME", "postgres").strip()
+        if not all([user, pw, host]):
+            raise RuntimeError("SUPABASE_BUKA_TOKO_URI atau BUKA_TOKO_DB_USER/PASS/HOST belum diisi.")
+        db_uri = f"postgresql://{user}:{quote_plus(pw)}@{host}:{port}/{name}?sslmode=require"
+
+    parsed = urlparse(db_uri)
+    if parsed.hostname and "pooler.supabase.com" in parsed.hostname and parsed.username == "postgres":
+        raise ValueError(
+            f"Format user pooler salah ('postgres' tanpa project_ref) untuk host {parsed.hostname}. "
+            "Gunakan format 'postgres.<project_ref>' (contoh: postgres.riarfkiktpadmownwpld)."
+        )
+
+    return sa_json, db_uri
+
+
+def get_gspread_client(sa_json: str) -> gspread.Client:
+    raw_json = sa_json.strip()
     if not raw_json:
         raise RuntimeError("Environment variable GOOGLE_SERVICE_ACCOUNT_JSON belum diset.")
     sa_info = json.loads(raw_json)
@@ -556,7 +592,7 @@ def sync_ebt(cur, df_ebt: pd.DataFrame, rejected_rows: list[dict]) -> tuple[int,
 
 
 def run_sync(target: str = "all", triggered_by: str = "scheduler", schedule_mode: str | None = None) -> dict:
-    db_uri = os.environ["SUPABASE_BUKA_TOKO_URI"]
+    sa_json, db_uri = resolve_runtime_credentials()
     gm_sheet_id = os.getenv("SPREADSHEET_GM_ID", DEFAULT_GM_SHEET_ID).strip()
     gm_tab = os.getenv("SPREADSHEET_GM_TAB", DEFAULT_GM_TAB).strip()
 
@@ -575,7 +611,7 @@ def run_sync(target: str = "all", triggered_by: str = "scheduler", schedule_mode
     ulok_upserted = ulok_skipped = 0
     ebt_upserted = ebt_skipped = 0
 
-    gc = get_gspread_client()
+    gc = get_gspread_client(sa_json)
     conn = psycopg2.connect(db_uri)
     cur = conn.cursor()
 
@@ -675,3 +711,4 @@ if __name__ == "__main__":
         triggered_by=args.triggered_by,
         schedule_mode=args.schedule_mode or None,
     )
+
