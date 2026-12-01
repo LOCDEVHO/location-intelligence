@@ -491,7 +491,7 @@ export const StoreOverviewPage: React.FC = () => {
                 data.items.map((store) => (
                   <tr
                     key={store.kdtk}
-                    onClick={() => navigate(`/stores/${encodeURIComponent(store.kdtk)}`)}
+                    onClick={() => navigate(`/store-analysis/overview/${encodeURIComponent(store.kdtk)}`)}
                     className="hover:bg-blue-50/50 transition-colors cursor-pointer"
                   >
                     <td className="sticky left-0 z-10 bg-white px-3.5 py-2.5 font-mono font-bold text-[#0066B3] border-r border-slate-200">
@@ -567,7 +567,7 @@ export const StoreOverviewPage: React.FC = () => {
                       onClick={(e) => e.stopPropagation()}
                     >
                       <Link
-                        to={`/stores/${encodeURIComponent(store.kdtk)}`}
+                        to={`/store-analysis/overview/${encodeURIComponent(store.kdtk)}`}
                         className="inline-flex items-center gap-1 rounded-lg bg-[#0066B3]/10 hover:bg-[#0066B3] text-[#0066B3] hover:text-white px-2.5 py-1.5 text-xs font-bold transition-colors"
                       >
                         <Eye className="w-3.5 h-3.5" />

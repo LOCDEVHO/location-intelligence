@@ -207,7 +207,7 @@ export const StoreDetailPage: React.FC = () => {
 
       <div>
         <Link
-          to="/stores"
+          to="/store-analysis/overview"
           className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0066B3] hover:underline"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -307,7 +307,7 @@ export const StoreDetailPage: React.FC = () => {
                       <>
                         Predecessor toko ini adalah{' '}
                         <Link
-                          to={`/stores/${encodeURIComponent(p.predecessor)}`}
+                          to={`/store-analysis/overview/${encodeURIComponent(p.predecessor)}`}
                           className="font-mono font-bold underline text-[#0066B3]"
                         >
                           {p.predecessor}
@@ -329,7 +329,7 @@ export const StoreDetailPage: React.FC = () => {
                     {data.sibling_profiles.map((sib) => (
                       <Link
                         key={sib.kdtk}
-                        to={`/stores/${encodeURIComponent(sib.kdtk)}`}
+                        to={`/store-analysis/overview/${encodeURIComponent(sib.kdtk)}`}
                         className={`px-2 py-0.5 rounded font-mono font-bold ${
                           sib.kdtk === p.kdtk
                             ? 'bg-[#0066B3] text-white'

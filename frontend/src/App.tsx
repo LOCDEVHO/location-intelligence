@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { registerServerErrorHandler } from './api/client';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { MainLayout } from './components/layout/MainLayout';
@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { SettingsPage } from './pages/accounts/SettingsPage';
 import { UsersPage } from './pages/accounts/UsersPage';
 import { LoginPage } from './pages/auth/LoginPage';
+import { UnderMaintenancePage } from './pages/common/UnderMaintenancePage';
 import { BreakdownPage } from './pages/dashboard/BreakdownPage';
 import { DashboardResumePage } from './pages/dashboard/DashboardResumePage';
 import { OverviewPage } from './pages/dashboard/OverviewPage';
@@ -31,6 +32,11 @@ function AxiosNavigationBridge() {
   return null;
 }
 
+function LegacyStoreDetailRedirect() {
+  const { kdtk } = useParams<{ kdtk: string }>();
+  return <Navigate to={`/store-analysis/overview/${encodeURIComponent(kdtk || '')}`} replace />;
+}
+
 function ServerErrorRoute() {
   const { user } = useAuth();
   const location = useLocation();
@@ -51,17 +57,6 @@ function ServerErrorRoute() {
   );
 }
 
-function SuperadminOnlyRoute({ children }: { children: React.ReactElement }) {
-  const { user, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  if (!user?.is_superadmin) {
-    return <Navigate to="/403" replace />;
-  }
-  return children;
-}
-
 export function App() {
   return (
     <ErrorBoundary>
@@ -74,57 +69,94 @@ export function App() {
 
             {/* Rute Terproteksi di dalam MainLayout */}
             <Route element={<MainLayout />}>
+              {/* Section 1: MENU */}
               <Route path="/" element={<Navigate to="/dashboard/resume" replace />} />
               <Route path="/dashboard/resume" element={<DashboardResumePage />} />
               <Route path="/dashboard/overview" element={<OverviewPage />} />
               <Route path="/dashboard/breakdown" element={<BreakdownPage />} />
               <Route path="/dashboard/trend" element={<TrendPage />} />
 
-              <Route path="/stores" element={<StoreOverviewPage />} />
-              <Route path="/stores/:kdtk" element={<StoreDetailPage />} />
-              <Route path="/store-overview" element={<StoreOverviewPage />} />
-              <Route path="/master-toko/overview" element={<StoreOverviewPage />} />
+              {/* Section 2: STORE ANALYSIS */}
+              <Route path="/store-analysis/overview" element={<StoreOverviewPage />} />
+              <Route path="/store-analysis/overview/:kdtk" element={<StoreDetailPage />} />
+              <Route
+                path="/store-analysis/ppac"
+                element={
+                  <UnderMaintenancePage
+                    section="STORE ANALYSIS"
+                    title="PPAC (Potential & Performance Area Classification)"
+                  />
+                }
+              />
+              <Route
+                path="/store-analysis/area-coverage"
+                element={
+                  <UnderMaintenancePage
+                    section="STORE ANALYSIS"
+                    title="Area Coverage & Catchment Analysis"
+                  />
+                }
+              />
+              <Route
+                path="/store-analysis/traffic-counter"
+                element={
+                  <UnderMaintenancePage
+                    section="STORE ANALYSIS"
+                    title="Traffic Counter & Footfall Analytics"
+                  />
+                }
+              />
+
+              {/* Backward-Compatible Redirects untuk Path Store Lama */}
+              <Route path="/stores" element={<Navigate to="/store-analysis/overview" replace />} />
+              <Route path="/stores/:kdtk" element={<LegacyStoreDetailRedirect />} />
+              <Route path="/store-overview" element={<Navigate to="/store-analysis/overview" replace />} />
+              <Route path="/master-toko/overview" element={<Navigate to="/store-analysis/overview" replace />} />
+
+              {/* Section 3: ADMINISTRATOR */}
               <Route path="/master-toko/admin" element={<AdminMasterTokoPage defaultSection="resume" />} />
               <Route path="/master-toko/admin/:tab" element={<AdminMasterTokoPage />} />
 
-              {/* Master Buka Toko (Khusus SUPERADMIN) */}
+              <Route path="/master-buka-toko" element={<Navigate to="/master-buka-toko/gm" replace />} />
+              <Route path="/master-buka-toko/gm" element={<GrandMapPage />} />
+              <Route path="/master-buka-toko/bank-ulok" element={<BankUlokPage />} />
+              <Route path="/master-buka-toko/ebt" element={<EbtPage />} />
+
               <Route
-                path="/master-buka-toko"
+                path="/admin/perpanjangan-tutup"
                 element={
-                  <SuperadminOnlyRoute>
-                    <Navigate to="/master-buka-toko/gm" replace />
-                  </SuperadminOnlyRoute>
-                }
-              />
-              <Route
-                path="/master-buka-toko/gm"
-                element={
-                  <SuperadminOnlyRoute>
-                    <GrandMapPage />
-                  </SuperadminOnlyRoute>
-                }
-              />
-              <Route
-                path="/master-buka-toko/bank-ulok"
-                element={
-                  <SuperadminOnlyRoute>
-                    <BankUlokPage />
-                  </SuperadminOnlyRoute>
-                }
-              />
-              <Route
-                path="/master-buka-toko/ebt"
-                element={
-                  <SuperadminOnlyRoute>
-                    <EbtPage />
-                  </SuperadminOnlyRoute>
+                  <UnderMaintenancePage
+                    section="ADMINISTRATOR"
+                    title="Master Perpanjangan & Tutup Toko"
+                  />
                 }
               />
 
-              <Route path="/accounts/users" element={<UsersPage />} />
+              {/* Section 4: REPORT */}
+              <Route
+                path="/reports/new-store-achievement"
+                element={
+                  <UnderMaintenancePage
+                    section="REPORT"
+                    title="Report — New Store Achievement"
+                  />
+                }
+              />
+              <Route
+                path="/reports/war-room"
+                element={
+                  <UnderMaintenancePage
+                    section="REPORT"
+                    title="Report — War Room Executive"
+                  />
+                }
+              />
+
+              {/* Section 5: SETTINGS & PRIVACY */}
               <Route path="/accounts/settings" element={<SettingsPage />} />
+              <Route path="/accounts/users" element={<UsersPage />} />
 
-              {/* Halaman Error Terpadu di dalam Layout */}
+              {/* Halaman Error Terpadu */}
               <Route path="/403" element={<ErrorPage code={403} />} />
               <Route path="*" element={<ErrorPage code={404} />} />
             </Route>

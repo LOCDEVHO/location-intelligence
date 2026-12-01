@@ -1,21 +1,33 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
+  Activity,
+  Award,
   BarChart3,
   Building2,
+  CalendarClock,
   ChevronRight,
-  ClipboardCheck,
+  Compass,
   FileEdit,
-  FolderKanban,
+  FileSpreadsheet,
+  FilePlus2,
+  FolderSync,
+  Home,
   LineChart,
   MapPin,
   PanelLeftClose,
   PanelLeftOpen,
+  PieChart,
+  Radar,
   Settings,
+  ShieldAlert,
   Store,
+  StoreIcon,
+  TrendingUp,
   UploadCloud,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -24,27 +36,42 @@ interface SidebarProps {
   onCloseMobile: () => void;
 }
 
+const MASTER_TOKO_SUB_PATHS = [
+  '/master-toko/admin/store',
+  '/master-toko/admin/toko-baru',
+  '/master-toko/admin/toko-tutup',
+  '/master-toko/admin/mutasi-toko',
+];
+
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
   const { user } = useAuth();
   const location = useLocation();
   const pathname = location.pathname;
+
+  const isTokoBaruActive =
+    pathname.startsWith('/dashboard/overview') ||
+    pathname.startsWith('/dashboard/breakdown') ||
+    pathname.startsWith('/dashboard/trend');
+
+  const isMasterTokoGroupActive = MASTER_TOKO_SUB_PATHS.some((p) => pathname.startsWith(p));
+  const isMasterBukaTokoActive = pathname.startsWith('/master-buka-toko');
 
   const [minimized, setMinimized] = useState<boolean>(() => {
     return localStorage.getItem('locintel_sidebar_minimized') === '1';
   });
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    dashboard: pathname.startsWith('/dashboard'),
-    masterToko: pathname.startsWith('/master-toko'),
-    masterBukaToko: pathname.startsWith('/master-buka-toko'),
+    tokoBaru: isTokoBaruActive,
+    masterToko: isMasterTokoGroupActive,
+    masterBukaToko: isMasterBukaTokoActive,
   });
 
   useEffect(() => {
     setOpenGroups((prev) => ({
       ...prev,
-      dashboard: prev.dashboard || pathname.startsWith('/dashboard'),
-      masterToko: prev.masterToko || pathname.startsWith('/master-toko'),
-      masterBukaToko: prev.masterBukaToko || pathname.startsWith('/master-buka-toko'),
+      tokoBaru: prev.tokoBaru || isTokoBaruActive,
+      masterToko: prev.masterToko || isMasterTokoGroupActive,
+      masterBukaToko: prev.masterBukaToko || isMasterBukaTokoActive,
     }));
     onCloseMobile();
   }, [pathname]);
@@ -81,6 +108,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         : 'text-slate-700 hover:bg-slate-100'
     }`;
 
+  const canManageAdmin = Boolean(user?.is_superadmin || user?.is_admin);
+
   return (
     <aside
       className={`${
@@ -91,6 +120,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         isCollapsed ? 'md:w-[72px]' : 'md:w-64'
       } bg-white border-r border-slate-200 flex-col justify-between select-none transition-all duration-200`}
     >
+      {/* Top Controls */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden">
         {mobileOpen ? (
           <div className="px-5 py-4 bg-[#0066B3] text-white flex items-center justify-between border-b-4 border-[#FFCC00]">
@@ -128,7 +158,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
         )}
 
         <nav className="p-4 md:p-3 space-y-4">
-          {/* SECTION 1: MENU */}
+          {/* =============================================================== */}
+          {/* SECTION 1: MENU (VISIBILITY: ALL)                               */}
+          {/* =============================================================== */}
           <div className="space-y-1">
             {!isCollapsed && (
               <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
@@ -136,56 +168,73 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               </p>
             )}
 
-            {/* 1. DASHBOARD */}
+            {/* 1. Home (Resume Nasional) */}
+            <NavLink
+              to="/dashboard/resume"
+              onClick={onCloseMobile}
+              title="Home"
+              className={directLinkClass}
+            >
+              <Home className="w-4 h-4 shrink-0 text-[#0066B3]" />
+              {!isCollapsed && <span className="truncate">Home</span>}
+            </NavLink>
+
+            {/* 2. Toko Baru (Dropdown: Overview, Breakdown, Trend) */}
             <div>
               <button
                 type="button"
-                onClick={() => toggleGroup('dashboard')}
-                title="Dashboard"
+                onClick={() => toggleGroup('tokoBaru')}
+                title="Toko Baru"
                 className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  pathname.startsWith('/dashboard')
+                  isTokoBaruActive
                     ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
                     : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
                   <BarChart3 className="w-4 h-4 shrink-0 text-[#0066B3]" />
-                  {!isCollapsed && <span className="truncate">Dashboard</span>}
+                  {!isCollapsed && <span className="truncate">Toko Baru</span>}
                 </span>
                 {!isCollapsed && (
                   <ChevronRight
                     className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
-                      openGroups.dashboard ? 'rotate-90' : ''
+                      openGroups.tokoBaru ? 'rotate-90' : ''
                     }`}
                   />
                 )}
               </button>
 
-              {!isCollapsed && openGroups.dashboard && (
+              {!isCollapsed && openGroups.tokoBaru && (
                 <div className="pl-8 pr-2 pt-1 space-y-1">
-                  <NavLink to="/dashboard/resume" onClick={onCloseMobile} className={subLinkClass}>
-                    <LineChart className="w-3.5 h-3.5 shrink-0" />
-                    <span>Resume</span>
-                  </NavLink>
                   <NavLink to="/dashboard/overview" onClick={onCloseMobile} className={subLinkClass}>
-                    <LineChart className="w-3.5 h-3.5 shrink-0" />
+                    <PieChart className="w-3.5 h-3.5 shrink-0" />
                     <span>Overview</span>
                   </NavLink>
                   <NavLink to="/dashboard/breakdown" onClick={onCloseMobile} className={subLinkClass}>
-                    <LineChart className="w-3.5 h-3.5 shrink-0" />
+                    <BarChart3 className="w-3.5 h-3.5 shrink-0" />
                     <span>Breakdown</span>
                   </NavLink>
                   <NavLink to="/dashboard/trend" onClick={onCloseMobile} className={subLinkClass}>
-                    <LineChart className="w-3.5 h-3.5 shrink-0" />
+                    <TrendingUp className="w-3.5 h-3.5 shrink-0" />
                     <span>Trend</span>
                   </NavLink>
                 </div>
               )}
             </div>
+          </div>
 
-            {/* 2. STORE OVERVIEW */}
+          {/* =============================================================== */}
+          {/* SECTION 2: STORE ANALYSIS (VISIBILITY: ALL)                     */}
+          {/* =============================================================== */}
+          <div className="pt-3 border-t border-slate-100 space-y-1">
+            {!isCollapsed && (
+              <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
+                STORE ANALYSIS
+              </p>
+            )}
+
             <NavLink
-              to="/store-overview"
+              to="/store-analysis/overview"
               onClick={onCloseMobile}
               title="Store Overview"
               className={directLinkClass}
@@ -194,15 +243,56 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               {!isCollapsed && <span className="truncate">Store Overview</span>}
             </NavLink>
 
-            {/* 3. MASTER TOKO (Admin & Superadmin) */}
-            {(user?.is_superadmin || user?.is_admin) && (
+            <NavLink
+              to="/store-analysis/ppac"
+              onClick={onCloseMobile}
+              title="PPAC"
+              className={directLinkClass}
+            >
+              <Compass className="w-4 h-4 shrink-0 text-slate-500" />
+              {!isCollapsed && <span className="truncate">PPAC</span>}
+            </NavLink>
+
+            <NavLink
+              to="/store-analysis/area-coverage"
+              onClick={onCloseMobile}
+              title="Area Coverage"
+              className={directLinkClass}
+            >
+              <Radar className="w-4 h-4 shrink-0 text-slate-500" />
+              {!isCollapsed && <span className="truncate">Area Coverage</span>}
+            </NavLink>
+
+            <NavLink
+              to="/store-analysis/traffic-counter"
+              onClick={onCloseMobile}
+              title="Traffic Counter"
+              className={directLinkClass}
+            >
+              <Activity className="w-4 h-4 shrink-0 text-slate-500" />
+              {!isCollapsed && <span className="truncate">Traffic Counter</span>}
+            </NavLink>
+          </div>
+
+          {/* =============================================================== */}
+          {/* SECTION 3: ADMINISTRATOR (VISIBILITY: SUPERADMIN & ADMIN)       */}
+          {/* =============================================================== */}
+          {canManageAdmin && (
+            <div className="pt-3 border-t border-slate-100 space-y-1">
+              {!isCollapsed && (
+                <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
+                  ADMINISTRATOR
+                </p>
+              )}
+
+              {/* 1. Master Toko (Dropdown) */}
               <div>
                 <button
                   type="button"
                   onClick={() => toggleGroup('masterToko')}
                   title="Master Toko"
                   className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    pathname.startsWith('/master-toko')
+                    isMasterTokoGroupActive
                       ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
                       : 'text-slate-700 hover:bg-slate-100'
                   }`}
@@ -222,54 +312,40 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
                 {!isCollapsed && openGroups.masterToko && (
                   <div className="pl-8 pr-2 pt-1 space-y-1">
-                    <NavLink to="/master-toko/admin/resume" onClick={onCloseMobile} className={subLinkClass}>
-                      <LineChart className="w-3.5 h-3.5 shrink-0" />
-                      <span>Resume Performance</span>
-                    </NavLink>
                     <NavLink to="/master-toko/admin/store" onClick={onCloseMobile} className={subLinkClass}>
                       <FileEdit className="w-3.5 h-3.5 shrink-0" />
                       <span>Edit Master Toko</span>
                     </NavLink>
-                    <NavLink to="/master-toko/admin/spd" onClick={onCloseMobile} className={subLinkClass}>
-                      <UploadCloud className="w-3.5 h-3.5 shrink-0" />
-                      <span>Upload CSV SPD</span>
-                    </NavLink>
-                    <NavLink to="/master-toko/admin/pnl" onClick={onCloseMobile} className={subLinkClass}>
-                      <UploadCloud className="w-3.5 h-3.5 shrink-0" />
-                      <span>Upload CSV P&amp;L</span>
-                    </NavLink>
                     <NavLink to="/master-toko/admin/toko-baru" onClick={onCloseMobile} className={subLinkClass}>
-                      <Store className="w-3.5 h-3.5 shrink-0" />
+                      <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
                       <span>Upload Toko Baru</span>
                     </NavLink>
                     <NavLink to="/master-toko/admin/toko-tutup" onClick={onCloseMobile} className={subLinkClass}>
-                      <X className="w-3.5 h-3.5 shrink-0" />
+                      <XCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>Upload Toko Tutup</span>
                     </NavLink>
                     <NavLink to="/master-toko/admin/mutasi-toko" onClick={onCloseMobile} className={subLinkClass}>
-                      <FileEdit className="w-3.5 h-3.5 shrink-0" />
+                      <FolderSync className="w-3.5 h-3.5 shrink-0" />
                       <span>Upload Mutasi KDTK</span>
                     </NavLink>
                   </div>
                 )}
               </div>
-            )}
 
-            {/* 4. MASTER BUKA TOKO (Khusus SUPERADMIN) */}
-            {user?.is_superadmin && (
+              {/* 2. Master Buka Toko (Dropdown) */}
               <div>
                 <button
                   type="button"
                   onClick={() => toggleGroup('masterBukaToko')}
                   title="Master Buka Toko"
                   className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    pathname.startsWith('/master-buka-toko')
+                    isMasterBukaTokoActive
                       ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
                       : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <Store className="w-4 h-4 shrink-0 text-[#E31E24]" />
+                    <StoreIcon className="w-4 h-4 shrink-0 text-[#E31E24]" />
                     {!isCollapsed && <span className="truncate">Master Buka Toko</span>}
                   </span>
                   {!isCollapsed && (
@@ -284,30 +360,118 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 {!isCollapsed && openGroups.masterBukaToko && (
                   <div className="pl-8 pr-2 pt-1 space-y-1">
                     <NavLink to="/master-buka-toko/gm" onClick={onCloseMobile} className={subLinkClass}>
-                      <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span>Grand Map (GM)</span>
+                      <span>Grand Map</span>
                     </NavLink>
                     <NavLink to="/master-buka-toko/bank-ulok" onClick={onCloseMobile} className={subLinkClass}>
-                      <FolderKanban className="w-3.5 h-3.5 shrink-0" />
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
                       <span>Bank ULOK</span>
                     </NavLink>
                     <NavLink to="/master-buka-toko/ebt" onClick={onCloseMobile} className={subLinkClass}>
-                      <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>Evaluasi Buka Toko</span>
+                      <LineChart className="w-3.5 h-3.5 shrink-0" />
+                      <span>Estimasi Buka Toko</span>
                     </NavLink>
                   </div>
                 )}
               </div>
-            )}
-          </div>
 
-          {/* SECTION 2: ACCOUNT & SETTINGS */}
+              {/* 3. Master Perpanjangan & Tutup (Under Maintenance) */}
+              <NavLink
+                to="/admin/perpanjangan-tutup"
+                onClick={onCloseMobile}
+                title="Master Perpanjangan & Tutup"
+                className={directLinkClass}
+              >
+                <CalendarClock className="w-4 h-4 shrink-0 text-slate-500" />
+                {!isCollapsed && <span className="truncate">Master Perpanjangan &amp; Tutup</span>}
+              </NavLink>
+
+              {/* 4. Master SPD */}
+              <NavLink
+                to="/master-toko/admin/spd"
+                onClick={onCloseMobile}
+                title="Master SPD"
+                className={directLinkClass}
+              >
+                <UploadCloud className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                {!isCollapsed && <span className="truncate">Master SPD</span>}
+              </NavLink>
+
+              {/* 5. Master PNL */}
+              <NavLink
+                to="/master-toko/admin/pnl"
+                onClick={onCloseMobile}
+                title="Master PNL"
+                className={directLinkClass}
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                {!isCollapsed && <span className="truncate">Master PNL</span>}
+              </NavLink>
+
+              {/* 6. Master Performance New Store (Resume Performance) */}
+              <NavLink
+                to="/master-toko/admin/resume"
+                onClick={onCloseMobile}
+                title="Master Performance New Store"
+                className={directLinkClass}
+              >
+                <TrendingUp className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                {!isCollapsed && <span className="truncate">Master Performance New Store</span>}
+              </NavLink>
+            </div>
+          )}
+
+          {/* =============================================================== */}
+          {/* SECTION 4: REPORT (VISIBILITY: SUPERADMIN & ADMIN)              */}
+          {/* =============================================================== */}
+          {canManageAdmin && (
+            <div className="pt-3 border-t border-slate-100 space-y-1">
+              {!isCollapsed && (
+                <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
+                  REPORT
+                </p>
+              )}
+
+              <NavLink
+                to="/reports/new-store-achievement"
+                onClick={onCloseMobile}
+                title="New Store Achievement"
+                className={directLinkClass}
+              >
+                <Award className="w-4 h-4 shrink-0 text-slate-500" />
+                {!isCollapsed && <span className="truncate">New Store Achievement</span>}
+              </NavLink>
+
+              <NavLink
+                to="/reports/war-room"
+                onClick={onCloseMobile}
+                title="War Room"
+                className={directLinkClass}
+              >
+                <ShieldAlert className="w-4 h-4 shrink-0 text-slate-500" />
+                {!isCollapsed && <span className="truncate">War Room</span>}
+              </NavLink>
+            </div>
+          )}
+
+          {/* =============================================================== */}
+          {/* SECTION 5: SETTINGS & PRIVACY                                   */}
+          {/* =============================================================== */}
           <div className="pt-3 border-t border-slate-100 space-y-1">
             {!isCollapsed && (
               <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
-                ACCOUNT &amp; SETTINGS
+                SETTINGS &amp; PRIVACY
               </p>
             )}
+
+            <NavLink
+              to="/accounts/settings"
+              onClick={onCloseMobile}
+              title="Settings"
+              className={directLinkClass}
+            >
+              <Settings className="w-4 h-4 shrink-0 text-slate-600" />
+              {!isCollapsed && <span className="truncate">Settings</span>}
+            </NavLink>
 
             {user?.is_superadmin && (
               <NavLink
@@ -320,20 +484,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 {!isCollapsed && <span className="truncate">Master Akun</span>}
               </NavLink>
             )}
-
-            <NavLink
-              to="/accounts/settings"
-              onClick={onCloseMobile}
-              title="Settings"
-              className={directLinkClass}
-            >
-              <Settings className="w-4 h-4 shrink-0 text-slate-600" />
-              {!isCollapsed && <span className="truncate">Settings</span>}
-            </NavLink>
           </div>
         </nav>
       </div>
 
+      {/* Footer Sidebar */}
       <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between">
         {!isCollapsed && (
           <span className="text-[11px] font-semibold text-slate-500 truncate">{user?.role_display}</span>
