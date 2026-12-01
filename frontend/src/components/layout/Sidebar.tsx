@@ -4,8 +4,11 @@ import {
   BarChart3,
   Building2,
   ChevronRight,
+  ClipboardCheck,
   FileEdit,
+  FolderKanban,
   LineChart,
+  MapPin,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -191,105 +194,110 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               {!isCollapsed && <span className="truncate">Store Overview</span>}
             </NavLink>
 
-            {/* 3. MASTER TOKO & 4. MASTER BUKA TOKO (Hanya Admin & Superadmin) */}
+            {/* 3. MASTER TOKO (Admin & Superadmin) */}
             {(user?.is_superadmin || user?.is_admin) && (
-              <>
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup('masterToko')}
-                    title="Master Toko"
-                    className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      pathname.startsWith('/master-toko')
-                        ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
-                        : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3 min-w-0">
-                      <Building2 className="w-4 h-4 shrink-0 text-[#0066B3]" />
-                      {!isCollapsed && <span className="truncate">Master Toko</span>}
-                    </span>
-                    {!isCollapsed && (
-                      <ChevronRight
-                        className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
-                          openGroups.masterToko ? 'rotate-90' : ''
-                        }`}
-                      />
-                    )}
-                  </button>
-
-                  {!isCollapsed && openGroups.masterToko && (
-                    <div className="pl-8 pr-2 pt-1 space-y-1">
-                      <NavLink to="/master-toko/admin/resume" onClick={onCloseMobile} className={subLinkClass}>
-                        <LineChart className="w-3.5 h-3.5 shrink-0" />
-                        <span>Resume Performance</span>
-                      </NavLink>
-                      <NavLink to="/master-toko/admin/store" onClick={onCloseMobile} className={subLinkClass}>
-                        <FileEdit className="w-3.5 h-3.5 shrink-0" />
-                        <span>Edit Master Toko</span>
-                      </NavLink>
-                      <NavLink to="/master-toko/admin/spd" onClick={onCloseMobile} className={subLinkClass}>
-                        <UploadCloud className="w-3.5 h-3.5 shrink-0" />
-                        <span>Upload CSV SPD</span>
-                      </NavLink>
-                      <NavLink to="/master-toko/admin/pnl" onClick={onCloseMobile} className={subLinkClass}>
-                        <UploadCloud className="w-3.5 h-3.5 shrink-0" />
-                        <span>Upload CSV P&amp;L</span>
-                      </NavLink>
-                      <NavLink to="/master-toko/admin/toko-baru" onClick={onCloseMobile} className={subLinkClass}>
-                        <Store className="w-3.5 h-3.5 shrink-0" />
-                        <span>Upload Toko Baru</span>
-                      </NavLink>
-                      <NavLink to="/master-toko/admin/toko-tutup" onClick={onCloseMobile} className={subLinkClass}>
-                        <X className="w-3.5 h-3.5 shrink-0" />
-                        <span>Upload Toko Tutup</span>
-                      </NavLink>
-                      <NavLink to="/master-toko/admin/mutasi-toko" onClick={onCloseMobile} className={subLinkClass}>
-                        <FileEdit className="w-3.5 h-3.5 shrink-0" />
-                        <span>Upload Mutasi KDTK</span>
-                      </NavLink>
-                    </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup('masterToko')}
+                  title="Master Toko"
+                  className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    pathname.startsWith('/master-toko')
+                      ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Building2 className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                    {!isCollapsed && <span className="truncate">Master Toko</span>}
+                  </span>
+                  {!isCollapsed && (
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                        openGroups.masterToko ? 'rotate-90' : ''
+                      }`}
+                    />
                   )}
-                </div>
+                </button>
 
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup('masterBukaToko')}
-                    title="Master Buka Toko"
-                    className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      pathname.startsWith('/master-buka-toko')
-                        ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
-                        : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3 min-w-0">
-                      <Store className="w-4 h-4 shrink-0 text-[#E31E24]" />
-                      {!isCollapsed && <span className="truncate">Master Buka Toko</span>}
-                    </span>
-                    {!isCollapsed && (
-                      <ChevronRight
-                        className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
-                          openGroups.masterBukaToko ? 'rotate-90' : ''
-                        }`}
-                      />
-                    )}
-                  </button>
+                {!isCollapsed && openGroups.masterToko && (
+                  <div className="pl-8 pr-2 pt-1 space-y-1">
+                    <NavLink to="/master-toko/admin/resume" onClick={onCloseMobile} className={subLinkClass}>
+                      <LineChart className="w-3.5 h-3.5 shrink-0" />
+                      <span>Resume Performance</span>
+                    </NavLink>
+                    <NavLink to="/master-toko/admin/store" onClick={onCloseMobile} className={subLinkClass}>
+                      <FileEdit className="w-3.5 h-3.5 shrink-0" />
+                      <span>Edit Master Toko</span>
+                    </NavLink>
+                    <NavLink to="/master-toko/admin/spd" onClick={onCloseMobile} className={subLinkClass}>
+                      <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+                      <span>Upload CSV SPD</span>
+                    </NavLink>
+                    <NavLink to="/master-toko/admin/pnl" onClick={onCloseMobile} className={subLinkClass}>
+                      <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+                      <span>Upload CSV P&amp;L</span>
+                    </NavLink>
+                    <NavLink to="/master-toko/admin/toko-baru" onClick={onCloseMobile} className={subLinkClass}>
+                      <Store className="w-3.5 h-3.5 shrink-0" />
+                      <span>Upload Toko Baru</span>
+                    </NavLink>
+                    <NavLink to="/master-toko/admin/toko-tutup" onClick={onCloseMobile} className={subLinkClass}>
+                      <X className="w-3.5 h-3.5 shrink-0" />
+                      <span>Upload Toko Tutup</span>
+                    </NavLink>
+                    <NavLink to="/master-toko/admin/mutasi-toko" onClick={onCloseMobile} className={subLinkClass}>
+                      <FileEdit className="w-3.5 h-3.5 shrink-0" />
+                      <span>Upload Mutasi KDTK</span>
+                    </NavLink>
+                  </div>
+                )}
+              </div>
+            )}
 
-                  {!isCollapsed && openGroups.masterBukaToko && (
-                    <div className="pl-8 pr-2 pt-1 space-y-1">
-                      <NavLink to="/master-buka-toko/edit" onClick={onCloseMobile} className={subLinkClass}>
-                        <FileEdit className="w-3.5 h-3.5 shrink-0" />
-                        <span>Edit Calon Toko</span>
-                      </NavLink>
-                      <NavLink to="/master-buka-toko/update" onClick={onCloseMobile} className={subLinkClass}>
-                        <UploadCloud className="w-3.5 h-3.5 shrink-0" />
-                        <span>Update &amp; Sync</span>
-                      </NavLink>
-                    </div>
+            {/* 4. MASTER BUKA TOKO (Khusus SUPERADMIN) */}
+            {user?.is_superadmin && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup('masterBukaToko')}
+                  title="Master Buka Toko"
+                  className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    pathname.startsWith('/master-buka-toko')
+                      ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Store className="w-4 h-4 shrink-0 text-[#E31E24]" />
+                    {!isCollapsed && <span className="truncate">Master Buka Toko</span>}
+                  </span>
+                  {!isCollapsed && (
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                        openGroups.masterBukaToko ? 'rotate-90' : ''
+                      }`}
+                    />
                   )}
-                </div>
-              </>
+                </button>
+
+                {!isCollapsed && openGroups.masterBukaToko && (
+                  <div className="pl-8 pr-2 pt-1 space-y-1">
+                    <NavLink to="/master-buka-toko/gm" onClick={onCloseMobile} className={subLinkClass}>
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>Grand Map (GM)</span>
+                    </NavLink>
+                    <NavLink to="/master-buka-toko/bank-ulok" onClick={onCloseMobile} className={subLinkClass}>
+                      <FolderKanban className="w-3.5 h-3.5 shrink-0" />
+                      <span>Bank ULOK</span>
+                    </NavLink>
+                    <NavLink to="/master-buka-toko/ebt" onClick={onCloseMobile} className={subLinkClass}>
+                      <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>Evaluasi Buka Toko</span>
+                    </NavLink>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 

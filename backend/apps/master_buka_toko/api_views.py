@@ -1,0 +1,288 @@
+import math
+import os
+import sys
+from pathlib import Path
+
+from django.conf import settings
+from django.db.models import Q
+from rest_framework import status
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounts.permissions import IsSuperadmin
+from apps.master_buka_toko.models import BankUlok, Ebt, GrandMap, SyncBatchLog
+from apps.master_buka_toko.serializers import (
+    BankUlokSerializer,
+    EbtSerializer,
+    GrandMapSerializer,
+    SyncBatchLogSerializer,
+)
+
+VALID_SYNC_TARGETS = {"all", "gm", "bank_ulok", "ebt"}
+
+
+def _paginate_queryset(queryset, request):
+    try:
+        page = max(1, int(request.query_params.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+
+    try:
+        page_size = min(100, max(5, int(request.query_params.get("page_size", 20))))
+    except (TypeError, ValueError):
+        page_size = 20
+
+    total_count = queryset.count()
+    total_pages = max(1, math.ceil(total_count / page_size))
+    if page > total_pages:
+        page = total_pages
+
+    offset = (page - 1) * page_size
+    items = queryset[offset : offset + page_size]
+    return items, {
+        "page": page,
+        "page_size": page_size,
+        "total_count": total_count,
+        "total_pages": total_pages,
+    }
+
+
+def _distinct_values(model_cls, field_name: str) -> list[str]:
+    vals = (
+        model_cls.objects.exclude(**{f"{field_name}__isnull": True})
+        .exclude(**{field_name: ""})
+        .values_list(field_name, flat=True)
+        .distinct()
+        .order_by(field_name)
+    )
+    return list(vals)
+
+
+def _is_bank_ulok_configured() -> bool:
+    sheet_id = os.getenv("SPREADSHEET_BANK_ULOK_ID", "").strip()
+    return bool(sheet_id and not sheet_id.startswith("ISI_"))
+
+
+def _import_run_sync():
+    repo_root = Path(settings.BASE_DIR).resolve().parent
+    scripts_dir = str(repo_root / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from sync_master_buka_toko import run_sync  # noqa: PLC0415
+
+    return run_sync
+
+
+class GrandMapListAPIView(APIView):
+    permission_classes = [IsSuperadmin]
+
+    def get(self, request):
+        qs = GrandMap.objects.all().order_by("kode_gm")
+
+        q = request.query_params.get("q", "").strip()
+        cab = request.query_params.get("cab", "").strip()
+        locam = request.query_params.get("locam", "").strip()
+        on_off_gm = request.query_params.get("on_off_gm", "").strip()
+        perijinan = request.query_params.get("perijinan", "").strip()
+
+        if q:
+            qs = qs.filter(
+                Q(kode_gm__icontains=q)
+                | Q(nama_grand_map__icontains=q)
+                | Q(cab__icontains=q)
+                | Q(locam__icontains=q)
+                | Q(kota_kab__icontains=q)
+                | Q(kecamatan__icontains=q)
+                | Q(nama_ulok__icontains=q)
+                | Q(kdtk__icontains=q)
+                | Q(nama_toko__icontains=q)
+            )
+        if cab:
+            qs = qs.filter(cab=cab)
+        if locam:
+            qs = qs.filter(locam=locam)
+        if on_off_gm:
+            qs = qs.filter(on_off_gm=on_off_gm)
+        if perijinan:
+            qs = qs.filter(perijinan=perijinan)
+
+        items, pagination = _paginate_queryset(qs, request)
+        serializer = GrandMapSerializer(items, many=True)
+
+        return Response(
+            {
+                "items": serializer.data,
+                "pagination": pagination,
+                "filters": {
+                    "cab": _distinct_values(GrandMap, "cab"),
+                    "locam": _distinct_values(GrandMap, "locam"),
+                    "on_off_gm": _distinct_values(GrandMap, "on_off_gm"),
+                    "perijinan": _distinct_values(GrandMap, "perijinan"),
+                },
+            }
+        )
+
+
+class BankUlokListAPIView(APIView):
+    permission_classes = [IsSuperadmin]
+
+    def get(self, request):
+        configured = _is_bank_ulok_configured()
+        qs = BankUlok.objects.all().order_by("-updated_at", "id")
+
+        q = request.query_params.get("q", "").strip()
+        cab = request.query_params.get("cab", "").strip()
+        locam = request.query_params.get("locam", "").strip()
+        status_ulok = request.query_params.get("status_ulok", "").strip()
+
+        if q:
+            qs = qs.filter(
+                Q(kode_ulok__icontains=q)
+                | Q(kode_gm__icontains=q)
+                | Q(nama_ulok__icontains=q)
+                | Q(cab__icontains=q)
+                | Q(locam__icontains=q)
+            )
+        if cab:
+            qs = qs.filter(cab=cab)
+        if locam:
+            qs = qs.filter(locam=locam)
+        if status_ulok:
+            qs = qs.filter(status_ulok=status_ulok)
+
+        items, pagination = _paginate_queryset(qs, request)
+        serializer = BankUlokSerializer(items, many=True)
+
+        return Response(
+            {
+                "items": serializer.data,
+                "pagination": pagination,
+                "spreadsheet_configured": configured,
+                "empty_reason": (
+                    None
+                    if configured or pagination["total_count"] > 0
+                    else "SPREADSHEET_BANK_ULOK_ID belum dikonfigurasi pada environment server. Tabel Bank ULOK akan terisi otomatis setelah Spreadsheet ID ditautkan."
+                ),
+                "filters": {
+                    "cab": _distinct_values(BankUlok, "cab"),
+                    "locam": _distinct_values(BankUlok, "locam"),
+                    "status_ulok": _distinct_values(BankUlok, "status_ulok"),
+                },
+            }
+        )
+
+
+class EbtListAPIView(APIView):
+    permission_classes = [IsSuperadmin]
+
+    def get(self, request):
+        qs = Ebt.objects.all().order_by("-updated_at", "id")
+
+        q = request.query_params.get("q", "").strip()
+        cab = request.query_params.get("cab", "").strip()
+        locam = request.query_params.get("locam", "").strip()
+        tahapan = request.query_params.get("tahapan", "").strip()
+        tahun = request.query_params.get("tahun", "").strip()
+
+        if q:
+            qs = qs.filter(
+                Q(kode_ulok__icontains=q)
+                | Q(kode_gm__icontains=q)
+                | Q(kode_toko__icontains=q)
+                | Q(nama_toko__icontains=q)
+                | Q(cab__icontains=q)
+                | Q(locam__icontains=q)
+                | Q(nama_kota_kab__icontains=q)
+                | Q(kec__icontains=q)
+            )
+        if cab:
+            qs = qs.filter(cab=cab)
+        if locam:
+            qs = qs.filter(locam=locam)
+        if tahapan:
+            qs = qs.filter(tahapan=tahapan)
+        if tahun and tahun.isdigit():
+            qs = qs.filter(tahun=int(tahun))
+
+        tahun_vals = (
+            Ebt.objects.exclude(tahun__isnull=True)
+            .values_list("tahun", flat=True)
+            .distinct()
+            .order_by("-tahun")
+        )
+
+        items, pagination = _paginate_queryset(qs, request)
+        serializer = EbtSerializer(items, many=True)
+
+        return Response(
+            {
+                "items": serializer.data,
+                "pagination": pagination,
+                "filters": {
+                    "cab": _distinct_values(Ebt, "cab"),
+                    "locam": _distinct_values(Ebt, "locam"),
+                    "tahapan": _distinct_values(Ebt, "tahapan"),
+                    "tahun": [str(y) for y in tahun_vals],
+                },
+            }
+        )
+
+
+class SyncLogsAndStatsAPIView(APIView):
+    permission_classes = [IsSuperadmin]
+
+    def get(self, request):
+        logs_qs = SyncBatchLog.objects.all().order_by("-started_at", "-id")[:20]
+        latest_log = logs_qs[0] if logs_qs else None
+
+        return Response(
+            {
+                "summary": {
+                    "gm_count": GrandMap.objects.count(),
+                    "bank_ulok_count": BankUlok.objects.count(),
+                    "ebt_count": Ebt.objects.count(),
+                    "bank_ulok_configured": _is_bank_ulok_configured(),
+                    "last_sync_at": latest_log.finished_at or latest_log.started_at if latest_log else None,
+                    "last_sync_status": latest_log.status if latest_log else None,
+                    "last_sync_notes": latest_log.notes if latest_log else None,
+                },
+                "logs": SyncBatchLogSerializer(logs_qs, many=True).data,
+            }
+        )
+
+
+class TriggerSyncAPIView(APIView):
+    permission_classes = [IsSuperadmin]
+
+    def post(self, request):
+        target = str(request.data.get("target", "all")).strip().lower()
+        if target not in VALID_SYNC_TARGETS:
+            return Response(
+                {"detail": f"Target sinkronisasi '{target}' tidak valid. Gunakan: all, gm, bank_ulok, atau ebt."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if target == "bank_ulok" and not _is_bank_ulok_configured():
+            return Response(
+                {
+                    "detail": "Sinkronisasi khusus Bank ULOK belum dapat dijalankan karena SPREADSHEET_BANK_ULOK_ID belum dikonfigurasi pada environment."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            run_sync = _import_run_sync()
+            triggered_by = f"superadmin:{request.user.username}"
+            summary = run_sync(target=target, triggered_by=triggered_by, schedule_mode="manual_ui")
+            return Response(
+                {
+                    "message": "Sinkronisasi Master Buka Toko selesai dijalankan.",
+                    "result": summary,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal menjalankan sinkronisasi ({target}): {exc}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )

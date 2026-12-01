@@ -8,11 +8,13 @@ import { SettingsPage } from './pages/accounts/SettingsPage';
 import { UsersPage } from './pages/accounts/UsersPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { BreakdownPage } from './pages/dashboard/BreakdownPage';
-import { DashboardPlaceholder } from './pages/dashboard/DashboardPlaceholder';
 import { DashboardResumePage } from './pages/dashboard/DashboardResumePage';
 import { OverviewPage } from './pages/dashboard/OverviewPage';
 import { TrendPage } from './pages/dashboard/TrendPage';
 import { ErrorPage } from './pages/errors/ErrorPage';
+import { BankUlokPage } from './pages/master_buka_toko/BankUlokPage';
+import { EbtPage } from './pages/master_buka_toko/EbtPage';
+import { GrandMapPage } from './pages/master_buka_toko/GrandMapPage';
 import { AdminMasterTokoPage } from './pages/master_toko/AdminMasterTokoPage';
 import { StoreDetailPage } from './pages/master_toko/StoreDetailPage';
 import { StoreOverviewPage } from './pages/master_toko/StoreOverviewPage';
@@ -42,12 +44,22 @@ function ServerErrorRoute() {
     return <ErrorPage code={500} />;
   }
 
-  // Fallback jika server sedang 500/504 saat refresh halaman sehingga /auth/me/ belum ter-load
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
       <ErrorPage code={500} />
     </div>
   );
+}
+
+function SuperadminOnlyRoute({ children }: { children: React.ReactElement }) {
+  const { user, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  if (!user?.is_superadmin) {
+    return <Navigate to="/403" replace />;
+  }
+  return children;
 }
 
 export function App() {
@@ -60,7 +72,7 @@ export function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/500" element={<ServerErrorRoute />} />
 
-            {/* Rute Terproteksi di dalam MainLayout (otomatis redirect ke /login jika belum login) */}
+            {/* Rute Terproteksi di dalam MainLayout */}
             <Route element={<MainLayout />}>
               <Route path="/" element={<Navigate to="/dashboard/resume" replace />} />
               <Route path="/dashboard/resume" element={<DashboardResumePage />} />
@@ -75,13 +87,38 @@ export function App() {
               <Route path="/master-toko/admin" element={<AdminMasterTokoPage defaultSection="resume" />} />
               <Route path="/master-toko/admin/:tab" element={<AdminMasterTokoPage />} />
 
+              {/* Master Buka Toko (Khusus SUPERADMIN) */}
               <Route
-                path="/master-buka-toko/edit"
-                element={<DashboardPlaceholder title="Master Buka Toko — Edit Calon Toko" />}
+                path="/master-buka-toko"
+                element={
+                  <SuperadminOnlyRoute>
+                    <Navigate to="/master-buka-toko/gm" replace />
+                  </SuperadminOnlyRoute>
+                }
               />
               <Route
-                path="/master-buka-toko/update"
-                element={<DashboardPlaceholder title="Master Buka Toko — Update & Sync" />}
+                path="/master-buka-toko/gm"
+                element={
+                  <SuperadminOnlyRoute>
+                    <GrandMapPage />
+                  </SuperadminOnlyRoute>
+                }
+              />
+              <Route
+                path="/master-buka-toko/bank-ulok"
+                element={
+                  <SuperadminOnlyRoute>
+                    <BankUlokPage />
+                  </SuperadminOnlyRoute>
+                }
+              />
+              <Route
+                path="/master-buka-toko/ebt"
+                element={
+                  <SuperadminOnlyRoute>
+                    <EbtPage />
+                  </SuperadminOnlyRoute>
+                }
               />
 
               <Route path="/accounts/users" element={<UsersPage />} />
