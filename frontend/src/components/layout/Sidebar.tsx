@@ -1,19 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  Activity,
   Award,
   BarChart3,
   Building2,
   CalendarClock,
+  Car,
   ChevronRight,
   Compass,
   FileEdit,
   FileSpreadsheet,
   FilePlus2,
   FolderSync,
+  Gauge,
   Home,
-  LineChart,
+  LocateFixed,
   MapPin,
   PanelLeftClose,
   PanelLeftOpen,
@@ -269,7 +270,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               title="Traffic Counter"
               className={directLinkClass}
             >
-              <Activity className="w-4 h-4 shrink-0 text-slate-500" />
+              <Car className="w-4 h-4 shrink-0 text-slate-500" />
               {!isCollapsed && <span className="truncate">Traffic Counter</span>}
             </NavLink>
           </div>
@@ -345,7 +346,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <StoreIcon className="w-4 h-4 shrink-0 text-[#E31E24]" />
+                    <StoreIcon className="w-4 h-4 shrink-0 text-[#FFCC00]" />
                     {!isCollapsed && <span className="truncate">Master Buka Toko</span>}
                   </span>
                   {!isCollapsed && (
@@ -358,20 +359,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 </button>
 
                 {!isCollapsed && openGroups.masterBukaToko && (
-                  <div className="pl-8 pr-2 pt-1 space-y-1">
-                    <NavLink to="/master-buka-toko/gm" onClick={onCloseMobile} className={subLinkClass}>
-                      <span>Grand Map</span>
-                    </NavLink>
-                    <NavLink to="/master-buka-toko/bank-ulok" onClick={onCloseMobile} className={subLinkClass}>
-                      <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span>Bank ULOK</span>
-                    </NavLink>
-                    <NavLink to="/master-buka-toko/ebt" onClick={onCloseMobile} className={subLinkClass}>
-                      <LineChart className="w-3.5 h-3.5 shrink-0" />
-                      <span>Estimasi Buka Toko</span>
-                    </NavLink>
-                  </div>
-                )}
+                <div className="pl-8 pr-2 pt-1 space-y-1">
+                  <NavLink to="/master-buka-toko/gm" onClick={onCloseMobile} className={subLinkClass}>
+                    <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+                    <span>Grand Map</span>
+                  </NavLink>
+                  <NavLink to="/master-buka-toko/bank-ulok" onClick={onCloseMobile} className={subLinkClass}>
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span>Bank ULOK</span>
+                  </NavLink>
+                  <NavLink to="/master-buka-toko/ebt" onClick={onCloseMobile} className={subLinkClass}>
+                    <Home className="w-3.5 h-3.5 shrink-0" />
+                    <span>Estimasi Buka Toko</span>
+                  </NavLink>
+                </div>
+              )}
               </div>
 
               {/* 3. Master Perpanjangan & Tutup (Under Maintenance) */}
@@ -449,6 +451,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               >
                 <ShieldAlert className="w-4 h-4 shrink-0 text-slate-500" />
                 {!isCollapsed && <span className="truncate">War Room</span>}
+              </NavLink>
+
+              <NavLink
+                to="/reports/kpi"
+                onClick={onCloseMobile}
+                title="KPI"
+                className={directLinkClass}
+              >
+                <Gauge className="w-4 h-4 shrink-0 text-slate-500" />
+                {!isCollapsed && <span className="truncate">KPI</span>}
               </NavLink>
             </div>
           )}

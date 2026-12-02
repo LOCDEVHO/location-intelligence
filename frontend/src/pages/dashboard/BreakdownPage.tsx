@@ -34,6 +34,15 @@ interface BreakdownResponse {
   by_domain: BreakdownSectionData;
 }
 
+const UNDER_BUCKET_STYLES = {
+  A: { backgroundColor: '#E1E100', color: '#000000' },
+  B: { backgroundColor: '#FFDD9C', color: '#000000' },
+  C: { backgroundColor: '#F9B637', color: '#000000' },
+  D: { backgroundColor: '#FB6C00', color: '#000000' },
+  E: { backgroundColor: '#E73F1E', color: '#FFFFFF' },
+  F: { backgroundColor: '#000000', color: '#FFFFFF' },
+} as const;
+
 const formatMonthLabel = (isoDate: string) => {
   if (!isoDate) return '-';
   const d = new Date(`${isoDate}T00:00:00`);
@@ -109,22 +118,22 @@ const BreakdownTableCard: React.FC<BreakdownTableCardProps> = ({
               <th className="px-3 py-1.5 text-right font-bold border-r border-slate-200 text-slate-900">
                 TOTAL
               </th>
-              <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
+              <th style={UNDER_BUCKET_STYLES.A} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                 A(1-10%)
               </th>
-              <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
+              <th style={UNDER_BUCKET_STYLES.B} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                 B(11-20%)
               </th>
-              <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
+              <th style={UNDER_BUCKET_STYLES.C} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                 C(21-30%)
               </th>
-              <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
+              <th style={UNDER_BUCKET_STYLES.D} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                 D(31-40%)
               </th>
-              <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
+              <th style={UNDER_BUCKET_STYLES.E} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                 E(41-50%)
               </th>
-              <th className="px-2.5 py-1.5 text-center font-semibold border-r border-slate-200">
+              <th style={UNDER_BUCKET_STYLES.F} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                 F(&gt;50%)
               </th>
             </tr>
@@ -156,22 +165,22 @@ const BreakdownTableCard: React.FC<BreakdownTableCardProps> = ({
                   <td className="px-3 py-2 text-right font-bold text-slate-900 border-r border-slate-200">
                     {row.total}
                   </td>
-                  <td className="px-2.5 py-2 text-center text-slate-700 border-r border-slate-200">
+                  <td style={UNDER_BUCKET_STYLES.A} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
                     {row.u_0_10}
                   </td>
-                  <td className="px-2.5 py-2 text-center text-slate-700 border-r border-slate-200">
+                  <td style={UNDER_BUCKET_STYLES.B} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
                     {row.u_10_20}
                   </td>
-                  <td className="px-2.5 py-2 text-center text-slate-700 border-r border-slate-200">
+                  <td style={UNDER_BUCKET_STYLES.C} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
                     {row.u_20_30}
                   </td>
-                  <td className="px-2.5 py-2 text-center text-slate-700 border-r border-slate-200">
+                  <td style={UNDER_BUCKET_STYLES.D} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
                     {row.u_30_40}
                   </td>
-                  <td className="px-2.5 py-2 text-center text-slate-700 border-r border-slate-200">
+                  <td style={UNDER_BUCKET_STYLES.E} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
                     {row.u_40_50}
                   </td>
-                  <td className="px-2.5 py-2 text-center text-slate-700 border-r border-slate-200">
+                  <td style={UNDER_BUCKET_STYLES.F} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
                     {row.u_gt_50}
                   </td>
                   <td className="px-3 py-2 text-right font-bold text-slate-900 bg-slate-50/50">
@@ -196,22 +205,22 @@ const BreakdownTableCard: React.FC<BreakdownTableCardProps> = ({
                 <td className="px-3 py-2 text-right border-r border-slate-200">
                   {total.total}
                 </td>
-                <td className="px-2.5 py-2 text-center border-r border-slate-200">
+                <td style={UNDER_BUCKET_STYLES.A} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
                   {total.u_0_10}
                 </td>
-                <td className="px-2.5 py-2 text-center border-r border-slate-200">
+                <td style={UNDER_BUCKET_STYLES.B} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
                   {total.u_10_20}
                 </td>
-                <td className="px-2.5 py-2 text-center border-r border-slate-200">
+                <td style={UNDER_BUCKET_STYLES.C} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
                   {total.u_20_30}
                 </td>
-                <td className="px-2.5 py-2 text-center border-r border-slate-200">
+                <td style={UNDER_BUCKET_STYLES.D} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
                   {total.u_30_40}
                 </td>
-                <td className="px-2.5 py-2 text-center border-r border-slate-200">
+                <td style={UNDER_BUCKET_STYLES.E} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
                   {total.u_40_50}
                 </td>
-                <td className="px-2.5 py-2 text-center border-r border-slate-200">
+                <td style={UNDER_BUCKET_STYLES.F} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
                   {total.u_gt_50}
                 </td>
                 <td className="px-3 py-2 text-right bg-emerald-50/70 text-emerald-900">
@@ -479,7 +488,7 @@ export const BreakdownPage: React.FC = () => {
 
       {/* Section 1: Breakdown berdasarkan Tipe Toko */}
       <BreakdownTableCard
-        title="Section 1 — Breakdown Berdasarkan Tipe Toko"
+        title="Breakdown Berdasarkan Tipe Toko"
         dimensionHeader="TIPE TOKO"
         icon={<Store className="w-4 h-4 text-[#0066B3]" />}
         section={data?.by_store_type}
@@ -487,7 +496,7 @@ export const BreakdownPage: React.FC = () => {
 
       {/* Section 2: Breakdown berdasarkan Domain */}
       <BreakdownTableCard
-        title="Section 2 — Breakdown Berdasarkan Domain"
+        title="Breakdown Berdasarkan Domain"
         dimensionHeader="DOMAIN"
         icon={<Layers className="w-4 h-4 text-[#0066B3]" />}
         section={data?.by_domain}

@@ -151,6 +151,15 @@ export function App() {
                   />
                 }
               />
+              <Route
+                path="/reports/kpi"
+                element={
+                  <UnderMaintenancePage
+                    section="REPORT"
+                    title="Report — Key Performance Indicator (KPI)"
+                  />
+                }
+              />
 
               {/* Section 5: SETTINGS & PRIVACY */}
               <Route path="/accounts/settings" element={<SettingsPage />} />
