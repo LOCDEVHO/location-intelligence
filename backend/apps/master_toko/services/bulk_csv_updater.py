@@ -313,3 +313,82 @@ def process_pnl_csv_upload(
         "affected_rows": affected_rows,
         "updated_columns": selected_metrics,
     }
+
+
+def process_spd_weekly_csv_upload(
+    uploaded_file,
+    periode: date,
+    col_kdtk: str = "A",
+    col_spd: str = "C",
+) -> dict:
+    """
+    Bulk upsert ke tabel `fact_spd_weekly` (3 kolom: kdtk, periode, spd) di `master_toko_db`
+    menggunakan PostgreSQL TEMP TABLE + COPY FROM STDIN + ON CONFLICT (kdtk, periode) DO UPDATE.
+    """
+    df_raw = _parse_csv_to_dataframe(uploaded_file)
+    idx_kdtk = _excel_col_to_idx(col_kdtk)
+    idx_spd = _excel_col_to_idx(col_spd)
+
+    max_idx = max(idx_kdtk, idx_spd)
+    if len(df_raw.columns) <= max_idx:
+        raise ValueError(
+            f"Jumlah kolom CSV hanya {len(df_raw.columns)}, sedangkan index tertinggi yang diminta adalah kolom ke-{max_idx + 1}."
+        )
+
+    df = pd.DataFrame()
+    df["kdtk"] = df_raw.iloc[:, idx_kdtk].astype(str).str.strip().str.upper()
+    df["spd"] = clean_numeric(df_raw.iloc[:, idx_spd])
+
+    df = df[df["kdtk"].notna() & (df["kdtk"] != "") & (df["kdtk"] != "NAN")].copy()
+    df = df[~df["kdtk"].str.contains("KDTK", case=False, na=False)].copy()
+    df["periode"] = periode.isoformat()
+
+    before_dedup = len(df)
+    df = df.drop_duplicates(subset=["kdtk", "periode"], keep="last").reset_index(drop=True)
+    duplicates_removed = before_dedup - len(df)
+
+    if df.empty:
+        raise ValueError("Tidak ada baris valid yang tersisa setelah pembersihan header dan KDTK.")
+
+    ordered_cols = ["kdtk", "periode", "spd"]
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter="\t", lineterminator="\n")
+    for row in df[ordered_cols].itertuples(index=False):
+        writer.writerow([r"\N" if pd.isna(val) else val for val in row])
+    buf.seek(0)
+
+    with connections["master_toko_db"].cursor() as cursor:
+        cursor.execute(
+            """
+            CREATE TEMP TABLE tmp_spd_weekly_upload (
+                kdtk VARCHAR(20),
+                periode DATE,
+                spd DOUBLE PRECISION
+            ) ON COMMIT DROP;
+            """
+        )
+        cursor.copy_from(
+            buf,
+            "tmp_spd_weekly_upload",
+            sep="\t",
+            null=r"\N",
+            columns=ordered_cols,
+        )
+        cursor.execute(
+            """
+            INSERT INTO fact_spd_weekly (kdtk, periode, spd)
+            SELECT kdtk, periode, spd
+            FROM tmp_spd_weekly_upload
+            ON CONFLICT (kdtk, periode) DO UPDATE SET
+                spd = COALESCE(EXCLUDED.spd, fact_spd_weekly.spd);
+            """
+        )
+        affected_rows = cursor.rowcount
+
+    return {
+        "periode": periode.isoformat(),
+        "processed_rows": len(df),
+        "duplicates_removed": duplicates_removed,
+        "affected_rows": affected_rows,
+        "updated_columns": ["spd"],
+    }

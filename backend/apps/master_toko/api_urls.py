@@ -20,6 +20,7 @@ from apps.master_toko.api_views import (
     AdminResumePerformanceDeleteAPIView,
     AdminResumePerformanceListCreateAPIView,
     AdminSpdCsvUploadAPIView,
+    AdminSpdWeeklyCsvUploadAPIView,
     AdminStoreDetailUpdateAPIView,
     AdminStoreSearchAPIView,
 )
@@ -49,6 +50,11 @@ urlpatterns += [
         "admin/master-toko/upload-spd/",
         AdminSpdCsvUploadAPIView.as_view(),
         name="api_admin_upload_spd",
+    ),
+    path(
+        "admin/master-toko/upload-spd-weekly/",
+        AdminSpdWeeklyCsvUploadAPIView.as_view(),
+        name="api_admin_upload_spd_weekly",
     ),
     path(
         "admin/master-toko/upload-pnl/",

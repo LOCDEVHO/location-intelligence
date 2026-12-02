@@ -62,10 +62,12 @@ from apps.master_toko.serializers import (
     ResumePerformanceSerializer,
     ResumePerformanceUpsertSerializer,
     SpdCsvUploadSerializer,
+    SpdWeeklyCsvUploadSerializer,
 )
 from apps.master_toko.services.bulk_csv_updater import (
     process_pnl_csv_upload,
     process_spd_csv_upload,
+    process_spd_weekly_csv_upload,
 )
 from apps.master_toko.services.store_admin import (
     get_admin_store_detail,
@@ -245,6 +247,53 @@ class AdminSpdCsvUploadAPIView(APIView):
                 "detail": (
                     f"Upload SPD periode {stats['periode'][:7]} berhasil! "
                     f"{stats['processed_rows']:,} baris di-upsert (kolom: {', '.join(stats['updated_columns'])})."
+                ),
+                "stats": stats,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminSpdWeeklyCsvUploadAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request):
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute("SELECT MAX(periode) FROM fact_spd_weekly;")
+            latest = cursor.fetchone()[0]
+        return Response(
+            {
+                "latest_periode": latest.strftime("%Y-%m-%d") if latest else None,
+                "latest_periode_display": latest.strftime("%Y-%m-%d") if latest else None,
+            }
+        )
+
+    def post(self, request):
+        serializer = SpdWeeklyCsvUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        cd = serializer.validated_data
+
+        try:
+            stats = process_spd_weekly_csv_upload(
+                uploaded_file=cd["csv_file"],
+                periode=cd["periode"],
+                col_kdtk=cd["col_kdtk"],
+                col_spd=cd["col_spd"],
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal memproses CSV SPD Weekly: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "detail": (
+                    f"Upload SPD Weekly periode {stats['periode']} berhasil! "
+                    f"{stats['processed_rows']:,} baris di-upsert ke fact_spd_weekly."
                 ),
                 "stats": stats,
             },

@@ -130,6 +130,18 @@ class SpdCsvUploadSerializer(serializers.Serializer):
         return attrs
 
 
+class SpdWeeklyCsvUploadSerializer(serializers.Serializer):
+    csv_file = serializers.FileField(required=True)
+    periode = serializers.DateField(required=True)
+    col_kdtk = serializers.CharField(required=False, default="A")
+    col_spd = serializers.CharField(required=True)
+
+    def validate_col_spd(self, value):
+        if not (value or "").strip():
+            raise serializers.ValidationError("Kolom SPD wajib diisi untuk upload SPD Weekly.")
+        return value.strip()
+
+
 class PnlCsvUploadSerializer(serializers.Serializer):
     csv_file = serializers.FileField(required=True)
     periode = serializers.CharField(required=True)

@@ -180,3 +180,16 @@ class ResumePerformance(models.Model):
 
     def __str__(self):
         return f"{self.periode:%Y-%m} : {self.perf}%"
+
+class FactSpdWeekly(models.Model):
+    kdtk = models.CharField(max_length=20)
+    periode = models.DateField()
+    spd = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "fact_spd_weekly"
+        unique_together = (("kdtk", "periode"),)
+
+    def __str__(self):
+        return f"SPD WEEKLY {self.kdtk} @ {self.periode}"

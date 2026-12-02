@@ -44,6 +44,11 @@ const MASTER_TOKO_SUB_PATHS = [
   '/master-toko/admin/mutasi-toko',
 ];
 
+const MASTER_SPD_SUB_PATHS = [
+  '/master-toko/admin/spd',
+  '/master-toko/admin/spd-weekly',
+];
+
 export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
   const { user } = useAuth();
   const location = useLocation();
@@ -56,6 +61,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
   const isMasterTokoGroupActive = MASTER_TOKO_SUB_PATHS.some((p) => pathname.startsWith(p));
   const isMasterBukaTokoActive = pathname.startsWith('/master-buka-toko');
+  const isMasterSpdActive = MASTER_SPD_SUB_PATHS.some(
+    (p) => pathname === p || pathname.startsWith(p + '/')
+  );
 
   const [minimized, setMinimized] = useState<boolean>(() => {
     return localStorage.getItem('locintel_sidebar_minimized') === '1';
@@ -65,6 +73,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     tokoBaru: isTokoBaruActive,
     masterToko: isMasterTokoGroupActive,
     masterBukaToko: isMasterBukaTokoActive,
+    masterSpd: isMasterSpdActive,
   });
 
   useEffect(() => {
@@ -73,6 +82,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       tokoBaru: prev.tokoBaru || isTokoBaruActive,
       masterToko: prev.masterToko || isMasterTokoGroupActive,
       masterBukaToko: prev.masterBukaToko || isMasterBukaTokoActive,
+      masterSpd: prev.masterSpd || isMasterSpdActive,
     }));
     onCloseMobile();
   }, [pathname]);
@@ -387,16 +397,44 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 {!isCollapsed && <span className="truncate">Master Perpanjangan &amp; Tutup</span>}
               </NavLink>
 
-              {/* 4. Master SPD */}
-              <NavLink
-                to="/master-toko/admin/spd"
-                onClick={onCloseMobile}
-                title="Master SPD"
-                className={directLinkClass}
-              >
-                <UploadCloud className="w-4 h-4 shrink-0 text-[#0066B3]" />
-                {!isCollapsed && <span className="truncate">Master SPD</span>}
-              </NavLink>
+              {/* 4. Master SPD (Dropdown: SPD Monthly & SPD Weekly) */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup('masterSpd')}
+                  title="Master SPD"
+                  className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    isMasterSpdActive
+                      ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <UploadCloud className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                    {!isCollapsed && <span className="truncate">Master SPD</span>}
+                  </span>
+                  {!isCollapsed && (
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                        openGroups.masterSpd ? 'rotate-90' : ''
+                      }`}
+                    />
+                  )}
+                </button>
+
+                {!isCollapsed && openGroups.masterSpd && (
+                  <div className="pl-8 pr-2 pt-1 space-y-1">
+                    <NavLink to="/master-toko/admin/spd" end onClick={onCloseMobile} className={subLinkClass}>
+                      <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+                      <span>SPD Monthly</span>
+                    </NavLink>
+                    <NavLink to="/master-toko/admin/spd-weekly" onClick={onCloseMobile} className={subLinkClass}>
+                      <UploadCloud className="w-3.5 h-3.5 shrink-0" />
+                      <span>SPD Weekly</span>
+                    </NavLink>
+                  </div>
+                )}
+              </div>
 
               {/* 5. Master PNL */}
               <NavLink

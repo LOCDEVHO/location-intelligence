@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ResumePerformanceTab } from './admin/ResumePerformanceTab';
 import { EditMasterTokoTab } from './admin/EditMasterTokoTab';
 import { UploadSpdCsvTab } from './admin/UploadSpdCsvTab';
+import { UploadSpdWeeklyCsvTab } from './admin/UploadSpdWeeklyCsvTab';
 import { UploadPnlCsvTab } from './admin/UploadPnlCsvTab';
 import {
   UploadMutasiTokoTab,
@@ -15,6 +16,7 @@ type AdminSectionKey =
   | 'resume'
   | 'store'
   | 'spd'
+  | 'spd-weekly'
   | 'pnl'
   | 'toko-baru'
   | 'toko-tutup'
@@ -24,6 +26,7 @@ const VALID_SECTIONS: AdminSectionKey[] = [
   'resume',
   'store',
   'spd',
+  'spd-weekly',
   'pnl',
   'toko-baru',
   'toko-tutup',
@@ -58,6 +61,7 @@ export const AdminMasterTokoPage: React.FC<{ defaultSection?: AdminSectionKey }>
       {activeSection === 'resume' && <ResumePerformanceTab />}
       {activeSection === 'store' && <EditMasterTokoTab />}
       {activeSection === 'spd' && <UploadSpdCsvTab />}
+      {activeSection === 'spd-weekly' && <UploadSpdWeeklyCsvTab />}
       {activeSection === 'pnl' && <UploadPnlCsvTab />}
       {activeSection === 'toko-baru' && <UploadTokoBaruTab />}
       {activeSection === 'toko-tutup' && <UploadTokoTutupTab />}
