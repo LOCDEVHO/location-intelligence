@@ -2,21 +2,28 @@ import csv
 import io
 from datetime import date
 import pandas as pd
-from django.db import connections
+from django.db import connections, transaction
 
 
 def clean_numeric(series: pd.Series) -> pd.Series:
     """
     Membersihkan kolom numeric dari format:
-    1234 | 1,234 | 1234.56 | 1.234,56 | - | kosong | N/A
+    1234 | 1,234 | -11,075,179 | −11,075,179 | 1234.56 | 1.234,56 | (1,234) | - | kosong | N/A
     """
     s = series.astype(str).str.strip()
+
+    # Normalisasi karakter minus Unicode (minus sign U+2212, en-dash U+2013, em-dash U+2014) ke ASCII '-'
+    s = (
+        s.str.replace("\u2212", "-", regex=False)
+        .str.replace("\u2013", "-", regex=False)
+        .str.replace("\u2014", "-", regex=False)
+    )
+
     s = s.replace(
         {
             "": None,
             "-": None,
-            "–": None,
-            "—": None,
+            "--": None,
             "N/A": None,
             "NA": None,
             "null": None,
@@ -26,7 +33,15 @@ def clean_numeric(series: pd.Series) -> pd.Series:
         }
     )
 
-    # Format Indonesia: 1.234,56 -> 1234.56
+    # Hapus prefix/suffix mata uang & spasi berlebih setelah tanda minus (mis. "- 11,075,179" -> "-11,075,179")
+    s = s.str.replace(r"(?i)rp\.?\s*", "", regex=True)
+    s = s.str.replace(r"^-\s+", "-", regex=True)
+
+    # Format kurung akuntansi: (11,075,179) -> -11,075,179
+    mask_parens = s.str.match(r"^\(.*\)$", na=False)
+    s.loc[mask_parens] = "-" + s.loc[mask_parens].str.slice(1, -1).str.strip()
+
+    # Format Indonesia: 1.234,56 atau -1.234,56 -> -1234.56
     mask_indonesia = s.str.contains(r"\.", regex=True, na=False) & s.str.contains(
         ",", regex=False, na=False
     )
@@ -36,7 +51,7 @@ def clean_numeric(series: pd.Series) -> pd.Series:
         .str.replace(",", ".", regex=False)
     )
 
-    # Format ribuan koma: 1,234 -> 1234
+    # Format ribuan koma: 1,234 atau -11,075,179 -> -11075179
     s = s.str.replace(",", "", regex=False)
     return pd.to_numeric(s, errors="coerce").astype(float)
 
@@ -186,48 +201,45 @@ def process_spd_csv_upload(
         writer.writerow([r"\N" if pd.isna(val) else val for val in row])
     buf.seek(0)
 
-    with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(
-            """
-            CREATE TEMP TABLE tmp_spd_upload (
-                kdtk VARCHAR(20),
-                periode DATE,
-                spd DOUBLE PRECISION,
-                spd_dry DOUBLE PRECISION,
-                spd_coffee DOUBLE PRECISION,
-                spd_noncoffee DOUBLE PRECISION,
-                std DOUBLE PRECISION,
-                apc DOUBLE PRECISION,
-                gm DOUBLE PRECISION
-            ) ON COMMIT DROP;
-            """
-        )
-        cursor.copy_from(
-            buf,
-            "tmp_spd_upload",
-            sep="\t",
-            null=r"\N",
-            columns=ordered_cols,
-        )
-        cursor.execute(
-            """
-            INSERT INTO fact_spd_monthly (
-                kdtk, periode, spd, spd_dry, spd_coffee, spd_noncoffee, std, apc, gm
+    with transaction.atomic(using="master_toko_db"):
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute(
+                """
+                CREATE TEMP TABLE tmp_spd_upload (
+                    kdtk VARCHAR(20),
+                    periode DATE,
+                    spd DOUBLE PRECISION,
+                    spd_dry DOUBLE PRECISION,
+                    spd_coffee DOUBLE PRECISION,
+                    spd_noncoffee DOUBLE PRECISION,
+                    std DOUBLE PRECISION,
+                    apc DOUBLE PRECISION,
+                    gm DOUBLE PRECISION
+                ) ON COMMIT DROP;
+                """
             )
-            SELECT
-                kdtk, periode, spd, spd_dry, spd_coffee, spd_noncoffee, std, apc, gm
-            FROM tmp_spd_upload
-            ON CONFLICT (kdtk, periode) DO UPDATE SET
-                spd           = COALESCE(EXCLUDED.spd, fact_spd_monthly.spd),
-                spd_dry       = COALESCE(EXCLUDED.spd_dry, fact_spd_monthly.spd_dry),
-                spd_coffee    = COALESCE(EXCLUDED.spd_coffee, fact_spd_monthly.spd_coffee),
-                spd_noncoffee = COALESCE(EXCLUDED.spd_noncoffee, fact_spd_monthly.spd_noncoffee),
-                std           = COALESCE(EXCLUDED.std, fact_spd_monthly.std),
-                apc           = COALESCE(EXCLUDED.apc, fact_spd_monthly.apc),
-                gm            = COALESCE(EXCLUDED.gm, fact_spd_monthly.gm);
-            """
-        )
-        affected_rows = cursor.rowcount
+            copy_sql = f"COPY tmp_spd_upload ({', '.join(ordered_cols)}) FROM STDIN WITH (FORMAT text, DELIMITER E'\\t', NULL '\\N')"
+            with cursor.copy(copy_sql) as copy:
+                copy.write(buf.getvalue())
+            cursor.execute(
+                """
+                INSERT INTO fact_spd_monthly (
+                    kdtk, periode, spd, spd_dry, spd_coffee, spd_noncoffee, std, apc, gm
+                )
+                SELECT
+                    kdtk, periode, spd, spd_dry, spd_coffee, spd_noncoffee, std, apc, gm
+                FROM tmp_spd_upload
+                ON CONFLICT (kdtk, periode) DO UPDATE SET
+                    spd           = COALESCE(EXCLUDED.spd, fact_spd_monthly.spd),
+                    spd_dry       = COALESCE(EXCLUDED.spd_dry, fact_spd_monthly.spd_dry),
+                    spd_coffee    = COALESCE(EXCLUDED.spd_coffee, fact_spd_monthly.spd_coffee),
+                    spd_noncoffee = COALESCE(EXCLUDED.spd_noncoffee, fact_spd_monthly.spd_noncoffee),
+                    std           = COALESCE(EXCLUDED.std, fact_spd_monthly.std),
+                    apc           = COALESCE(EXCLUDED.apc, fact_spd_monthly.apc),
+                    gm            = COALESCE(EXCLUDED.gm, fact_spd_monthly.gm);
+                """
+            )
+            affected_rows = cursor.rowcount
 
     return {
         "periode": periode_norm.isoformat(),
@@ -271,40 +283,37 @@ def process_pnl_csv_upload(
         writer.writerow([r"\N" if pd.isna(val) else val for val in row])
     buf.seek(0)
 
-    with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(
-            """
-            CREATE TEMP TABLE tmp_pnl_upload (
-                kdtk VARCHAR(20),
-                periode DATE,
-                pnl DOUBLE PRECISION,
-                ebit DOUBLE PRECISION,
-                ebitda DOUBLE PRECISION
-            ) ON COMMIT DROP;
-            """
-        )
-        cursor.copy_from(
-            buf,
-            "tmp_pnl_upload",
-            sep="\t",
-            null=r"\N",
-            columns=ordered_cols,
-        )
-        cursor.execute(
-            """
-            INSERT INTO fact_pnl (
-                kdtk, periode, pnl, ebit, ebitda
+    with transaction.atomic(using="master_toko_db"):
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute(
+                """
+                CREATE TEMP TABLE tmp_pnl_upload (
+                    kdtk VARCHAR(20),
+                    periode DATE,
+                    pnl DOUBLE PRECISION,
+                    ebit DOUBLE PRECISION,
+                    ebitda DOUBLE PRECISION
+                ) ON COMMIT DROP;
+                """
             )
-            SELECT
-                kdtk, periode, pnl, ebit, ebitda
-            FROM tmp_pnl_upload
-            ON CONFLICT (kdtk, periode) DO UPDATE SET
-                pnl    = COALESCE(EXCLUDED.pnl, fact_pnl.pnl),
-                ebit   = COALESCE(EXCLUDED.ebit, fact_pnl.ebit),
-                ebitda = COALESCE(EXCLUDED.ebitda, fact_pnl.ebitda);
-            """
-        )
-        affected_rows = cursor.rowcount
+            copy_sql = f"COPY tmp_pnl_upload ({', '.join(ordered_cols)}) FROM STDIN WITH (FORMAT text, DELIMITER E'\\t', NULL '\\N')"
+            with cursor.copy(copy_sql) as copy:
+                copy.write(buf.getvalue())
+            cursor.execute(
+                """
+                INSERT INTO fact_pnl (
+                    kdtk, periode, pnl, ebit, ebitda
+                )
+                SELECT
+                    kdtk, periode, pnl, ebit, ebitda
+                FROM tmp_pnl_upload
+                ON CONFLICT (kdtk, periode) DO UPDATE SET
+                    pnl    = COALESCE(EXCLUDED.pnl, fact_pnl.pnl),
+                    ebit   = COALESCE(EXCLUDED.ebit, fact_pnl.ebit),
+                    ebitda = COALESCE(EXCLUDED.ebitda, fact_pnl.ebitda);
+                """
+            )
+            affected_rows = cursor.rowcount
 
     return {
         "periode": periode_norm.isoformat(),
@@ -357,33 +366,30 @@ def process_spd_weekly_csv_upload(
         writer.writerow([r"\N" if pd.isna(val) else val for val in row])
     buf.seek(0)
 
-    with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(
-            """
-            CREATE TEMP TABLE tmp_spd_weekly_upload (
-                kdtk VARCHAR(20),
-                periode DATE,
-                spd DOUBLE PRECISION
-            ) ON COMMIT DROP;
-            """
-        )
-        cursor.copy_from(
-            buf,
-            "tmp_spd_weekly_upload",
-            sep="\t",
-            null=r"\N",
-            columns=ordered_cols,
-        )
-        cursor.execute(
-            """
-            INSERT INTO fact_spd_weekly (kdtk, periode, spd)
-            SELECT kdtk, periode, spd
-            FROM tmp_spd_weekly_upload
-            ON CONFLICT (kdtk, periode) DO UPDATE SET
-                spd = COALESCE(EXCLUDED.spd, fact_spd_weekly.spd);
-            """
-        )
-        affected_rows = cursor.rowcount
+    with transaction.atomic(using="master_toko_db"):
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute(
+                """
+                CREATE TEMP TABLE tmp_spd_weekly_upload (
+                    kdtk VARCHAR(20),
+                    periode DATE,
+                    spd DOUBLE PRECISION
+                ) ON COMMIT DROP;
+                """
+            )
+            copy_sql = f"COPY tmp_spd_weekly_upload ({', '.join(ordered_cols)}) FROM STDIN WITH (FORMAT text, DELIMITER E'\\t', NULL '\\N')"
+            with cursor.copy(copy_sql) as copy:
+                copy.write(buf.getvalue())
+            cursor.execute(
+                """
+                INSERT INTO fact_spd_weekly (kdtk, periode, spd)
+                SELECT kdtk, periode, spd
+                FROM tmp_spd_weekly_upload
+                ON CONFLICT (kdtk, periode) DO UPDATE SET
+                    spd = COALESCE(EXCLUDED.spd, fact_spd_weekly.spd);
+                """
+            )
+            affected_rows = cursor.rowcount
 
     return {
         "periode": periode.isoformat(),
