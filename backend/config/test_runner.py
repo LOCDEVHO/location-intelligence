@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS public.accounts_user (
     role VARCHAR(20) NOT NULL DEFAULT 'CABANG',
     manager_id BIGINT NULL REFERENCES public.accounts_user(nik) ON DELETE SET NULL,
     kode_cabang VARCHAR(20) NULL,
+    assigned_branches JSONB NOT NULL DEFAULT '[]'::jsonb,
     abilities JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 
