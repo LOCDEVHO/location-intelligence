@@ -23,6 +23,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "manager_username",
             "manager_name",
             "kode_cabang",
+            "assigned_branches",
             "abilities",
             "is_active",
             "is_superadmin",
@@ -42,6 +43,11 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         return token
 
     def validate(self, attrs):
+        raw_login = (attrs.get(self.username_field) or "").strip()
+        if raw_login.isdigit() and len(raw_login) == 10:
+            matched_user = User.objects.filter(nik=int(raw_login)).first()
+            if matched_user:
+                attrs[self.username_field] = matched_user.username
         data = super().validate(attrs)
         data["user"] = UserProfileSerializer(self.user).data
         return data
@@ -57,6 +63,11 @@ class UserAdminSerializer(serializers.ModelSerializer):
         write_only=True,
     )
     assigned_branch_niks = serializers.SerializerMethodField(read_only=True)
+    ho_assigned_branches = serializers.ListField(
+        child=serializers.CharField(),
+        source="assigned_branches",
+        required=False,
+    )
 
     class Meta:
         model = User
@@ -75,6 +86,7 @@ class UserAdminSerializer(serializers.ModelSerializer):
             "password",
             "assigned_branches",
             "assigned_branch_niks",
+            "ho_assigned_branches",
         ]
 
     def get_assigned_branch_niks(self, obj):
@@ -101,6 +113,9 @@ class UserAdminSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         password = validated_data.pop("password", None) or "LocIntel@2026"
         assigned_branches = validated_data.pop("assigned_branches", None)
+        ho_branches = validated_data.pop("assigned_branches", None) if False else None
+        if validated_data.get("role") != User.RoleChoices.HO:
+            validated_data["assigned_branches"] = []
         with transaction.atomic(using="master_toko_db"):
             user = User(**validated_data)
             user.is_superuser = user.role == User.RoleChoices.SUPERADMIN
@@ -113,6 +128,9 @@ class UserAdminSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         password = validated_data.pop("password", None)
         assigned_branches = validated_data.pop("assigned_branches", None)
+        target_role = validated_data.get("role", instance.role)
+        if target_role != User.RoleChoices.HO:
+            validated_data["assigned_branches"] = []
         with transaction.atomic(using="master_toko_db"):
             for attr, value in validated_data.items():
                 setattr(instance, attr, value)

@@ -30,7 +30,7 @@ export const LoginPage: React.FC = () => {
       await login(username.trim(), password);
       navigate(redirectTarget, { replace: true });
     } catch {
-      setErrorMsg('Username atau password tidak valid, atau akun Anda sedang dinonaktifkan.');
+      setErrorMsg('Username / NIK atau password tidak valid, atau akun Anda sedang dinonaktifkan.');
     } finally {
       setSubmitting(false);
     }
@@ -111,7 +111,7 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleSubmit} className="mt-6 sm:mt-7 space-y-4 sm:space-y-5">
             <div>
               <label htmlFor="id_username" className="block text-xs font-bold text-slate-700 mb-1.5">
-                Username
+                Username atau NIK (10 Digit)
               </label>
               <input
                 type="text"
@@ -120,7 +120,7 @@ export const LoginPage: React.FC = () => {
                 autoFocus
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Masukkan username (contoh: superadmin / BDG)"
+                placeholder="Masukkan username atau NIK 10 digit (contoh: superadmin / 2013152953)"
                 className="w-full px-4 py-3 rounded-lg border border-slate-300 text-sm focus:outline-hidden focus:border-[#0066B3] focus:ring-2 focus:ring-[#0066B3]/20 transition"
               />
             </div>

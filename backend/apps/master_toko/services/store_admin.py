@@ -1,6 +1,17 @@
+from datetime import date, datetime
 from django.db import connections, transaction
 from django.utils import timezone
 from apps.accounts.models import User
+
+
+def _to_iso(val) -> str | None:
+    if val is None:
+        return None
+    if isinstance(val, (date, datetime)):
+        return val.isoformat()
+    s = str(val).strip()
+    return s or None
+
 
 
 def _build_branch_hierarchy_lookup() -> dict[str, dict]:
@@ -9,7 +20,7 @@ def _build_branch_hierarchy_lookup() -> dict[str, dict]:
     agar setiap cabang memiliki info hierarki tanpa query lintas database.
     """
     cabang_users = (
-        User.objects.using("default")
+        User.objects
         .filter(role=User.RoleChoices.CABANG)
         .select_related("manager__manager__manager")
     )
@@ -85,7 +96,7 @@ def search_admin_stores(q: str = "", branch_id: str = "", limit: int = 30) -> li
             sp.store_format,
             sp.store_type
         FROM store_profile sp
-        JOIN store_location sl ON sp.loc_id = sl.loc_id
+        LEFT JOIN store_location sl ON sp.loc_id = sl.loc_id
         LEFT JOIN branch b ON UPPER(TRIM(sl.branch_id)) = UPPER(TRIM(b.branch_id))
         WHERE {where_sql}
         ORDER BY sp.is_current DESC, sp.kdtk ASC
@@ -155,7 +166,7 @@ def get_admin_store_detail(kdtk: str) -> dict | None:
             b.name AS branch_name,
             b.region
         FROM store_profile sp
-        JOIN store_location sl ON sp.loc_id = sl.loc_id
+        LEFT JOIN store_location sl ON sp.loc_id = sl.loc_id
         LEFT JOIN branch b ON UPPER(TRIM(sl.branch_id)) = UPPER(TRIM(b.branch_id))
         WHERE UPPER(TRIM(sp.kdtk)) = %s
         LIMIT 1;
@@ -189,7 +200,7 @@ def get_admin_store_detail(kdtk: str) -> dict | None:
     updated_by_name = None
     if last_updated_by_id:
         upd_user = (
-            User.objects.using("default")
+            User.objects
             .filter(nik=last_updated_by_id)
             .values("username", "full_name")
             .first()
@@ -209,7 +220,7 @@ def get_admin_store_detail(kdtk: str) -> dict | None:
             "locam": hier["locam"],
             "branch_id": branch_code,
             "branch_name": row[32] or branch_code,
-            "updated_at": last_updated_at.isoformat() if last_updated_at else None,
+            "updated_at": _to_iso(last_updated_at),
             "updated_by_id": last_updated_by_id,
             "updated_by_name": updated_by_name,
         },
@@ -236,9 +247,9 @@ def get_admin_store_detail(kdtk: str) -> dict | None:
             "spdrab_dry": float(row[14]) if row[14] is not None else None,
             "spdrab_coffee": float(row[15]) if row[15] is not None else None,
             "spdrab_noncoffee": float(row[16]) if row[16] is not None else None,
-            "tglbuka": row[17].isoformat() if row[17] else None,
-            "tglpkm": row[18].isoformat() if row[18] else None,
-            "tgltutup": row[19].isoformat() if row[19] else None,
+            "tglbuka": _to_iso(row[17]),
+            "tglpkm": _to_iso(row[18]),
+            "tgltutup": _to_iso(row[19]),
             "modis": row[20],
             "cooler": row[21],
         },

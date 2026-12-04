@@ -27,6 +27,7 @@ interface UserRow {
   kode_cabang: string | null;
   is_active: boolean;
   assigned_branch_niks?: number[];
+  ho_assigned_branches?: string[];
 }
 
 interface ManagerOption {
@@ -98,6 +99,7 @@ export const UsersPage: React.FC = () => {
   const [password, setPassword] = useState<string>('');
   const [isActive, setIsActive] = useState<boolean>(true);
   const [assignedBranches, setAssignedBranches] = useState<number[]>([]);
+  const [hoAssignedBranches, setHoAssignedBranches] = useState<string[]>([]);
   const [branchSearch, setBranchSearch] = useState('');
 
   const fetchAllData = async () => {
@@ -157,6 +159,17 @@ export const UsersPage: React.FC = () => {
     );
   }, [options.cabang_accounts, branchSearch]);
 
+  const filteredMasterBranches = useMemo(() => {
+    const q = branchSearch.trim().toLowerCase();
+    if (!q) return options.branches;
+    return options.branches.filter(
+      (b) =>
+        b.branch_id.toLowerCase().includes(q) ||
+        (b.name || '').toLowerCase().includes(q) ||
+        (b.region || '').toLowerCase().includes(q)
+    );
+  }, [options.branches, branchSearch]);
+
   const openCreateModal = () => {
     setEditingUser(null);
     setFormError(null);
@@ -170,6 +183,7 @@ export const UsersPage: React.FC = () => {
     setPassword('LocIntel@2026');
     setIsActive(true);
     setAssignedBranches([]);
+    setHoAssignedBranches([]);
     setBranchSearch('');
     setModalOpen(true);
   };
@@ -187,6 +201,7 @@ export const UsersPage: React.FC = () => {
     setPassword('');
     setIsActive(u.is_active);
     setAssignedBranches(u.assigned_branch_niks || []);
+    setHoAssignedBranches(u.ho_assigned_branches || []);
     setBranchSearch('');
     setModalOpen(true);
   };
@@ -211,6 +226,12 @@ export const UsersPage: React.FC = () => {
     );
   };
 
+  const toggleHoBranchSelection = (branchCode: string) => {
+    setHoAssignedBranches((prev) =>
+      prev.includes(branchCode) ? prev.filter((c) => c !== branchCode) : [...prev, branchCode]
+    );
+  };
+
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -227,6 +248,9 @@ export const UsersPage: React.FC = () => {
       };
       if (role === 'LOCAM') {
         payload.assigned_branches = assignedBranches;
+      }
+      if (role === 'HO') {
+        payload.ho_assigned_branches = hoAssignedBranches;
       }
 
       if (editingUser) {
@@ -430,6 +454,15 @@ export const UsersPage: React.FC = () => {
                         <span className="text-[#0066B3] font-sans">
                           {u.assigned_branch_niks?.length || 0} Cabang
                         </span>
+                      ) : u.role === 'HO' ? (
+                        u.ho_assigned_branches && u.ho_assigned_branches.length > 0 ? (
+                          <span className="text-[#0066B3] font-sans" title={u.ho_assigned_branches.join(', ')}>
+                            {u.ho_assigned_branches.length} Cabang ({u.ho_assigned_branches.slice(0, 3).join(', ')}
+                            {u.ho_assigned_branches.length > 3 ? '...' : ''})
+                          </span>
+                        ) : (
+                          <span className="text-emerald-700 font-sans">Nasional (Semua)</span>
+                        )
                       ) : (
                         u.kode_cabang || '-'
                       )}
@@ -612,6 +645,71 @@ export const UsersPage: React.FC = () => {
                       </option>
                     ))}
                   </select>
+                </div>
+              )}
+
+              {/* Panel Multi-Assign Cabang (Khusus Role HO) */}
+              {role === 'HO' && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
+                        Scope Cabang Head Office (HO)
+                      </h3>
+                      <p className="text-[11px] text-slate-600">
+                        Kosongkan (0 terpilih) untuk akses <strong>Nasional (Seluruh Cabang)</strong>, atau pilih cabang tertentu untuk mengunci akses HO.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {hoAssignedBranches.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setHoAssignedBranches([])}
+                          className="px-2 py-1 rounded border border-amber-300 bg-white text-[10px] font-bold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                        >
+                          Reset Nasional
+                        </button>
+                      )}
+                      <span className="px-2.5 py-1 rounded-full bg-amber-600 text-white text-[11px] font-bold">
+                        {hoAssignedBranches.length === 0 ? 'Nasional' : `${hoAssignedBranches.length} Cabang`}
+                      </span>
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={branchSearch}
+                    onChange={(e) => setBranchSearch(e.target.value)}
+                    placeholder="Cari kode cabang, nama cabang, atau region..."
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#0066B3] focus:outline-hidden"
+                  />
+
+                  <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-white p-2.5 rounded-lg border border-slate-200">
+                    {filteredMasterBranches.map((br) => {
+                      const checked = hoAssignedBranches.includes(br.branch_id);
+                      return (
+                        <label
+                          key={br.branch_id}
+                          className={`flex items-start gap-2 px-2 py-1.5 rounded text-xs cursor-pointer border ${
+                            checked
+                              ? 'bg-amber-100/70 border-amber-400 font-semibold text-slate-900'
+                              : 'border-transparent hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleHoBranchSelection(br.branch_id)}
+                            className="mt-0.5 rounded border-slate-300 text-amber-600"
+                          />
+                          <span className="leading-snug">
+                            <span className="font-bold">{br.branch_id}</span> — {br.name}{' '}
+                            {br.region && <span className="text-[10px] text-slate-400">({br.region})</span>}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

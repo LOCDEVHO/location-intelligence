@@ -57,6 +57,11 @@ class User(AbstractUser):
         db_index=True,
         help_text="Merujuk ke branch_id pada master_toko (contoh: ABN, ACH, BDG)",
     )
+    assigned_branches = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Daftar kode cabang khusus role HO. Jika kosong ([]), akses berlaku nasional.",
+    )
     abilities = models.JSONField(default=dict, blank=True)
 
     USERNAME_FIELD = "username"
@@ -123,6 +128,17 @@ class User(AbstractUser):
     def save(self, *args, **kwargs):
         if self.kode_cabang:
             self.kode_cabang = self.kode_cabang.strip().upper()
+        if self.role == self.RoleChoices.HO and isinstance(self.assigned_branches, list):
+            seen = set()
+            cleaned_branches = []
+            for b in self.assigned_branches:
+                code = str(b).strip().upper()
+                if code and code not in seen:
+                    seen.add(code)
+                    cleaned_branches.append(code)
+            self.assigned_branches = cleaned_branches
+        elif self.role != self.RoleChoices.HO:
+            self.assigned_branches = []
         self.full_clean()
         super().save(*args, **kwargs)
 

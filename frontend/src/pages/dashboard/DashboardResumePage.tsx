@@ -284,7 +284,7 @@ export const DashboardResumePage: React.FC = () => {
       <section className="w-full min-w-0 bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-slate-800">
-            1. Trend Bulanan Resume Performance (%)
+            Trend Bulanan Resume Performance (%)
           </h2>
           <span className="text-[11px] font-semibold text-slate-500">Geser ke samping pada layar kecil &rarr;</span>
         </div>
@@ -366,7 +366,7 @@ export const DashboardResumePage: React.FC = () => {
       <section className="w-full min-w-0 bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-slate-800">
-            2. Resume Performance New Store (Usia 1–6 Bulan)
+            Resume Performance New Store (Usia 1–6 Bulan)
           </h2>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] text-slate-600">
             <span>

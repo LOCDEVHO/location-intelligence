@@ -11,6 +11,7 @@ export interface UserProfile {
   manager_username: string | null;
   manager_name: string | null;
   kode_cabang: string | null;
+  assigned_branches?: string[];
   abilities: Record<string, unknown>;
   is_active: boolean;
   is_superadmin: boolean;

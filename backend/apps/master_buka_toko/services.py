@@ -180,8 +180,18 @@ def resolve_user_hierarchy_scope(user: User) -> dict[str, Any]:
     uname = _norm_code(user.username)
     user_cab = _norm_code(user.kode_cabang or user.username)
 
-    if role in {User.RoleChoices.SUPERADMIN, User.RoleChoices.ADMIN, User.RoleChoices.HO}:
+    if role in {User.RoleChoices.SUPERADMIN, User.RoleChoices.ADMIN}:
         allowed_cabs = set(cab_to_chain.keys())
+    elif role == User.RoleChoices.HO:
+        ho_branches = {
+            _norm_code(b)
+            for b in (getattr(user, "assigned_branches", None) or [])
+            if _norm_code(b)
+        }
+        if ho_branches:
+            allowed_cabs = {c for c in cab_to_chain.keys() if c in ho_branches}
+        else:
+            allowed_cabs = set(cab_to_chain.keys())
     elif role == User.RoleChoices.SM:
         allowed_cabs = {c for c, ch in cab_to_chain.items() if ch["sm"] == uname}
     elif role == User.RoleChoices.RLM:

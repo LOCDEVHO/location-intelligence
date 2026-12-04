@@ -110,8 +110,19 @@ def resolve_hierarchy_rows(user: User) -> tuple[list[dict], list[str]]:
     role = user.role
     uname = user.username.strip().upper()
 
-    if user.is_superadmin or role in {User.RoleChoices.ADMIN, User.RoleChoices.HO}:
+    if user.is_superadmin or role == User.RoleChoices.ADMIN:
         scoped_rows = raw_rows
+        levels_to_show = ["SM", "RLM", "LOCAM", "CABANG"]
+    elif role == User.RoleChoices.HO:
+        ho_branches = {
+            str(b).strip().upper()
+            for b in (getattr(user, "assigned_branches", None) or [])
+            if str(b).strip()
+        }
+        if ho_branches:
+            scoped_rows = [r for r in raw_rows if r["CABANG"] in ho_branches]
+        else:
+            scoped_rows = raw_rows
         levels_to_show = ["SM", "RLM", "LOCAM", "CABANG"]
     elif role == User.RoleChoices.SM:
         scoped_rows = [r for r in raw_rows if r["SM"] == uname]

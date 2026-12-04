@@ -254,7 +254,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <StoreIcon className="w-4 h-4 shrink-0 text-brand-red" />
+                  <StoreIcon className="w-4 h-4 shrink-0 text-[#FFCC00]" />
                   {!isCollapsed && <span className="truncate">Buka Toko</span>}
                 </span>
                 {!isCollapsed && (
