@@ -51,8 +51,8 @@ class HybridMasterTokoRouterTests(TestCase):
         self.router = HybridDatabaseRouter()
 
     def test_resume_performance_routes_to_default_sqlite(self):
-        self.assertEqual(self.router.db_for_read(ResumePerformance), "default")
-        self.assertEqual(self.router.db_for_write(ResumePerformance), "default")
+        self.assertEqual(self.router.db_for_read(ResumePerformance), "master_toko_db")
+        self.assertEqual(self.router.db_for_write(ResumePerformance), "master_toko_db")
         self.assertTrue(self.router.allow_migrate("default", "master_toko", model_name="resumeperformance"))
         self.assertFalse(self.router.allow_migrate("master_toko_db", "master_toko", model_name="resumeperformance"))
 

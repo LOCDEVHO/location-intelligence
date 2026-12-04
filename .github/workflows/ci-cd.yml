@@ -40,6 +40,7 @@ jobs:
           --health-retries=5
 
     env:
+      DJANGO_SETTINGS_MODULE: config.settings_ci
       SECRET_KEY: ci-ephemeral-secret-key-not-for-prod
       DEBUG: "False"
       ALLOWED_HOSTS: "localhost,127.0.0.1"
@@ -66,20 +67,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
-      - name: Prepare CI SQLite & Production-Identical Unmanaged PostgreSQL Schema
+      - name: Run Django System Check
         working-directory: backend
         run: |
           mkdir -p staticfiles
-          python manage.py migrate --database=default --noinput
-          python ci_setup_db.py
-
-      - name: Run Django System Check
-        working-directory: backend
-        run: python manage.py check
+          python manage.py check
 
       - name: Run Backend Unit Tests
         working-directory: backend
-        run: python manage.py test apps.accounts apps.dashboard apps.master_toko --keepdb -v 2
+        run: python manage.py test apps.accounts apps.dashboard apps.master_toko --testrunner=config.test_runner.HybridMultiDbTestRunner -v 2
 
   # ============================================================================
   # Gate 2: Frontend TypeScript Type-Check & Vite Production Build

@@ -1,28 +1,9 @@
-import os
-import psycopg
+from django.db import connections
+from django.test import SimpleTestCase
+from django.test.runner import DiscoverRunner
 
-db_name = os.environ["MASTER_TOKO_DB_NAME"]
-db_user = os.environ["MASTER_TOKO_DB_USER"]
-db_pass = os.environ["MASTER_TOKO_DB_PASS"]
-db_host = os.environ["MASTER_TOKO_DB_HOST"]
-db_port = os.environ["MASTER_TOKO_DB_PORT"]
 
-# Buat database test_test_master_toko (prefix test_ otomatis dari Django Test Runner)
-admin_conn = psycopg.connect(
-    dbname=db_name,
-    user=db_user,
-    password=db_pass,
-    host=db_host,
-    port=db_port,
-    autocommit=True,
-)
-with admin_conn.cursor() as cur:
-    cur.execute("DROP DATABASE IF EXISTS test_test_master_toko;")
-    cur.execute("CREATE DATABASE test_test_master_toko;")
-admin_conn.close()
-
-# Skema produksi-identik Supabase 1 (tanpa tabel sistem auth/contenttypes)
-ddl = """
+UNMANAGED_SUPABASE1_DDL = """
 CREATE TABLE IF NOT EXISTS public.resume_performance (
     id BIGSERIAL PRIMARY KEY,
     periode DATE NOT NULL UNIQUE,
@@ -65,17 +46,18 @@ CREATE TABLE IF NOT EXISTS public.accounts_user_user_permissions (
 );
 """
 
-for target_db in (db_name, "test_test_master_toko"):
-    conn = psycopg.connect(
-        dbname=target_db,
-        user=db_user,
-        password=db_pass,
-        host=db_host,
-        port=db_port,
-    )
-    with conn.cursor() as cur:
-        cur.execute(ddl)
-    conn.commit()
-    conn.close()
 
-print("CI PostgreSQL production-identical schema ready on", db_name, "and test_test_master_toko.")
+class HybridMultiDbTestRunner(DiscoverRunner):
+    def build_suite(self, test_labels=None, **kwargs):
+        suite = super().build_suite(test_labels=test_labels, **kwargs)
+        for test in suite:
+            cls = test.__class__
+            if issubclass(cls, SimpleTestCase) and getattr(cls, "databases", None) != "__all__":
+                cls.databases = "__all__"
+        return suite
+
+    def setup_databases(self, **kwargs):
+        old_config = super().setup_databases(**kwargs)
+        with connections["master_toko_db"].cursor() as cur:
+            cur.execute(UNMANAGED_SUPABASE1_DDL)
+        return old_config
