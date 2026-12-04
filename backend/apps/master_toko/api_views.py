@@ -133,7 +133,7 @@ class AdminResumePerformanceDeleteAPIView(APIView):
     def delete(self, request, pk: int):
         obj = get_object_or_404(ResumePerformance.objects, pk=pk)
         periode_str = obj.periode.strftime("%Y-%m")
-        obj.delete(using="default")
+        obj.delete(using="master_toko_db")
         return Response(
             {"detail": f"Resume Performance periode {periode_str} berhasil dihapus."},
             status=status.HTTP_200_OK,

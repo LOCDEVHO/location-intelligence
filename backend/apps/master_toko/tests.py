@@ -53,8 +53,8 @@ class HybridMasterTokoRouterTests(TestCase):
     def test_resume_performance_routes_to_default_sqlite(self):
         self.assertEqual(self.router.db_for_read(ResumePerformance), "master_toko_db")
         self.assertEqual(self.router.db_for_write(ResumePerformance), "master_toko_db")
-        self.assertTrue(self.router.allow_migrate("default", "master_toko", model_name="resumeperformance"))
-        self.assertFalse(self.router.allow_migrate("master_toko_db", "master_toko", model_name="resumeperformance"))
+        self.assertTrue(self.router.allow_migrate("master_toko_db", "master_toko", model_name="resumeperformance"))
+        self.assertFalse(self.router.allow_migrate("default", "master_toko", model_name="resumeperformance"))
 
     def test_supabase_models_route_to_master_toko_db_and_never_migrate_default(self):
         for model_cls in (Branch, StoreLocation, StoreProfile, FactPnl, FactSpdMonthly):

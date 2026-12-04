@@ -23,8 +23,8 @@ class HybridDatabaseRouterTests(TestCase):
     def test_accounts_routes_strictly_to_default_db(self):
         self.assertEqual(self.router.db_for_read(User), "master_toko_db")
         self.assertEqual(self.router.db_for_write(User), "master_toko_db")
-        self.assertTrue(self.router.allow_migrate("default", "accounts"))
-        self.assertFalse(self.router.allow_migrate("master_toko_db", "accounts"))
+        self.assertTrue(self.router.allow_migrate("master_toko_db", "accounts"))
+        self.assertFalse(self.router.allow_migrate("default", "accounts"))
         self.assertFalse(self.router.allow_migrate("master_buka_toko_db", "accounts"))
 
 
