@@ -4,7 +4,6 @@ from django.core.management.base import BaseCommand
 from django.db import connections, transaction
 from apps.accounts.models import User
 
-
 STRUCTURAL_PERSONNEL = [
     # 5 Senior Manager (SM)
     {"nik": 2013152953, "full_name": "RENALDO TUWONGKESONG", "username": "RTG", "role": User.RoleChoices.SM},
@@ -24,7 +23,7 @@ STRUCTURAL_PERSONNEL = [
     {"nik": 2012028406, "full_name": "BAYU SETIANTO", "username": "BBO", "role": User.RoleChoices.RLM},
     {"nik": 2000002123, "full_name": "I MADE RAIMINAKARNA", "username": "MRI", "role": User.RoleChoices.RLM},
     {"nik": 1994000166, "full_name": "AGUS TRIHANDOYO", "username": "ATN", "role": User.RoleChoices.RLM},
-    # 25 Location Manager (LOCAM)
+    # 25 Location Area Manager (LOCAM)
     {"nik": 2000001697, "full_name": "ISMAIL SURYADI", "username": "ISI", "role": User.RoleChoices.LOCAM},
     {"nik": 1997000974, "full_name": "HERWANTO", "username": "HWT", "role": User.RoleChoices.LOCAM},
     {"nik": 1994000342, "full_name": "HERI", "username": "HRI", "role": User.RoleChoices.LOCAM},
@@ -52,11 +51,80 @@ STRUCTURAL_PERSONNEL = [
     {"nik": 2000000734, "full_name": "SUMARYONO", "username": "SMO", "role": User.RoleChoices.LOCAM},
 ]
 
+# Format: (cab_raw, locam, rlm, sm)
+BRANCH_HIERARCHY_ROWS = [
+    ("JKT 1", "SKI", "YWS", "SHA"),
+    ("JKT 2", "WLY", "WSN", "SHA"),
+    ("TGR 2", "AHO", "HDY", "SHA"),
+    ("LBK", "NAH", "MRI", "BIA"),
+    ("PRG", "AJN", "ATN", "BIA"),
+    ("TGR 1", "DIO", "ATN", "BIA"),
+    ("BDG", "HRI", "STO", "RTG"),
+    ("BDG 2", "HRI", "STO", "RTG"),
+    ("PWK", "NCI", "STO", "RTG"),
+    ("CRB", "NCI", "STO", "RTG"),
+    ("KLN", "DJO", "YWS", "SHA"),
+    ("SMG", "AFI", "HDY", "SHA"),
+    ("YOG", "DJO", "YWS", "SHA"),
+    ("BIA", "SMO", "ATN", "BIA"),
+    ("FAK", "SMO", "ATN", "BIA"),
+    ("GRS", "SMO", "ATN", "BIA"),
+    ("JAP", "WDY", "MRI", "BIA"),
+    ("JBG", "WDY", "MRI", "BIA"),
+    ("MNK", "NAH", "MRI", "BIA"),
+    ("MRK", "DIO", "ATN", "BIA"),
+    ("NAB", "WDY", "MRI", "BIA"),
+    ("SBY", "AJN", "ATN", "BIA"),
+    ("SON", "DIO", "ATN", "BIA"),
+    ("TIM", "NAH", "MRI", "BIA"),
+    ("ABN", "SPN", "STO", "RTG"),
+    ("BMS", "HWT", "YTO", "RTG"),
+    ("GTO", "SPN", "STO", "RTG"),
+    ("KRI", "HWT", "YTO", "RTG"),
+    ("MDO", "SPN", "STO", "RTG"),
+    ("MKS", "ISI", "YTO", "RTG"),
+    ("PAL", "ISI", "YTO", "RTG"),
+    ("PLP", "ISI", "YTO", "RTG"),
+    ("TTE", "SPN", "STO", "RTG"),
+    ("BLI", "ASR", "AUH", "CAN"),
+    ("JBR", "DBS", "AUH", "CAN"),
+    ("KPG", "DBS", "AUH", "CAN"),
+    ("LBJ", "FAY", "YAO", "CAN"),
+    ("LMB", "ASR", "AUH", "CAN"),
+    ("MLG", "FAY", "YAO", "CAN"),
+    ("SBA", "DBS", "AUH", "CAN"),
+    ("SBW", "ASR", "AUH", "CAN"),
+    ("BDL", "TYN", "YAO", "CAN"),
+    ("BKA", "MJO", "AUH", "CAN"),
+    ("BKU", "TYN", "YAO", "CAN"),
+    ("BLT", "MJO", "AUH", "CAN"),
+    ("JBI", "TYN", "YAO", "CAN"),
+    ("PLG", "MJO", "AUH", "CAN"),
+    ("PTK", "ASR", "AUH", "CAN"),
+    ("ACH", "DKN", "BBO", "ARA"),
+    ("BTM", "SLN", "GTO", "ARA"),
+    ("BTN", "SLN", "GTO", "ARA"),
+    ("GST", "DKN", "BBO", "ARA"),
+    ("MDN", "DKN", "BBO", "ARA"),
+    ("PKU", "AMI", "GTO", "ARA"),
+    ("SMD", "ARN", "BBO", "ARA"),
+    ("TAR", "ARN", "BBO", "ARA"),
+    ("BLN", "ARN", "BBO", "ARA"),
+    ("BGR 1", "AMI", "GTO", "ARA"),
+    ("BGR 2", "SLN", "GTO", "ARA"),
+    ("BKS", "WTO", "BBO", "ARA"),
+]
+
+
+def _to_code(raw_val: str) -> str:
+    cleaned = re.sub(r"[^A-Z0-9_]", "_", str(raw_val).strip().upper())
+    return re.sub(r"_+", "_", cleaned).strip("_")
+
 
 class Command(BaseCommand):
     help = (
-        "Seeding awal: 1 Superadmin, 15 Admin (9999xxxxxx), "
-        "41 Pejabat Struktural (5 SM, 11 RLM, 25 LOCAM), dan 60 Cabang (6666xxxxxx)."
+        "Seeding idempoten akun & hierarki: 1 Superadmin, 15 Admin, "
+        "41 Struktural (5 SM, 11 RLM, 25 LOCAM), dan 60 Cabang beserta relasi manager."
     )
 
     def add_arguments(self, parser):
@@ -70,9 +138,10 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         default_password = options["default_password"]
         hashed_password = make_password(default_password)
+        users_by_username: dict[str, User] = {}
 
         with transaction.atomic(using="master_toko_db"):
-            # 1. Buat / Update 1 Akun Superadmin (NIK: 9999000000)
+            # 1. Superadmin
             superadmin, _ = User.objects.update_or_create(
                 nik=9999000000,
                 defaults={
@@ -81,22 +150,20 @@ class Command(BaseCommand):
                     "email": "superadmin@locintel.local",
                     "password": hashed_password,
                     "role": User.RoleChoices.SUPERADMIN,
+                    "manager": None,
                     "is_superuser": True,
                     "is_staff": True,
                     "is_active": True,
                     "abilities": {"can_crud_all": True, "can_manage_users": True},
                 },
             )
-            self.stdout.write(
-                self.style.SUCCESS(f"✅ Superadmin siap: {superadmin.username} (NIK: {superadmin.nik})")
-            )
+            users_by_username["SUPERADMIN"] = superadmin
 
-            # 2. Buat / Update 15 Akun Admin (NIK: 9999000001 s/d 9999000015)
-            admin_count = 0
+            # 2. 15 Admin -> manager ke Superadmin
             for idx in range(1, 16):
                 nik_admin = 9999000000 + idx
                 username_admin = f"admin{idx:02d}"
-                User.objects.update_or_create(
+                admin_obj, _ = User.objects.update_or_create(
                     nik=nik_admin,
                     defaults={
                         "username": username_admin,
@@ -111,98 +178,118 @@ class Command(BaseCommand):
                         "abilities": {"can_crud_toko": True, "can_crud_buka_toko": True},
                     },
                 )
-                admin_count += 1
-            self.stdout.write(
-                self.style.SUCCESS(
-                    f"✅ {admin_count} Akun Admin siap (admin01 - admin15 | NIK: 9999000001..9999000015)"
-                )
-            )
+                users_by_username[username_admin.upper()] = admin_obj
 
-            # 3. Buat / Update 41 Akun Pejabat Struktural (5 SM, 11 RLM, 25 LOCAM)
-            structural_counts = {User.RoleChoices.SM: 0, User.RoleChoices.RLM: 0, User.RoleChoices.LOCAM: 0}
+            # 3. 41 Pejabat Struktural (5 SM, 11 RLM, 25 LOCAM)
             for person in STRUCTURAL_PERSONNEL:
                 uname = person["username"].strip().upper()
-                role = person["role"]
                 target_nik = person["nik"]
 
-                # Jika ada akun lama dengan username yang sama tapi NIK berbeda, hapus agar tidak bentrok unique username
-                conflicting_user = User.objects.filter(username__iexact=uname).exclude(nik=target_nik).first()
-                if conflicting_user:
-                    self.stdout.write(
-                        self.style.WARNING(
-                            f"⚠️ Mengganti akun lama username '{conflicting_user.username}' (NIK: {conflicting_user.nik}) -> NIK baru: {target_nik}"
-                        )
+                conflict = User.objects.filter(username__iexact=uname).exclude(nik=target_nik).first()
+                if conflict:
+                    User.objects.filter(pk=conflict.pk).update(
+                        username=f"{conflict.username}_OLD_{conflict.nik}",
+                        is_active=False,
                     )
-                    conflicting_user.delete()
 
-                User.objects.update_or_create(
+                obj, _ = User.objects.update_or_create(
                     nik=target_nik,
                     defaults={
                         "username": uname,
                         "full_name": person["full_name"].strip().upper(),
                         "email": f"{uname.lower()}@locintel.local",
                         "password": hashed_password,
-                        "role": role,
+                        "role": person["role"],
                         "is_superuser": False,
                         "is_staff": False,
                         "is_active": True,
-                        "abilities": {"read_only": True, "scope": role},
+                        "abilities": {"read_only": True, "scope": person["role"]},
                     },
                 )
-                structural_counts[role] += 1
+                users_by_username[uname] = obj
 
-            self.stdout.write(
-                self.style.SUCCESS(
-                    f"✅ {sum(structural_counts.values())} Akun Struktural siap "
-                    f"({structural_counts[User.RoleChoices.SM]} SM, "
-                    f"{structural_counts[User.RoleChoices.RLM]} RLM, "
-                    f"{structural_counts[User.RoleChoices.LOCAM]} LOCAM)"
+            # Hubungkan RLM -> SM dan LOCAM -> RLM berdasarkan tabel hierarki
+            rlm_to_sm: dict[str, str] = {}
+            locam_to_rlm: dict[str, str] = {}
+            for _, locam_raw, rlm_raw, sm_raw in BRANCH_HIERARCHY_ROWS:
+                locam_u = _to_code(locam_raw)
+                rlm_u = _to_code(rlm_raw)
+                sm_u = _to_code(sm_raw)
+                if rlm_u and sm_u:
+                    rlm_to_sm[rlm_u] = sm_u
+                if locam_u and rlm_u:
+                    locam_to_rlm[locam_u] = rlm_u
+
+            for rlm_u, sm_u in rlm_to_sm.items():
+                rlm_obj = users_by_username.get(rlm_u)
+                sm_obj = users_by_username.get(sm_u)
+                if rlm_obj and sm_obj and rlm_obj.manager_id != sm_obj.pk:
+                    rlm_obj.manager = sm_obj
+                    rlm_obj.save()
+
+            for locam_u, rlm_u in locam_to_rlm.items():
+                locam_obj = users_by_username.get(locam_u)
+                rlm_obj = users_by_username.get(rlm_u)
+                if locam_obj and rlm_obj and locam_obj.manager_id != rlm_obj.pk:
+                    locam_obj.manager = rlm_obj
+                    locam_obj.save()
+
+            # 4. Metadata cabang opsional dari master_toko_db
+            branch_meta: dict[str, tuple[str, str]] = {}
+            try:
+                with connections["master_toko_db"].cursor() as cursor:
+                    cursor.execute("SELECT branch_id, region, name FROM public.branch;")
+                    for b_id, region, b_name in cursor.fetchall():
+                        if b_id:
+                            branch_meta[str(b_id).strip().upper()] = (
+                                str(region or "").strip(),
+                                str(b_name or "").strip(),
+                            )
+            except Exception as exc:
+                self.stdout.write(
+                    self.style.WARNING(f"⚠️ Metadata public.branch dilewati ({exc}); memakai data cabang lokal.")
                 )
-            )
 
-            # 4. Tarik 60 Cabang dari Supabase master_toko_db & Buat Akun Cabang (6666000001 s/d 6666000060)
-            self.stdout.write("🔄 Mengambil daftar cabang dari Supabase master_toko_db...")
-            with connections["master_toko_db"].cursor() as cursor:
-                cursor.execute("SELECT branch_id, region, name FROM public.branch ORDER BY branch_id ASC;")
-                branches = cursor.fetchall()
-
-            if not branches:
-                self.stdout.write(self.style.WARNING("⚠️ Tabel branch di master_toko_db kosong!"))
-                return
-
+            # 5. 60 Akun Cabang (6666000001..6666000060) + relasi CABANG -> LOCAM
             branch_count = 0
-            for idx, (branch_id, region, branch_name) in enumerate(branches, start=1):
+            for idx, (cab_raw, locam_raw, _, _) in enumerate(BRANCH_HIERARCHY_ROWS, start=1):
                 nik_cabang = 6666000000 + idx
-                raw_branch_id = str(branch_id).strip().upper()
-                safe_username = re.sub(r"[^A-Z0-9_]", "_", raw_branch_id)
-                safe_username = re.sub(r"_+", "_", safe_username).strip("_")
+                branch_code = _to_code(cab_raw)
+                username_cabang = branch_code
 
-                conflicting_branch_user = (
-                    User.objects.filter(username__iexact=safe_username).exclude(nik=nik_cabang).first()
-                )
-                if conflicting_branch_user:
-                    User.objects.filter(pk=conflicting_branch_user.pk).delete()
+                conflict_cab = User.objects.filter(username__iexact=username_cabang).exclude(nik=nik_cabang).first()
+                if conflict_cab:
+                    User.objects.filter(pk=conflict_cab.pk).update(
+                        username=f"{conflict_cab.username}_OLD_{conflict_cab.nik}",
+                        is_active=False,
+                    )
 
-                User.objects.update_or_create(
+                region, b_name = branch_meta.get(branch_code, ("", ""))
+                label_name = f"Cabang {b_name} ({region})".strip() if b_name else f"Cabang {branch_code}"
+                locam_obj = users_by_username.get(_to_code(locam_raw))
+
+                cab_obj, _ = User.objects.update_or_create(
                     nik=nik_cabang,
                     defaults={
-                        "username": safe_username,
-                        "full_name": f"Cabang {branch_name} ({region})",
-                        "email": f"{safe_username.lower()}@locintel.local",
+                        "username": username_cabang,
+                        "full_name": label_name,
+                        "email": f"{username_cabang.lower().replace(' ', '_')}@locintel.local",
                         "password": hashed_password,
                         "role": User.RoleChoices.CABANG,
-                        "kode_cabang": raw_branch_id,
+                        "kode_cabang": branch_code,
+                        "manager": locam_obj,
                         "is_superuser": False,
                         "is_staff": False,
                         "is_active": True,
                         "abilities": {"read_only": True, "scope": "BRANCH"},
                     },
                 )
+                users_by_username[username_cabang] = cab_obj
                 branch_count += 1
 
-            self.stdout.write(
-                self.style.SUCCESS(
-                    f"✅ {branch_count} Akun Cabang siap (NIK: 6666000001..{6666000000 + branch_count}) | "
-                    f"Password default: '{default_password}'"
-                )
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"✅ Seeding selesai: 1 Superadmin, 15 Admin, 41 Struktural, dan {branch_count} Cabang "
+                f"| Password default: '{default_password}'"
             )
+        )
