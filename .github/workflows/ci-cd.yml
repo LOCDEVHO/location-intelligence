@@ -66,28 +66,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
-      - name: Prepare CI SQLite & Unmanaged PostgreSQL Test Schema
+      - name: Prepare CI SQLite & Production-Identical Unmanaged PostgreSQL Schema
         working-directory: backend
         run: |
           mkdir -p staticfiles
           python manage.py migrate --database=default --noinput
-          python -c '
-          import os, django
-          os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-          django.setup()
-          from django.contrib.auth import get_user_model
-          from django.contrib.auth.models import Group, Permission
-          from django.db import connections
-          from apps.master_toko.models import ResumePerformance
-
-          User = get_user_model()
-          with connections["master_toko_db"].schema_editor() as editor:
-              editor.create_model(Permission)
-              editor.create_model(Group)
-              editor.create_model(User)
-              editor.create_model(ResumePerformance)
-          print("CI PostgreSQL unmanaged schema created directly from Django models.")
-          '
+          python ci_setup_db.py
 
       - name: Run Django System Check
         working-directory: backend
