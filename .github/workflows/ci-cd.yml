@@ -76,11 +76,14 @@ jobs:
           os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
           django.setup()
           from django.contrib.auth import get_user_model
+          from django.contrib.auth.models import Group, Permission
           from django.db import connections
           from apps.master_toko.models import ResumePerformance
 
           User = get_user_model()
           with connections["master_toko_db"].schema_editor() as editor:
+              editor.create_model(Permission)
+              editor.create_model(Group)
               editor.create_model(User)
               editor.create_model(ResumePerformance)
           print("CI PostgreSQL unmanaged schema created directly from Django models.")
