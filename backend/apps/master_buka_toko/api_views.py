@@ -8,10 +8,16 @@ from django.conf import settings
 from django.db.models import Q
 from rest_framework import status
 from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsSuperadmin
 from apps.master_buka_toko.models import BankUlok, Ebt, GrandMap, SyncBatchLog
+from apps.master_buka_toko.services import (
+    build_ebt_monthly_pivot_payload,
+    build_ebt_pivot_payload,
+    filter_grand_map_by_user_scope,
+)
 from apps.master_buka_toko.serializers import (
     BankUlokSerializer,
     EbtSerializer,
@@ -342,3 +348,42 @@ class TriggerSyncAPIView(APIView):
             },
             status=status.HTTP_202_ACCEPTED,
         )
+
+
+class EbtPivotAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        params = {k: str(v) for k, v in request.query_params.items()}
+        payload = build_ebt_pivot_payload(request.user, params)
+        return Response(payload)
+
+
+class ScopedGrandMapListAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        params = {k: str(v) for k, v in request.query_params.items()}
+        qs, filter_payload = filter_grand_map_by_user_scope(request.user, params)
+        items, pagination = _paginate_queryset(qs, request)
+        serializer = GrandMapSerializer(items, many=True)
+        return Response(
+            {
+                "items": serializer.data,
+                "pagination": pagination,
+                "meta": filter_payload["meta"],
+                "filters": {
+                    "selected": filter_payload["selected"],
+                    "options": filter_payload["options"],
+                },
+            }
+        )
+
+
+class EbtMonthlyPivotAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        params = {k: str(v) for k, v in request.query_params.items()}
+        payload = build_ebt_monthly_pivot_payload(request.user, params)
+        return Response(payload)

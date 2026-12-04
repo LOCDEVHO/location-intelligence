@@ -25,6 +25,7 @@ import {
   ShieldAlert,
   Store,
   StoreIcon,
+  CalendarRange,
   Table2,
   TrendingUp,
   UploadCloud,
@@ -115,14 +116,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const subLinkClass = ({ isActive }: { isActive: boolean }) =>
     `flex items-center gap-2.5 px-3 py-2.5 md:py-2 rounded-md text-xs transition ${
       isActive
-        ? 'bg-[#0066B3] text-white font-semibold'
-        : 'text-slate-600 hover:bg-slate-100 hover:text-[#0066B3]'
+        ? 'bg-brand-blue text-white font-semibold'
+        : 'text-slate-600 hover:bg-slate-100 hover:text-brand-blue'
     }`;
 
   const directLinkClass = ({ isActive }: { isActive: boolean }) =>
     `flex items-center gap-3 px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition ${
       isActive
-        ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold border-l-4 border-[#0066B3]'
+        ? 'bg-brand-blue/10 text-brand-blue font-bold border-l-4 border-[#0066B3]'
         : 'text-slate-700 hover:bg-slate-100'
     }`;
 
@@ -135,13 +136,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           ? 'fixed inset-0 z-50 w-full h-dvh flex'
           : 'hidden md:flex shrink-0'
       } ${
-        isCollapsed ? 'md:w-[72px]' : 'md:w-64'
+        isCollapsed ? 'md:w-18' : 'md:w-64'
       } bg-white border-r border-slate-200 flex-col justify-between select-none transition-all duration-200`}
     >
       {/* Top Controls */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden">
         {mobileOpen ? (
-          <div className="px-5 py-4 bg-[#0066B3] text-white flex items-center justify-between border-b-4 border-[#FFCC00]">
+          <div className="px-5 py-4 bg-brand-blue text-white flex items-center justify-between border-b-4 border-brand-yellow">
             <div>
               <p className="text-[10px] font-bold tracking-[0.2em] uppercase text-sky-100">
                 LOCATION INTELLIGENCE
@@ -168,7 +169,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               type="button"
               onClick={toggleMinimize}
               title={isCollapsed ? 'Expand Sidebar' : 'Minimize Sidebar'}
-              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#0066B3] transition cursor-pointer mx-auto"
+              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-brand-blue transition cursor-pointer mx-auto"
             >
               {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
             </button>
@@ -193,7 +194,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               title="Home"
               className={directLinkClass}
             >
-              <Home className="w-4 h-4 shrink-0 text-[#0066B3]" />
+              <Home className="w-4 h-4 shrink-0 text-brand-blue" />
               {!isCollapsed && <span className="truncate">Home</span>}
             </NavLink>
 
@@ -205,12 +206,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 title="Toko Baru"
                 className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                   isTokoBaruActive
-                    ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
+                    ? 'bg-brand-blue/10 text-brand-blue font-bold'
                     : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <BarChart3 className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                  <BarChart3 className="w-4 h-4 shrink-0 text-brand-blue" />
                   {!isCollapsed && <span className="truncate">Toko Baru</span>}
                 </span>
                 {!isCollapsed && (
@@ -248,12 +249,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 title="Buka Toko"
                 className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                   isBukaTokoActive
-                    ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
+                    ? 'bg-brand-blue/10 text-brand-blue font-bold'
                     : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <StoreIcon className="w-4 h-4 shrink-0 text-[#E31E24]" />
+                  <StoreIcon className="w-4 h-4 shrink-0 text-brand-red" />
                   {!isCollapsed && <span className="truncate">Buka Toko</span>}
                 </span>
                 {!isCollapsed && (
@@ -270,6 +271,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   <NavLink to="/buka-toko/ebt" onClick={onCloseMobile} className={subLinkClass}>
                     <Table2 className="w-3.5 h-3.5 shrink-0" />
                     <span>EBT</span>
+                  </NavLink>
+                  <NavLink to="/buka-toko/pivot-ebt" onClick={onCloseMobile} className={subLinkClass}>
+                    <CalendarRange className="w-3.5 h-3.5 shrink-0" />
+                    <span>Pivot EBT</span>
                   </NavLink>
                   <NavLink to="/buka-toko/bank-ulok" onClick={onCloseMobile} className={subLinkClass}>
                     <MapPin className="w-3.5 h-3.5 shrink-0" />
@@ -300,7 +305,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               title="Store Overview"
               className={directLinkClass}
             >
-              <Store className="w-4 h-4 shrink-0 text-[#0066B3]" />
+              <Store className="w-4 h-4 shrink-0 text-brand-blue" />
               {!isCollapsed && <span className="truncate">Store Overview</span>}
             </NavLink>
 
@@ -354,12 +359,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   title="Master Toko"
                   className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     isMasterTokoGroupActive
-                      ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
+                      ? 'bg-brand-blue/10 text-brand-blue font-bold'
                       : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <Building2 className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                    <Building2 className="w-4 h-4 shrink-0 text-brand-blue" />
                     {!isCollapsed && <span className="truncate">Master Toko</span>}
                   </span>
                   {!isCollapsed && (
@@ -409,12 +414,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   title="Master Buka Toko"
                   className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     isMasterBukaTokoActive
-                      ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
+                      ? 'bg-brand-blue/10 text-brand-blue font-bold'
                       : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <StoreIcon className="w-4 h-4 shrink-0 text-[#FFCC00]" />
+                    <StoreIcon className="w-4 h-4 shrink-0 text-brand-yellow" />
                     {!isCollapsed && <span className="truncate">Master Buka Toko</span>}
                   </span>
                   {!isCollapsed && (
@@ -467,12 +472,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   title="Master SPD"
                   className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     isMasterSpdActive
-                      ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
+                      ? 'bg-brand-blue/10 text-brand-blue font-bold'
                       : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <UploadCloud className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                    <UploadCloud className="w-4 h-4 shrink-0 text-brand-blue" />
                     {!isCollapsed && <span className="truncate">Master SPD</span>}
                   </span>
                   {!isCollapsed && (
@@ -505,7 +510,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 title="Master PNL"
                 className={directLinkClass}
               >
-                <FileSpreadsheet className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                <FileSpreadsheet className="w-4 h-4 shrink-0 text-brand-blue" />
                 {!isCollapsed && <span className="truncate">Master PNL</span>}
               </NavLink>
             </div>
@@ -581,7 +586,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 title="Master Akun"
                 className={directLinkClass}
               >
-                <Users className="w-4 h-4 shrink-0 text-[#0066B3]" />
+                <Users className="w-4 h-4 shrink-0 text-brand-blue" />
                 {!isCollapsed && <span className="truncate">Master Akun</span>}
               </NavLink>
             )}
@@ -595,9 +600,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           <span className="text-[11px] font-semibold text-slate-500 truncate">{user?.role_display}</span>
         )}
         <div className="flex items-center gap-1.5 mx-auto">
-          <span className="w-2 h-2 rounded-full bg-[#0066B3]" />
-          <span className="w-2 h-2 rounded-full bg-[#FFCC00]" />
-          <span className="w-2 h-2 rounded-full bg-[#E31E24]" />
+          <span className="w-2 h-2 rounded-full bg-brand-blue" />
+          <span className="w-2 h-2 rounded-full bg-brand-yellow" />
+          <span className="w-2 h-2 rounded-full bg-brand-red" />
         </div>
       </div>
     </aside>

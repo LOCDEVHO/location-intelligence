@@ -9,6 +9,7 @@ import { UsersPage } from './pages/accounts/UsersPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { BukaTokoGrandMapPage } from './pages/buka_toko/BukaTokoGrandMapPage';
 import { EbtPivotPage } from './pages/buka_toko/EbtPivotPage';
+import { EbtMonthlyPivotPage } from './pages/buka_toko/EbtMonthlyPivotPage';
 import { UnderMaintenancePage } from './pages/common/UnderMaintenancePage';
 import { BreakdownPage } from './pages/dashboard/BreakdownPage';
 import { DashboardResumePage } from './pages/dashboard/DashboardResumePage';
@@ -81,6 +82,7 @@ export function App() {
               {/* Menu / Buka Toko (Visibility: All — Scope Hierarki) */}
               <Route path="/buka-toko" element={<Navigate to="/buka-toko/ebt" replace />} />
               <Route path="/buka-toko/ebt" element={<EbtPivotPage />} />
+              <Route path="/buka-toko/pivot-ebt" element={<EbtMonthlyPivotPage />} />
               <Route
                 path="/buka-toko/bank-ulok"
                 element={
