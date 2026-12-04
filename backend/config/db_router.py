@@ -1,20 +1,15 @@
 class HybridDatabaseRouter:
     """
-    Routing database untuk arsitektur Hybrid 3-DB:
-    - default (SQLite): accounts, admin, auth, contenttypes, sessions, serta master_toko.ResumePerformance
-    - master_toko_db (Supabase 1): seluruh model master_toko lainnya (managed = False)
-    - master_buka_toko_db (Supabase 2): master_buka_toko
+    Routing database untuk arsitektur Hybrid:
+    - master_toko_db (Supabase 1): accounts (User) & seluruh model master_toko (managed = False)
+    - master_buka_toko_db (Supabase 2): master_buka_toko (managed = False)
+    - default (SQLite lokal): tabel sistem internal Django (admin, auth, contenttypes, sessions)
     """
 
-    default_apps = {"accounts", "admin", "auth", "contenttypes", "sessions"}
-    default_master_toko_models = {"resumeperformance"}
+    system_apps = {"admin", "auth", "contenttypes", "sessions"}
 
     def _get_target_db(self, app_label: str, model_name: str | None = None) -> str:
-        if app_label in self.default_apps:
-            return "default"
-        if app_label == "master_toko":
-            if model_name and model_name.lower() in self.default_master_toko_models:
-                return "default"
+        if app_label in {"accounts", "master_toko"}:
             return "master_toko_db"
         if app_label == "master_buka_toko":
             return "master_buka_toko_db"

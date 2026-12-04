@@ -1,19 +1,35 @@
 import os
+from datetime import timedelta
 from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = BASE_DIR.parent
+FRONTEND_DIST_DIR = REPO_ROOT / "frontend" / "dist"
 
 SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-fallback-dev-key")
 DEBUG = os.getenv("DEBUG", "True") == "True"
+
 ALLOWED_HOSTS = [
-    h.strip() for h in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()
+    h.strip() for h in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost,.up.railway.app").split(",") if h.strip()
 ]
 
+CSRF_TRUSTED_ORIGINS = [
+    o.strip()
+    for o in os.getenv("CSRF_TRUSTED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,https://*.up.railway.app").split(",")
+    if o.strip()
+]
+
+# Railway HTTPS Reverse Proxy Headers
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
 INSTALLED_APPS = [
-    "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -43,10 +59,12 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
+TEMPLATE_DIRS = [FRONTEND_DIST_DIR] if FRONTEND_DIST_DIR.exists() else []
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": TEMPLATE_DIRS,
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -61,11 +79,15 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+# Path SQLite mendukung Railway Persistent Volume via DB_PATH (mis. /app/backend/data/db.sqlite3)
+DEFAULT_DB_PATH = Path(os.getenv("DB_PATH", str(BASE_DIR / "db.sqlite3")))
+DEFAULT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
 # Hybrid 3-Database Configuration
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "NAME": DEFAULT_DB_PATH,
     },
     "master_toko_db": {
         "ENGINE": "django.db.backends.postgresql",
@@ -74,7 +96,7 @@ DATABASES = {
         "PASSWORD": os.getenv("MASTER_TOKO_DB_PASS"),
         "HOST": os.getenv("MASTER_TOKO_DB_HOST"),
         "PORT": os.getenv("MASTER_TOKO_DB_PORT", "5432"),
-        "OPTIONS": {"sslmode": "require", "connect_timeout": 10, "prepare_threshold": None},
+        "OPTIONS": {"sslmode": os.getenv("MASTER_TOKO_DB_SSLMODE", "require"), "connect_timeout": 10, "prepare_threshold": None},
         "CONN_MAX_AGE": 0,
     },
 }
@@ -88,8 +110,8 @@ if os.getenv("BUKA_TOKO_DB_PASS") and not os.getenv("BUKA_TOKO_DB_PASS").startsw
         "PASSWORD": os.getenv("BUKA_TOKO_DB_PASS"),
         "HOST": os.getenv("BUKA_TOKO_DB_HOST"),
         "PORT": os.getenv("BUKA_TOKO_DB_PORT", "5432"),
-        "OPTIONS": {"sslmode": "require", "connect_timeout": 10, "prepare_threshold": None},
-        "CONN_MAX_AGE": 60,
+        "OPTIONS": {"sslmode": os.getenv("BUKA_TOKO_DB_SSLMODE", "require"), "connect_timeout": 10, "prepare_threshold": None},
+        "CONN_MAX_AGE": 0,
     }
 
 DATABASE_ROUTERS = ["config.db_router.HybridDatabaseRouter"]
@@ -101,9 +123,6 @@ AUTH_USER_MODEL = "accounts.User"
 LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "dashboard:resume"
 LOGOUT_REDIRECT_URL = "accounts:login"
-
-# Django REST Framework
-from datetime import timedelta
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
@@ -125,8 +144,9 @@ SIMPLE_JWT = {
 }
 
 CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
+    o.strip()
+    for o in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if o.strip()
 ]
 
 # Password validation
@@ -139,10 +159,16 @@ TIME_ZONE = "Asia/Jakarta"
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
+if (FRONTEND_DIST_DIR / "assets").exists():
+    STATICFILES_DIRS.append(FRONTEND_DIST_DIR / "assets")
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+# Ekspose root file dari frontend/dist (seperti favicon/manifest) jika ada di produksi
+WHITENOISE_ROOT = FRONTEND_DIST_DIR if FRONTEND_DIST_DIR.exists() else None
 
 STORAGES = {
     "staticfiles": {

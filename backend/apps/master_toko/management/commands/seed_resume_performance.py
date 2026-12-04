@@ -39,7 +39,7 @@ class Command(BaseCommand):
         updated_by_id = options["updated_by"]
         upserted_count = 0
 
-        with transaction.atomic(using="default"):
+        with transaction.atomic(using="master_toko_db"):
             for idx, year in enumerate(RAW_RESUME_DATA["Tahun"]):
                 for month_num, month_name in enumerate(MONTH_COLUMNS, start=1):
                     val_str = RAW_RESUME_DATA[month_name][idx]
@@ -54,7 +54,7 @@ class Command(BaseCommand):
                         )
                         upserted_count += 1
 
-        total_rows = ResumePerformance.objects.using("default").count()
+        total_rows = ResumePerformance.objects.count()
         self.stdout.write(
             self.style.SUCCESS(
                 f"✅ Berhasil upsert {upserted_count} periode ResumePerformance (Total di SQLite: {total_rows} baris)."

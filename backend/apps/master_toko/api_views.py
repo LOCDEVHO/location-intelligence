@@ -81,14 +81,14 @@ class AdminResumePerformanceListCreateAPIView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
 
     def get(self, request):
-        records = ResumePerformance.objects.using("default").order_by("-periode")
+        records = ResumePerformance.objects.order_by("-periode")
         serializer = ResumePerformanceSerializer(records, many=True)
 
         # Resolusi nama pengubah terakhir dari SQLite default
         niks = {r.updated_by_id for r in records if r.updated_by_id}
         user_map = {
             u["nik"]: (u["full_name"] or u["username"])
-            for u in User.objects.using("default")
+            for u in User.objects
             .filter(nik__in=niks)
             .values("nik", "username", "full_name")
         }
@@ -108,7 +108,7 @@ class AdminResumePerformanceListCreateAPIView(APIView):
         periode_norm = serializer.validated_data["periode"]
         perf_val = serializer.validated_data["perf"]
 
-        obj, created = ResumePerformance.objects.using("default").update_or_create(
+        obj, created = ResumePerformance.objects.update_or_create(
             periode=periode_norm,
             defaults={
                 "perf": perf_val,
@@ -131,7 +131,7 @@ class AdminResumePerformanceDeleteAPIView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
 
     def delete(self, request, pk: int):
-        obj = get_object_or_404(ResumePerformance.objects.using("default"), pk=pk)
+        obj = get_object_or_404(ResumePerformance.objects, pk=pk)
         periode_str = obj.periode.strftime("%Y-%m")
         obj.delete(using="default")
         return Response(

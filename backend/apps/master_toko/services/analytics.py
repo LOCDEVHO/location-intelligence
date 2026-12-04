@@ -531,7 +531,7 @@ def get_resume_trend_pivot() -> dict:
     Mengubah unpivoted table ResumePerformance menjadi struktur Chart + Tabel Pivot Jan-Dec
     yang cocok 100% dengan TrendData di DashboardResumePage.tsx.
     """
-    qs = ResumePerformance.objects.using("default").order_by("periode")
+    qs = ResumePerformance.objects.order_by("periode")
     years_set = set()
     data_map = {}
 

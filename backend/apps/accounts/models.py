@@ -63,6 +63,7 @@ class User(AbstractUser):
     REQUIRED_FIELDS = ["nik", "email"]
 
     class Meta:
+        managed = False
         db_table = "accounts_user"
         ordering = ["role", "username"]
 

@@ -101,7 +101,7 @@ class UserAdminSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         password = validated_data.pop("password", None) or "LocIntel@2026"
         assigned_branches = validated_data.pop("assigned_branches", None)
-        with transaction.atomic(using="default"):
+        with transaction.atomic(using="master_toko_db"):
             user = User(**validated_data)
             user.is_superuser = user.role == User.RoleChoices.SUPERADMIN
             user.is_staff = user.role == User.RoleChoices.SUPERADMIN
@@ -113,7 +113,7 @@ class UserAdminSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         password = validated_data.pop("password", None)
         assigned_branches = validated_data.pop("assigned_branches", None)
-        with transaction.atomic(using="default"):
+        with transaction.atomic(using="master_toko_db"):
             for attr, value in validated_data.items():
                 setattr(instance, attr, value)
             instance.is_superuser = instance.role == User.RoleChoices.SUPERADMIN

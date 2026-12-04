@@ -161,7 +161,7 @@ class UserAccountForm(forms.ModelForm):
         user.is_superuser = user.role == User.RoleChoices.SUPERADMIN
         user.is_staff = user.role == User.RoleChoices.SUPERADMIN
         if commit:
-            with transaction.atomic(using="default"):
+            with transaction.atomic(using="master_toko_db"):
                 user.save()
                 if user.role == User.RoleChoices.LOCAM:
                     selected_branches = list(self.cleaned_data.get("assigned_branches") or [])

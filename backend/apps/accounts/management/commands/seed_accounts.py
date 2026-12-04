@@ -71,7 +71,7 @@ class Command(BaseCommand):
         default_password = options["default_password"]
         hashed_password = make_password(default_password)
 
-        with transaction.atomic(using="default"):
+        with transaction.atomic(using="master_toko_db"):
             # 1. Buat / Update 1 Akun Superadmin (NIK: 9999000000)
             superadmin, _ = User.objects.update_or_create(
                 nik=9999000000,
@@ -181,7 +181,7 @@ class Command(BaseCommand):
                     User.objects.filter(username__iexact=safe_username).exclude(nik=nik_cabang).first()
                 )
                 if conflicting_branch_user:
-                    conflicting_branch_user.delete()
+                    User.objects.filter(pk=conflicting_branch_user.pk).delete()
 
                 User.objects.update_or_create(
                     nik=nik_cabang,

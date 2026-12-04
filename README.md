@@ -1,6 +1,6 @@
 # Indomaret Location Intelligence
 
-Aplikasi analitik dan manajemen jaringan ritel internal berbasis **Django 5.2 LTS + Django REST Framework (Backend)**, **React + TypeScript + Tailwind CSS v4 (Frontend)**, dan **Automated Python ETL Mirroring (`scripts/`)** untuk memantau pencapaian performa toko baru (New Store Reguler), tren SPD vs SPDRAB, direktori & profil toko eksisting, administrasi Master Toko, serta pipeline ekspansi **Master Buka Toko**.
+Aplikasi analitik dan manajemen jaringan ritel internal berbasis **Django 5.2 LTS + Django REST Framework (Backend)**, **React 19 + TypeScript + Tailwind CSS v4 (Frontend)**, **Automated Python ETL Mirroring (`scripts/`)**, dan **Containerized Multi-Stage Deployment (Docker + Railway + GitHub Actions CI)**.
 
 ---
 
@@ -8,7 +8,11 @@ Aplikasi analitik dan manajemen jaringan ritel internal berbasis **Django 5.2 LT
 
 ```text
 location-intelligence/
-├── backend/                     # Django 5.2 LTS + DRF + SimpleJWT
+├── .github/
+│   └── workflows/
+│       ├── ci-cd.yml            # 3-Gate Quality Pipeline (Backend Tests, Frontend Build, Docker Build)
+│       └── mirror_buka_toko.yml # Automated Cron Mirroring Google Sheets -> Supabase 2
+├── backend/                     # Django 5.2.19 LTS + DRF + SimpleJWT + WhiteNoise + Gunicorn
 │   ├── apps/
 │   │   ├── accounts/            # Custom User (PK: nik), JWT Auth, RBAC, Master Akun & Settings
 │   │   ├── dashboard/           # API Analitik (Resume, Overview, Breakdown, Trend)
@@ -16,11 +20,11 @@ location-intelligence/
 │   │   └── master_buka_toko/    # ORM Supabase 2, API GM/Bank ULOK/EBT, Sync Trigger & Audit Log
 │   ├── config/
 │   │   ├── db_router.py         # HybridDatabaseRouter (SQLite + 2 Supabase PostgreSQL)
-│   │   ├── settings.py
-│   │   └── urls.py
+│   │   ├── settings.py          # Konfigurasi Multi-DB, WhiteNoise SPA, & Security Headers
+│   │   └── urls.py              # API Routing (/api/v1/*) + SPA Fallback
 │   ├── manage.py
 │   └── requirements.txt
-├── frontend/                    # React + Vite + TypeScript + Tailwind CSS v4 + Chart.js
+├── frontend/                    # React 19 + Vite + TypeScript + Tailwind CSS v4 + Chart.js
 │   ├── public/img/              # Aset korporat (Icon.jpeg, logo-indomaret.png)
 │   ├── src/
 │   │   ├── api/client.ts        # Axios client + JWT Bearer & auto-refresh token + 500 interceptor
@@ -37,99 +41,57 @@ location-intelligence/
 │   │       └── master_buka_toko/# Grand Map (GM), Bank ULOK, Evaluasi Buka Toko (EBT) & Sync Panel
 │   ├── package.json
 │   └── vite.config.ts
-└── scripts/
-    └── sync_master_buka_toko.py # One-Way Automated Mirroring Google Sheets -> Supabase 2
+├── scripts/
+│   └── sync_master_buka_toko.py # One-Way Automated Mirroring Google Sheets -> Supabase 2
+├── Dockerfile                   # Multi-stage build (Node 22 Alpine -> Python 3.13 Slim + Gunicorn)
+└── railway.toml                 # Konfigurasi builder DOCKERFILE & healthcheck /api/v1/health/
 ```
 
 ### Routing Database (`backend/config/db_router.py`)
-1. **`default` (SQLite `db.sqlite3`)**:
-   - Menyimpan `accounts.User` (`nik` 10-digit sebagai Primary Key, `username` untuk login, `role`, hierarki `SM -> RLM -> LOCAM -> CABANG` & `SUPERADMIN -> ADMIN`, `kode_cabang`) serta `master_toko.ResumePerformance` (`managed = True`).
-2. **`master_toko_db` (Supabase PostgreSQL 1 — Transaction Pooler port `6543`)**:
-   - Model `managed = False` untuk `Branch`, `StoreLocation`, `StoreProfile`, `FactPnl`, dan `FactSpdMonthly`.
-3. **`master_buka_toko_db` (Supabase PostgreSQL 2 — Transaction Pooler port `6543`)**:
-   - Model `managed = False` untuk `GrandMap` (`public.gm`), `BankUlok` (`public.bank_ulok`), `Ebt` (`public.ebt`), dan `SyncBatchLog` (`public.sync_batch_log`).
+1. **`master_toko_db` (Supabase PostgreSQL 1 + PostGIS):**
+   - Menyimpan tabel autentikasi & hierarki `accounts_user` (`nik` 10-digit sebagai Primary Key, `username` untuk login, `role`, `manager` hierarki `SM -> RLM -> LOCAM -> CABANG`, `kode_cabang`, `abilities`), data agregat `resume_performance`, serta dimensi & fact toko (`branch`, `store_location`, `store_profile`, `fact_pnl`, `fact_spd_monthly`).
+2. **`master_buka_toko_db` (Supabase PostgreSQL 2):**
+   - Menyimpan pipeline calon lokasi toko baru (`gm`, `bank_ulok`, `ebt`, `master_budget`, `sync_batch_log`) dengan Automated Mirroring dari Google Sheets.
+3. **`default` (SQLite ephemeral lokal):**
+   - Hanya digunakan untuk tabel internal sistem Django (`auth`, `contenttypes`, `sessions`), sehingga container produksi 100% *stateless* tanpa memerlukan volume persisten.
 
-> **Aturan Kritis Lintas Database:** Dilarang membuat `ForeignKey` Django lintas database. Resolusi hierarki RBAC dievaluasi di SQLite (`accounts.User`), lalu daftar cabang diteruskan ke PostgreSQL via parameter `ANY(%s)`. Audit trail dicatat menggunakan referensi nilai `nik` (`created_by_id`, `updated_by_id`) atau identitas pemicu (`triggered_by`).
-
----
-
-## 2. Role-Based Access Control (RBAC)
-
-- **`SUPERADMIN`**: Akses penuh ke seluruh modul analitik, direktori toko, Admin Master Toko, **Master Akun** (`/accounts/users`), serta **Master Buka Toko** (`/master-buka-toko/gm`, `/bank-ulok`, `/ebt` & pemicu sinkronisasi manual).
-- **`ADMIN`**: Akses ke seluruh dashboard analitik, direktori toko, dan **Admin Master Toko** (Resume Performance, Edit Master Toko, Upload CSV SPD, Upload CSV P&L).
-- **`HO`, `SM`, `RLM`, `LOCAM`, `CABANG`**: Akses *read-only* (Viewer) pada Dashboard (*Resume*, *Overview*, *Breakdown*, *Trend*) dan *Store Overview / Detail* sesuai cakupan hierarki & cabang masing-masing.
+> **Aturan Lintas Database:** Tidak ada `ForeignKey` lintas database (`django.contrib.admin` juga telah dinonaktifkan untuk mencegah *cross-database cascade* pada `django_admin_log`). Audit trail dicatat menggunakan nilai `nik` (`created_by_id`, `updated_by_id`).
 
 ---
 
-## 3. Status Pengembangan (Tahap 1–5D Selesai)
+## 2. Status Pengembangan & Deployment Roadmap
 
-- [x] **Tahap 1 & 2 — Fondasi Monorepo, Hybrid 3-DB & Seeder Akun:** Struktur `backend/`, `frontend/`, `scripts/`, `HybridDatabaseRouter`, validasi hierarki `accounts.User`, serta seeder akun awal (`seed_accounts`).
-- [x] **Tahap 3 — Autentikasi JWT, Master Akun & Dashboard Resume:** Login/Refresh JWT, Header & Collapsible/Mobile Sidebar, CRUD Master Akun, Account Settings, serta Dashboard Resume (`/dashboard/resume`).
-- [x] **Tahap 4 — Dashboard Overview & Dashboard Trend:** Cascading table hierarki dengan filter Bulan GO & Periode SPD (`/dashboard/overview`), serta combo clustered bar + line chart 6 periode terakhir (`/dashboard/trend`).
-- [x] **Tahap 5 — Dashboard Breakdown, Store Overview/Detail & Admin Master Toko:**
-  - Breakdown hierarki dinamis (`/dashboard/breakdown`).
-  - Direktori & pencarian toko (`/stores`) serta profil detail 5-seksi (`/stores/:kdtk`).
-  - Admin Master Toko 4-Tab (`/master-toko/admin`: Resume Performance, Edit Master Toko dengan audit `updated_by_id`, Upload CSV SPD & Upload CSV P&L via PostgreSQL `TEMP TABLE` + `COPY FROM STDIN` + `ON CONFLICT DO UPDATE` dengan `COALESCE`).
-- [x] **Tahap 5A–5D — Pipeline & UI Master Buka Toko (Khusus `SUPERADMIN`):**
-  - Model unmanaged (`GrandMap`, `BankUlok`, `Ebt`, `SyncBatchLog`) dan skrip ETL satu arah `scripts/sync_master_buka_toko.py` (Google Sheets -> Supabase 2).
-  - Endpoint DRF terproteksi `IsSuperadmin` (`/api/v1/master-buka-toko/gm/`, `bank-ulok/`, `ebt/`, `sync-logs/`, `trigger-sync/`).
-  - UI monitoring tabel sticky-column, pencarian & filter, panel kontrol sinkronisasi manual, audit log `sync_batch_log`, serta *graceful empty state* untuk **Bank ULOK** selama `SPREADSHEET_BANK_ULOK_ID` belum ditautkan.
+- [x] **Tahap 1 — Fondasi Monorepo & Konfigurasi:** Struktur `backend/` (Django 5.2 LTS + DRF + SimpleJWT) dan `frontend/` (Vite + React 19 + TS + Tailwind v4).
+- [x] **Tahap 2 — Hybrid 3-Database & RBAC:** `HybridDatabaseRouter`, model `accounts.User`, seeder 117 akun (`seed_accounts`), dan isolasi query lintas database.
+- [x] **Tahap 3 — Auth, Master Akun, & Dashboard Resume:** JWT Login/Refresh, Header, Collapsible/Mobile Sidebar, CRUD Master Akun, Account Settings, dan Dashboard Resume.
+- [x] **Tahap 4 — Dashboard Overview & Dashboard Trend:** Cascading tabel hierarki RBAC (`SM`, `RLM`, `LOCAM`, `CABANG`), filter multi-select `Bulan GO`, filter `Periode SPD`, serta Combo Chart tren 6 periode terakhir.
+- [x] **Tahap 5 — Dashboard Breakdown, Store Directory/Detail, Admin Master Toko, & Master Buka Toko:**
+  - Breakdown performa dinamis & direktori toko dengan halaman detail 5-seksi.
+  - Admin Hub Master Toko (CRUD `ResumePerformance`, Bulk CSV Lifecycle Toko Baru/Tutup/Mutasi, dan Bulk CSV Upsert SPD/P&L via PostgreSQL `COPY`).
+  - Modul Master Buka Toko (`GM`, `Bank ULOK`, `EBT`, `Master Budget`) terintegrasi dengan pipeline mirroring Google Sheets.
+- [x] **Deployment Fase 1 — Hardening Backend & WhiteNoise SPA:** Konfigurasi produksi `backend/config/settings.py`, endpoint `GET /api/v1/health/`, dan penyajian bundle React via WhiteNoise.
+- [x] **Deployment Fase 2 — Multi-Stage Dockerfile & Railway Config:** `Dockerfile` (Node 22 + Python 3.13 Slim + Gunicorn) dan `railway.toml`.
+- [x] **Deployment Fase 3 — Continuous Integration (`.github/workflows/ci-cd.yml`):** 3-Gate Quality Pipeline otomatis pada setiap `push`/`pull_request` ke `main` (Backend Check & Unit Tests di PostgreSQL terisolasi, Frontend Type-Check & Build, serta Verifikasi Multi-Stage Docker Build).
+- [ ] **Deployment Fase 4 — Railway Provisioning, Environment Variables, & Go-Live Verification:** Menghubungkan repository GitHub ke Railway, mengisi variabel produksi, dan verifikasi end-to-end.
 
 ---
 
-## 4. Panduan Setup & Menjalankan Lokal (Development)
+## 3. Cara Menjalankan Lokal (Development)
 
-### A. Konfigurasi Environment
-Siapkan file `.env` di `backend/.env` (dan root `.env` untuk skrip ETL) dengan variabel berikut:
+Jalankan **2 terminal terpisah** dari root folder `location-intelligence/`:
 
-```env
-SECRET_KEY=ganti-dengan-random-secret-key-panjang
-DEBUG=True
-ALLOWED_HOSTS=127.0.0.1,localhost
-
-# Supabase 1: master_toko_db (Transaction Pooler Port 6543)
-MASTER_TOKO_DB_NAME=postgres
-MASTER_TOKO_DB_USER=postgres.<project_ref_1>
-MASTER_TOKO_DB_PASS=<password_supabase_1>
-MASTER_TOKO_DB_HOST=aws-1-ap-southeast-1.pooler.supabase.com
-MASTER_TOKO_DB_PORT=6543
-
-# Supabase 2: master_buka_toko_db (Transaction Pooler Port 6543)
-BUKA_TOKO_DB_NAME=postgres
-BUKA_TOKO_DB_USER=postgres.<project_ref_2>
-BUKA_TOKO_DB_PASS=<password_supabase_2>
-BUKA_TOKO_DB_HOST=aws-1-ap-southeast-1.pooler.supabase.com
-BUKA_TOKO_DB_PORT=6543
-
-# Google Sheets Mirroring (Master Buka Toko)
-GOOGLE_SERVICE_ACCOUNT_FILE=service-account.json
-SPREADSHEET_GM_ID=1KHbowtM36sqtaWmmFlSA_fB6pqfoV3s0Wb_qozDbGyQ
-SPREADSHEET_EBT_ID=1j4BGym4f1Ai3JNKCe183zLkWeATBB06MbiCOHBXMOlw
-SPREADSHEET_BANK_ULOK_ID=
-```
-
-### B. Menjalankan Backend & Frontend (2 Terminal)
-
-**Terminal 1 — Backend Django (Port `8000`)**
+### Terminal 1 — Backend Django (Port `8000`)
 ```bash
 cd backend
-python -m venv venv
-source venv/Scripts/activate   # Windows Git Bash (atau: source venv/bin/activate di Mac/Linux)
-pip install -r requirements.txt
-python manage.py migrate --database=default
+source ../venv/Scripts/activate   # Windows Git Bash (atau: source ../venv/bin/activate di Mac/Linux)
 python manage.py runserver
 ```
 
-**Terminal 2 — Frontend React + Vite (Port `5173`)**
+### Terminal 2 — Frontend React + Vite (Port `5173`)
 ```bash
 cd frontend
-npm install
+npm install                       # Wajib saat pertama kali setup / pull dependensi baru
 npm run dev
 ```
 
-Akses aplikasi di **`http://localhost:5173`**.
-
-### C. Menjalankan Sinkronisasi Manual via CLI (Opsional)
-```bash
-python scripts/sync_master_buka_toko.py --target all --triggered-by cli_manual
-```
+Akses aplikasi melalui browser di **`http://localhost:5173`**.
