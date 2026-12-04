@@ -133,6 +133,9 @@ export interface SyncOverviewResponse {
     last_sync_at: string | null;
     last_sync_status: string | null;
     last_sync_notes: string | null;
+    is_syncing?: boolean;
+    active_target?: string | null;
+    last_sync_error?: string | null;
   };
   logs: SyncBatchLogItem[];
 }

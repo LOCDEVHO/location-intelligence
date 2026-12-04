@@ -7,6 +7,8 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { SettingsPage } from './pages/accounts/SettingsPage';
 import { UsersPage } from './pages/accounts/UsersPage';
 import { LoginPage } from './pages/auth/LoginPage';
+import { BukaTokoGrandMapPage } from './pages/buka_toko/BukaTokoGrandMapPage';
+import { EbtPivotPage } from './pages/buka_toko/EbtPivotPage';
 import { UnderMaintenancePage } from './pages/common/UnderMaintenancePage';
 import { BreakdownPage } from './pages/dashboard/BreakdownPage';
 import { DashboardResumePage } from './pages/dashboard/DashboardResumePage';
@@ -76,6 +78,20 @@ export function App() {
               <Route path="/dashboard/breakdown" element={<BreakdownPage />} />
               <Route path="/dashboard/trend" element={<TrendPage />} />
 
+              {/* Menu / Buka Toko (Visibility: All — Scope Hierarki) */}
+              <Route path="/buka-toko" element={<Navigate to="/buka-toko/ebt" replace />} />
+              <Route path="/buka-toko/ebt" element={<EbtPivotPage />} />
+              <Route
+                path="/buka-toko/bank-ulok"
+                element={
+                  <UnderMaintenancePage
+                    section="MENU — BUKA TOKO"
+                    title="Bank Ulok"
+                  />
+                }
+              />
+              <Route path="/buka-toko/grand-map" element={<BukaTokoGrandMapPage />} />
+
               {/* Section 2: STORE ANALYSIS */}
               <Route path="/store-analysis/overview" element={<StoreOverviewPage />} />
               <Route path="/store-analysis/overview/:kdtk" element={<StoreDetailPage />} />
@@ -114,13 +130,30 @@ export function App() {
               <Route path="/master-toko/overview" element={<Navigate to="/store-analysis/overview" replace />} />
 
               {/* Section 3: ADMINISTRATOR */}
-              <Route path="/master-toko/admin" element={<AdminMasterTokoPage defaultSection="resume" />} />
+              <Route path="/master-toko/admin" element={<AdminMasterTokoPage defaultSection="store" />} />
+              <Route
+                path="/master-toko/admin/resume"
+                element={<Navigate to="/master-toko/admin/trend-new-store" replace />}
+              />
+              <Route
+                path="/master-toko/admin/trend-new-store"
+                element={<AdminMasterTokoPage defaultSection="resume" />}
+              />
               <Route path="/master-toko/admin/:tab" element={<AdminMasterTokoPage />} />
 
               <Route path="/master-buka-toko" element={<Navigate to="/master-buka-toko/gm" replace />} />
               <Route path="/master-buka-toko/gm" element={<GrandMapPage />} />
               <Route path="/master-buka-toko/bank-ulok" element={<BankUlokPage />} />
               <Route path="/master-buka-toko/ebt" element={<EbtPage />} />
+              <Route
+                path="/master-buka-toko/budget"
+                element={
+                  <UnderMaintenancePage
+                    section="ADMINISTRATOR — MASTER BUKA TOKO"
+                    title="Master Budget Buka Toko"
+                  />
+                }
+              />
 
               <Route
                 path="/admin/perpanjangan-tutup"
@@ -148,15 +181,6 @@ export function App() {
                   <UnderMaintenancePage
                     section="REPORT"
                     title="Report — War Room Executive"
-                  />
-                }
-              />
-              <Route
-                path="/reports/kpi"
-                element={
-                  <UnderMaintenancePage
-                    section="REPORT"
-                    title="Report — Key Performance Indicator (KPI)"
                   />
                 }
               />

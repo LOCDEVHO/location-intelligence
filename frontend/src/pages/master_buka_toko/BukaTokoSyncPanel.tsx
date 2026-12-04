@@ -64,22 +64,58 @@ export const BukaTokoSyncPanel: React.FC<BukaTokoSyncPanelProps> = ({
   const handleTriggerSync = async (target: 'all' | 'gm' | 'bank_ulok' | 'ebt') => {
     if (syncingTarget) return;
     setSyncingTarget(target);
-    setFeedback(null);
+    setFeedback({
+      type: 'success',
+      message: `Sinkronisasi target "${target}" sedang berjalan... Mohon tunggu beberapa detik.`,
+    });
 
     try {
       const res = await apiClient.post('/master-buka-toko/trigger-sync/', { target });
-      const notes = res.data?.result?.notes || res.data?.message || 'Sinkronisasi berhasil.';
-      setFeedback({ type: 'success', message: notes });
-      await fetchSyncStatus();
-      if (onSyncCompleted) {
-        onSyncCompleted();
+
+      // Jika selesai langsung (200)
+      if (res.status === 200 && res.data?.result) {
+        const notes = res.data?.result?.notes || res.data?.message || 'Sinkronisasi berhasil.';
+        setFeedback({ type: 'success', message: notes });
+        await fetchSyncStatus();
+        if (onSyncCompleted) onSyncCompleted();
+        return;
       }
+
+      // Polling status setiap 2.5 detik sampai worker background selesai
+      const maxAttempts = 72; // maksimal 3 menit
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        const statusRes = await apiClient.get<SyncOverviewResponse>('/master-buka-toko/sync-logs/');
+        setData(statusRes.data);
+
+        const summary = statusRes.data?.summary;
+        if (!summary?.is_syncing) {
+          if (summary?.last_sync_error || summary?.last_sync_status === 'failed') {
+            setFeedback({
+              type: 'error',
+              message: summary?.last_sync_error || summary?.last_sync_notes || 'Sinkronisasi gagal.',
+            });
+          } else {
+            setFeedback({
+              type: 'success',
+              message: summary?.last_sync_notes || 'Sinkronisasi Master Buka Toko selesai.',
+            });
+          }
+          if (onSyncCompleted) onSyncCompleted();
+          return;
+        }
+      }
+
+      setFeedback({
+        type: 'error',
+        message: 'Proses sinkronisasi masih berjalan di server. Klik Refresh Log beberapa saat lagi.',
+      });
     } catch (err: any) {
       setFeedback({
         type: 'error',
         message:
           err?.response?.data?.detail ||
-          `Gagal menjalankan sinkronisasi target "${target}". Periksa koneksi Google Sheets & Supabase.`,
+          `Gagal memulai sinkronisasi target "${target}" (${err?.message || 'Network/Server Error'}).`,
       });
       await fetchSyncStatus();
     } finally {

@@ -151,3 +151,22 @@ class SyncBatchLog(models.Model):
 
     def __str__(self):
         return f"Batch #{self.id} [{self.status}] - {self.started_at}"
+
+
+class MasterBudget(models.Model):
+    pk = models.CompositePrimaryKey("cab", "periode")
+    cab = models.CharField(max_length=30)
+    periode = models.DateField()
+    sm = models.CharField(max_length=30, null=True, blank=True)
+    rlm = models.CharField(max_length=30, null=True, blank=True)
+    locam = models.CharField(max_length=30, null=True, blank=True)
+    budget_net = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "master_budget"
+        ordering = ["periode", "cab"]
+
+    def __str__(self):
+        return f"BUDGET {self.cab} @ {self.periode}: {self.budget_net}"

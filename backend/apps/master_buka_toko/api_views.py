@@ -1,6 +1,7 @@
 import math
 import os
 import sys
+import threading
 from pathlib import Path
 
 from django.conf import settings
@@ -63,8 +64,31 @@ def _is_bank_ulok_configured() -> bool:
     return bool(sheet_id and not sheet_id.startswith("ISI_"))
 
 
+def _prepare_sync_env(repo_root: Path) -> None:
+    from urllib.parse import quote_plus
+
+    # 1. Pastikan GOOGLE_SERVICE_ACCOUNT_JSON terisi dari root service-account.json jika belum ada di env
+    if not os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip():
+        for candidate in (repo_root / "service-account.json", Path(settings.BASE_DIR) / "service-account.json"):
+            if candidate.exists():
+                os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"] = candidate.read_text(encoding="utf-8")
+                break
+
+    # 2. Pastikan SUPABASE_BUKA_TOKO_URI terisi dari konfigurasi aktif Django DATABASES["master_buka_toko_db"]
+    if not os.environ.get("SUPABASE_BUKA_TOKO_URI", "").strip():
+        db_cfg = settings.DATABASES.get("master_buka_toko_db", {})
+        user = db_cfg.get("USER") or os.getenv("BUKA_TOKO_DB_USER", "")
+        pw = quote_plus(str(db_cfg.get("PASSWORD") or os.getenv("BUKA_TOKO_DB_PASS", "")))
+        host = db_cfg.get("HOST") or os.getenv("BUKA_TOKO_DB_HOST", "")
+        port = db_cfg.get("PORT") or os.getenv("BUKA_TOKO_DB_PORT", "6543")
+        name = db_cfg.get("NAME") or os.getenv("BUKA_TOKO_DB_NAME", "postgres")
+        if user and host:
+            os.environ["SUPABASE_BUKA_TOKO_URI"] = f"postgresql://{user}:{pw}@{host}:{port}/{name}?sslmode=require"
+
+
 def _import_run_sync():
     repo_root = Path(settings.BASE_DIR).resolve().parent
+    _prepare_sync_env(repo_root)
     scripts_dir = str(repo_root / "scripts")
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
@@ -228,6 +252,14 @@ class EbtListAPIView(APIView):
         )
 
 
+_SYNC_LOCK = threading.Lock()
+_SYNC_STATE: dict[str, object] = {
+    "is_running": False,
+    "target": None,
+    "last_error": None,
+}
+
+
 class SyncLogsAndStatsAPIView(APIView):
     permission_classes = [IsSuperadmin]
 
@@ -245,6 +277,9 @@ class SyncLogsAndStatsAPIView(APIView):
                     "last_sync_at": latest_log.finished_at or latest_log.started_at if latest_log else None,
                     "last_sync_status": latest_log.status if latest_log else None,
                     "last_sync_notes": latest_log.notes if latest_log else None,
+                    "is_syncing": bool(_SYNC_STATE["is_running"]),
+                    "active_target": _SYNC_STATE["target"],
+                    "last_sync_error": _SYNC_STATE["last_error"],
                 },
                 "logs": SyncBatchLogSerializer(logs_qs, many=True).data,
             }
@@ -270,19 +305,40 @@ class TriggerSyncAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        try:
-            run_sync = _import_run_sync()
-            triggered_by = f"superadmin:{request.user.username}"
-            summary = run_sync(target=target, triggered_by=triggered_by, schedule_mode="manual_ui")
-            return Response(
-                {
-                    "message": "Sinkronisasi Master Buka Toko selesai dijalankan.",
-                    "result": summary,
-                },
-                status=status.HTTP_200_OK,
-            )
-        except Exception as exc:
-            return Response(
-                {"detail": f"Gagal menjalankan sinkronisasi ({target}): {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        with _SYNC_LOCK:
+            if _SYNC_STATE["is_running"]:
+                return Response(
+                    {
+                        "message": f"Sinkronisasi target '{_SYNC_STATE['target']}' sedang berjalan di latar belakang.",
+                        "is_syncing": True,
+                        "target": _SYNC_STATE["target"],
+                    },
+                    status=status.HTTP_202_ACCEPTED,
+                )
+            _SYNC_STATE["is_running"] = True
+            _SYNC_STATE["target"] = target
+            _SYNC_STATE["last_error"] = None
+
+        run_sync = _import_run_sync()
+        triggered_by = f"superadmin:{request.user.username}"
+
+        def _worker():
+            try:
+                run_sync(target=target, triggered_by=triggered_by, schedule_mode="manual_ui")
+            except Exception as exc:
+                _SYNC_STATE["last_error"] = str(exc)
+            finally:
+                with _SYNC_LOCK:
+                    _SYNC_STATE["is_running"] = False
+                    _SYNC_STATE["target"] = None
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+        return Response(
+            {
+                "message": f"Sinkronisasi target '{target}' dimulai di latar belakang...",
+                "is_syncing": True,
+                "target": target,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )

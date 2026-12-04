@@ -14,6 +14,7 @@ import {
   FolderSync,
   Gauge,
   Home,
+  LineChart,
   LocateFixed,
   MapPin,
   PanelLeftClose,
@@ -24,9 +25,11 @@ import {
   ShieldAlert,
   Store,
   StoreIcon,
+  Table2,
   TrendingUp,
   UploadCloud,
   Users,
+  Wallet,
   X,
   XCircle,
 } from 'lucide-react';
@@ -42,6 +45,7 @@ const MASTER_TOKO_SUB_PATHS = [
   '/master-toko/admin/toko-baru',
   '/master-toko/admin/toko-tutup',
   '/master-toko/admin/mutasi-toko',
+  '/master-toko/admin/trend-new-store',
 ];
 
 const MASTER_SPD_SUB_PATHS = [
@@ -59,6 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     pathname.startsWith('/dashboard/breakdown') ||
     pathname.startsWith('/dashboard/trend');
 
+  const isBukaTokoActive = pathname.startsWith('/buka-toko');
   const isMasterTokoGroupActive = MASTER_TOKO_SUB_PATHS.some((p) => pathname.startsWith(p));
   const isMasterBukaTokoActive = pathname.startsWith('/master-buka-toko');
   const isMasterSpdActive = MASTER_SPD_SUB_PATHS.some(
@@ -71,6 +76,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     tokoBaru: isTokoBaruActive,
+    bukaToko: isBukaTokoActive,
     masterToko: isMasterTokoGroupActive,
     masterBukaToko: isMasterBukaTokoActive,
     masterSpd: isMasterSpdActive,
@@ -80,6 +86,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     setOpenGroups((prev) => ({
       ...prev,
       tokoBaru: prev.tokoBaru || isTokoBaruActive,
+      bukaToko: prev.bukaToko || isBukaTokoActive,
       masterToko: prev.masterToko || isMasterTokoGroupActive,
       masterBukaToko: prev.masterBukaToko || isMasterBukaTokoActive,
       masterSpd: prev.masterSpd || isMasterSpdActive,
@@ -232,6 +239,49 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 </div>
               )}
             </div>
+
+            {/* 3. Buka Toko (Dropdown: EBT, Bank Ulok, Grand Map) */}
+            <div>
+              <button
+                type="button"
+                onClick={() => toggleGroup('bukaToko')}
+                title="Buka Toko"
+                className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  isBukaTokoActive
+                    ? 'bg-[#0066B3]/10 text-[#0066B3] font-bold'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <StoreIcon className="w-4 h-4 shrink-0 text-[#E31E24]" />
+                  {!isCollapsed && <span className="truncate">Buka Toko</span>}
+                </span>
+                {!isCollapsed && (
+                  <ChevronRight
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                      openGroups.bukaToko ? 'rotate-90' : ''
+                    }`}
+                  />
+                )}
+              </button>
+
+              {!isCollapsed && openGroups.bukaToko && (
+                <div className="pl-8 pr-2 pt-1 space-y-1">
+                  <NavLink to="/buka-toko/ebt" onClick={onCloseMobile} className={subLinkClass}>
+                    <Table2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>EBT</span>
+                  </NavLink>
+                  <NavLink to="/buka-toko/bank-ulok" onClick={onCloseMobile} className={subLinkClass}>
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span>Bank Ulok</span>
+                  </NavLink>
+                  <NavLink to="/buka-toko/grand-map" onClick={onCloseMobile} className={subLinkClass}>
+                    <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+                    <span>Grand Map</span>
+                  </NavLink>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* =============================================================== */}
@@ -296,7 +346,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 </p>
               )}
 
-              {/* 1. Master Toko (Dropdown) */}
+              {/* 1. Master Toko (Dropdown: 5 sub-menu) */}
               <div>
                 <button
                   type="button"
@@ -339,11 +389,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                       <FolderSync className="w-3.5 h-3.5 shrink-0" />
                       <span>Upload Mutasi KDTK</span>
                     </NavLink>
+                    <NavLink
+                      to="/master-toko/admin/trend-new-store"
+                      onClick={onCloseMobile}
+                      className={subLinkClass}
+                    >
+                      <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                      <span>Trend New Store</span>
+                    </NavLink>
                   </div>
                 )}
               </div>
 
-              {/* 2. Master Buka Toko (Dropdown) */}
+              {/* 2. Master Buka Toko (Dropdown: 4 sub-menu) */}
               <div>
                 <button
                   type="button"
@@ -369,21 +427,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 </button>
 
                 {!isCollapsed && openGroups.masterBukaToko && (
-                <div className="pl-8 pr-2 pt-1 space-y-1">
-                  <NavLink to="/master-buka-toko/gm" onClick={onCloseMobile} className={subLinkClass}>
-                    <LocateFixed className="w-3.5 h-3.5 shrink-0" />
-                    <span>Grand Map</span>
-                  </NavLink>
-                  <NavLink to="/master-buka-toko/bank-ulok" onClick={onCloseMobile} className={subLinkClass}>
-                    <MapPin className="w-3.5 h-3.5 shrink-0" />
-                    <span>Bank ULOK</span>
-                  </NavLink>
-                  <NavLink to="/master-buka-toko/ebt" onClick={onCloseMobile} className={subLinkClass}>
-                    <Home className="w-3.5 h-3.5 shrink-0" />
-                    <span>Estimasi Buka Toko</span>
-                  </NavLink>
-                </div>
-              )}
+                  <div className="pl-8 pr-2 pt-1 space-y-1">
+                    <NavLink to="/master-buka-toko/gm" onClick={onCloseMobile} className={subLinkClass}>
+                      <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+                      <span>Grand Map</span>
+                    </NavLink>
+                    <NavLink to="/master-buka-toko/bank-ulok" onClick={onCloseMobile} className={subLinkClass}>
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>Bank ULOK</span>
+                    </NavLink>
+                    <NavLink to="/master-buka-toko/ebt" onClick={onCloseMobile} className={subLinkClass}>
+                      <LineChart className="w-3.5 h-3.5 shrink-0" />
+                      <span>Estimasi Buka Toko</span>
+                    </NavLink>
+                    <NavLink to="/master-buka-toko/budget" onClick={onCloseMobile} className={subLinkClass}>
+                      <Wallet className="w-3.5 h-3.5 shrink-0" />
+                      <span>Budget</span>
+                    </NavLink>
+                  </div>
+                )}
               </div>
 
               {/* 3. Master Perpanjangan & Tutup (Under Maintenance) */}
@@ -445,17 +507,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               >
                 <FileSpreadsheet className="w-4 h-4 shrink-0 text-[#0066B3]" />
                 {!isCollapsed && <span className="truncate">Master PNL</span>}
-              </NavLink>
-
-              {/* 6. Master Performance New Store (Resume Performance) */}
-              <NavLink
-                to="/master-toko/admin/resume"
-                onClick={onCloseMobile}
-                title="Master Performance New Store"
-                className={directLinkClass}
-              >
-                <TrendingUp className="w-4 h-4 shrink-0 text-[#0066B3]" />
-                {!isCollapsed && <span className="truncate">Master Performance New Store</span>}
               </NavLink>
             </div>
           )}
