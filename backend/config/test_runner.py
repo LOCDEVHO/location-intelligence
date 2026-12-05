@@ -3,49 +3,54 @@ from django.test import SimpleTestCase
 from django.test.runner import DiscoverRunner
 
 
-UNMANAGED_SUPABASE1_DDL = """
-CREATE TABLE IF NOT EXISTS public.resume_performance (
-    id BIGSERIAL PRIMARY KEY,
-    periode DATE NOT NULL UNIQUE,
-    perf NUMERIC(7, 2) NOT NULL,
-    updated_by_id BIGINT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS public.accounts_user (
-    nik BIGINT PRIMARY KEY,
-    password VARCHAR(128) NOT NULL,
-    last_login TIMESTAMPTZ NULL,
-    is_superuser BOOLEAN NOT NULL DEFAULT FALSE,
-    username VARCHAR(150) NOT NULL UNIQUE,
-    first_name VARCHAR(150) NOT NULL DEFAULT '',
-    last_name VARCHAR(150) NOT NULL DEFAULT '',
-    email VARCHAR(254) NOT NULL DEFAULT '',
-    is_staff BOOLEAN NOT NULL DEFAULT FALSE,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    date_joined TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    full_name VARCHAR(150) NOT NULL DEFAULT '',
-    role VARCHAR(20) NOT NULL DEFAULT 'CABANG',
-    manager_id BIGINT NULL REFERENCES public.accounts_user(nik) ON DELETE SET NULL,
-    kode_cabang VARCHAR(20) NULL,
-    assigned_branches JSONB NOT NULL DEFAULT '[]'::jsonb,
-    abilities JSONB NOT NULL DEFAULT '{}'::jsonb
-);
-
-CREATE TABLE IF NOT EXISTS public.accounts_user_groups (
-    id BIGSERIAL PRIMARY KEY,
-    user_id BIGINT NOT NULL REFERENCES public.accounts_user(nik) ON DELETE CASCADE,
-    group_id INTEGER NOT NULL,
-    UNIQUE (user_id, group_id)
-);
-
-CREATE TABLE IF NOT EXISTS public.accounts_user_user_permissions (
-    id BIGSERIAL PRIMARY KEY,
-    user_id BIGINT NOT NULL REFERENCES public.accounts_user(nik) ON DELETE CASCADE,
-    permission_id INTEGER NOT NULL,
-    UNIQUE (user_id, permission_id)
-);
-"""
+UNMANAGED_TABLES_STATEMENTS = [
+    """
+    CREATE TABLE IF NOT EXISTS resume_performance (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        periode DATE NOT NULL UNIQUE,
+        perf NUMERIC(7, 2) NOT NULL,
+        updated_by_id BIGINT NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS accounts_user (
+        nik BIGINT PRIMARY KEY,
+        password VARCHAR(128) NOT NULL,
+        last_login TIMESTAMP NULL,
+        is_superuser BOOLEAN NOT NULL DEFAULT FALSE,
+        username VARCHAR(150) NOT NULL UNIQUE,
+        first_name VARCHAR(150) NOT NULL DEFAULT '',
+        last_name VARCHAR(150) NOT NULL DEFAULT '',
+        email VARCHAR(254) NOT NULL DEFAULT '',
+        is_staff BOOLEAN NOT NULL DEFAULT FALSE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        date_joined TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        full_name VARCHAR(150) NOT NULL DEFAULT '',
+        role VARCHAR(20) NOT NULL DEFAULT 'CABANG',
+        manager_id BIGINT NULL REFERENCES accounts_user(nik) ON DELETE SET NULL,
+        kode_cabang VARCHAR(20) NULL,
+        assigned_branches TEXT NOT NULL DEFAULT '[]',
+        abilities TEXT NOT NULL DEFAULT '{}'
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS accounts_user_groups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id BIGINT NOT NULL REFERENCES accounts_user(nik) ON DELETE CASCADE,
+        group_id INTEGER NOT NULL,
+        UNIQUE (user_id, group_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS accounts_user_user_permissions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id BIGINT NOT NULL REFERENCES accounts_user(nik) ON DELETE CASCADE,
+        permission_id INTEGER NOT NULL,
+        UNIQUE (user_id, permission_id)
+    )
+    """,
+]
 
 
 class HybridMultiDbTestRunner(DiscoverRunner):
@@ -59,6 +64,10 @@ class HybridMultiDbTestRunner(DiscoverRunner):
 
     def setup_databases(self, **kwargs):
         old_config = super().setup_databases(**kwargs)
-        with connections["master_toko_db"].cursor() as cur:
-            cur.execute(UNMANAGED_SUPABASE1_DDL)
+        conn = connections["master_toko_db"]
+        is_postgres = conn.vendor == "postgresql"
+        with conn.cursor() as cur:
+            for stmt in UNMANAGED_TABLES_STATEMENTS:
+                ddl = stmt.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY") if is_postgres else stmt
+                cur.execute(ddl)
         return old_config

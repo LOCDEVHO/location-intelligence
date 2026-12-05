@@ -15,12 +15,14 @@ User = get_user_model()
 
 
 class HybridDatabaseRouterTests(TestCase):
-    """Memastikan tabel accounts selalu diarahkan ke SQLite (default) dan tidak pernah ke Supabase."""
+    """Memastikan tabel accounts diarahkan ke master_toko_db dan tidak ke default atau master_buka_toko_db."""
+
+    databases = {"default", "master_toko_db"}
 
     def setUp(self):
         self.router = HybridDatabaseRouter()
 
-    def test_accounts_routes_strictly_to_default_db(self):
+    def test_accounts_routes_strictly_to_master_toko_db(self):
         self.assertEqual(self.router.db_for_read(User), "master_toko_db")
         self.assertEqual(self.router.db_for_write(User), "master_toko_db")
         self.assertTrue(self.router.allow_migrate("master_toko_db", "accounts"))
@@ -30,6 +32,8 @@ class HybridDatabaseRouterTests(TestCase):
 
 class UserModelValidationTests(TestCase):
     """Menguji aturan dasar NIK 10-digit, hashing password, dan keunikan username/NIK."""
+
+    databases = {"default", "master_toko_db"}
 
     def test_valid_nik_10_digits_and_password_hashing(self):
         user = User.objects.create_user(
@@ -65,6 +69,8 @@ class UserModelValidationTests(TestCase):
 
 class UserHierarchyAndLifecycleTests(TestCase):
     """Menguji rotasi cabang, promosi dengan bawahan aktif, dan penghapusan atasan."""
+
+    databases = {"default", "master_toko_db"}
 
     def setUp(self):
         self.sm = User.objects.create_user(nik=2010000001, username="sm_andi", password="Pw1!", role="SM")
@@ -130,6 +136,8 @@ class UserHierarchyAndLifecycleTests(TestCase):
 class JwtAuthenticationAndSettingsApiTests(APITestCase):
     """Menguji alur JWT Login, Refresh, /auth/me/, dan /auth/settings/."""
 
+    databases = {"default", "master_toko_db"}
+
     def setUp(self):
         self.client = APIClient()
         self.admin = User.objects.create_user(
@@ -138,6 +146,14 @@ class JwtAuthenticationAndSettingsApiTests(APITestCase):
             password="InitialPassword123!",
             role="ADMIN",
             full_name="Admin 01",
+        )
+        self.cabang = User.objects.create_user(
+            nik=6666000001,
+            username="BDG",
+            password="CabangPassword123!",
+            role="CABANG",
+            kode_cabang="BDG",
+            full_name="Cabang Bandung",
         )
         self.inactive_user = User.objects.create_user(
             nik=9999000002,
@@ -152,7 +168,7 @@ class JwtAuthenticationAndSettingsApiTests(APITestCase):
             res = self.client.get(url)
             self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
 
-    def test_jwt_login_success_and_me_profile(self):
+    def test_jwt_login_refresh_and_me_profile(self):
         res = self.client.post(
             "/api/v1/auth/login/",
             {"username": "admin01", "password": "InitialPassword123!"},
@@ -162,13 +178,40 @@ class JwtAuthenticationAndSettingsApiTests(APITestCase):
         self.assertIn("access", res.data)
         self.assertIn("refresh", res.data)
         self.assertEqual(res.data["user"]["nik"], 9999000001)
+        self.assertEqual(res.data["user"]["role"], "ADMIN")
 
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.data['access']}")
+        refresh_res = self.client.post(
+            "/api/v1/auth/refresh/",
+            {"refresh": res.data["refresh"]},
+            format="json",
+        )
+        self.assertEqual(refresh_res.status_code, status.HTTP_200_OK)
+        self.assertIn("access", refresh_res.data)
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {refresh_res.data['access']}")
         me_res = self.client.get("/api/v1/auth/me/")
         self.assertEqual(me_res.status_code, status.HTTP_200_OK)
         self.assertEqual(me_res.data["username"], "admin01")
 
-    def test_login_fails_for_wrong_password_or_inactive_user(self):
+        cabang_res = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": "BDG", "password": "CabangPassword123!"},
+            format="json",
+        )
+        self.assertEqual(cabang_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(cabang_res.data["user"]["kode_cabang"], "BDG")
+
+    def test_login_fails_for_wrong_credentials_missing_fields_or_inactive_user(self):
+        res_empty = self.client.post("/api/v1/auth/login/", {}, format="json")
+        self.assertEqual(res_empty.status_code, status.HTTP_400_BAD_REQUEST)
+
+        res_unknown = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": "tidak_ada", "password": "InitialPassword123!"},
+            format="json",
+        )
+        self.assertEqual(res_unknown.status_code, status.HTTP_401_UNAUTHORIZED)
+
         res_wrong = self.client.post(
             "/api/v1/auth/login/",
             {"username": "admin01", "password": "WrongPassword!"},
@@ -186,7 +229,6 @@ class JwtAuthenticationAndSettingsApiTests(APITestCase):
     def test_account_settings_updates_name_and_password_and_blocks_role_tampering(self):
         self.client.force_authenticate(user=self.admin)
 
-        # 1. Update nama saja tanpa ubah password
         res_name = self.client.patch(
             "/api/v1/auth/settings/",
             {"full_name": "Admin Operasional Utama", "role": "SUPERADMIN"},
@@ -195,9 +237,8 @@ class JwtAuthenticationAndSettingsApiTests(APITestCase):
         self.assertEqual(res_name.status_code, status.HTTP_200_OK)
         self.admin.refresh_from_db()
         self.assertEqual(self.admin.full_name, "Admin Operasional Utama")
-        self.assertEqual(self.admin.role, "ADMIN")  # Role tidak bisa di-tamper
+        self.assertEqual(self.admin.role, "ADMIN")
 
-        # 2. Password lama salah ditolak
         res_bad_pw = self.client.patch(
             "/api/v1/auth/settings/",
             {
@@ -209,7 +250,6 @@ class JwtAuthenticationAndSettingsApiTests(APITestCase):
         )
         self.assertEqual(res_bad_pw.status_code, status.HTTP_400_BAD_REQUEST)
 
-        # 3. Ganti password valid
         res_ok_pw = self.client.patch(
             "/api/v1/auth/settings/",
             {
@@ -226,6 +266,8 @@ class JwtAuthenticationAndSettingsApiTests(APITestCase):
 
 class MasterAkunRbacAndCrudApiTests(APITestCase):
     """Menguji RBAC & CRUD Master Akun (/api/v1/users/) khusus SUPERADMIN."""
+
+    databases = {"default", "master_toko_db"}
 
     def setUp(self):
         self.client = APIClient()
@@ -264,7 +306,6 @@ class MasterAkunRbacAndCrudApiTests(APITestCase):
     def test_superadmin_crud_reset_password_and_toggle_active(self):
         self.client.force_authenticate(user=self.superadmin)
 
-        # Create user baru
         res_create = self.client.post(
             "/api/v1/users/",
             {
@@ -280,7 +321,6 @@ class MasterAkunRbacAndCrudApiTests(APITestCase):
         created = User.objects.get(nik=2026000123)
         self.assertTrue(created.check_password(DEFAULT_RESET_PASSWORD))
 
-        # Invalid promotion (CABANG punya manager SM -> ditolak dengan 400 tanpa 500)
         res_invalid = self.client.patch(
             f"/api/v1/users/{self.cabang.nik}/",
             {"manager": self.superadmin.nik},
@@ -288,25 +328,62 @@ class MasterAkunRbacAndCrudApiTests(APITestCase):
         )
         self.assertEqual(res_invalid.status_code, status.HTTP_400_BAD_REQUEST)
 
-        # Reset password user lain
         res_reset = self.client.post(f"/api/v1/users/{self.admin.nik}/reset-password/")
         self.assertEqual(res_reset.status_code, status.HTTP_200_OK)
         self.admin.refresh_from_db()
         self.assertTrue(self.admin.check_password(DEFAULT_RESET_PASSWORD))
 
-        # Toggle active user lain (berhasil)
         res_toggle = self.client.delete(f"/api/v1/users/{self.admin.nik}/")
         self.assertEqual(res_toggle.status_code, status.HTTP_200_OK)
         self.admin.refresh_from_db()
         self.assertFalse(self.admin.is_active)
 
-        # Toggle active diri sendiri (diblokir 400)
         res_self = self.client.delete(f"/api/v1/users/{self.superadmin.nik}/")
         self.assertEqual(res_self.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_ho_scope_and_locam_branch_assignment_contracts(self):
+        self.client.force_authenticate(user=self.superadmin)
+
+        # 1. Buat akun HO dengan scope cabang spesifik (ho_assigned_branches -> User.assigned_branches)
+        res_ho = self.client.post(
+            "/api/v1/users/",
+            {
+                "nik": 2026000201,
+                "username": "ho_regional",
+                "full_name": "HO Regional Jawa",
+                "email": "ho_reg@indomaret.co.id",
+                "role": "HO",
+                "ho_assigned_branches": ["bdg", "jkt1", "BDG"],
+            },
+            format="json",
+        )
+        self.assertEqual(res_ho.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_ho.data["ho_assigned_branches"], ["BDG", "JKT1"])
+        ho_user = User.objects.get(nik=2026000201)
+        self.assertEqual(ho_user.assigned_branches, ["BDG", "JKT1"])
+
+        # 2. Buat akun LOCAM dan assign cabang via assigned_branches (list NIK)
+        res_locam = self.client.post(
+            "/api/v1/users/",
+            {
+                "nik": 2026000202,
+                "username": "locam_test01",
+                "full_name": "LOCAM Test 01",
+                "role": "LOCAM",
+                "assigned_branches": [self.cabang.nik],
+            },
+            format="json",
+        )
+        self.assertEqual(res_locam.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_locam.data["assigned_branch_niks"], [self.cabang.nik])
+        self.cabang.refresh_from_db()
+        self.assertEqual(self.cabang.manager_id, 2026000202)
 
 
 class SeedAccountsCommandTests(TestCase):
     """Menguji idempotensi management command seed_accounts dengan mock Supabase."""
+
+    databases = {"default", "master_toko_db"}
 
     @patch("apps.accounts.management.commands.seed_accounts.connections")
     def test_seed_accounts_idempotent_with_mocked_supabase(self, mock_conns):

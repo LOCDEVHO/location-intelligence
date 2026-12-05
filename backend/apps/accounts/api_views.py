@@ -1,6 +1,9 @@
+import logging
+
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import connections
-from django.db.models import Q
+from django.db import DatabaseError, connections
+from django.db.models import CharField, Q
+from django.db.models.functions import Cast
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -17,7 +20,12 @@ from apps.accounts.serializers import (
     UserProfileSerializer,
 )
 
+logger = logging.getLogger(__name__)
 DEFAULT_RESET_PASSWORD = "LocIntel@2026"
+
+
+def _raise_drf_validation_error(exc: DjangoValidationError):
+    raise DRFValidationError(exc.message_dict if hasattr(exc, "message_dict") else exc.messages)
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
@@ -42,7 +50,10 @@ class AccountSettingsAPIView(APIView):
     def patch(self, request):
         serializer = AccountSettingsSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
-        user = serializer.save()
+        try:
+            user = serializer.save()
+        except DjangoValidationError as exc:
+            _raise_drf_validation_error(exc)
         return Response(
             {
                 "detail": "Pengaturan akun berhasil diperbarui.",
@@ -80,7 +91,8 @@ class UserOptionsAPIView(APIView):
                 for b_id, b_name, region in cursor.fetchall():
                     clean_id = str(b_id).strip().upper()
                     branches.append({"branch_id": clean_id, "name": b_name, "region": region})
-        except Exception:
+        except DatabaseError as exc:
+            logger.warning("Fallback daftar cabang dari accounts_user karena master_toko_db gagal: %s", exc)
             for u in User.objects.filter(role=User.RoleChoices.CABANG).order_by("kode_cabang"):
                 if u.kode_cabang:
                     branches.append({"branch_id": u.kode_cabang, "name": u.full_name, "region": ""})
@@ -120,11 +132,11 @@ class UserListCreateAPIView(generics.ListCreateAPIView):
         q = self.request.query_params.get("q", "").strip()
         role = self.request.query_params.get("role", "").strip()
         if q:
-            qs = qs.filter(
+            qs = qs.annotate(nik_str=Cast("nik", output_field=CharField())).filter(
                 Q(username__icontains=q)
                 | Q(full_name__icontains=q)
                 | Q(kode_cabang__icontains=q)
-                | Q(nik__icontains=q)
+                | Q(nik_str__icontains=q)
             )
         if role:
             qs = qs.filter(role=role)
@@ -134,7 +146,7 @@ class UserListCreateAPIView(generics.ListCreateAPIView):
         try:
             serializer.save()
         except DjangoValidationError as exc:
-            raise DRFValidationError(exc.message_dict if hasattr(exc, "message_dict") else exc.messages)
+            _raise_drf_validation_error(exc)
 
 
 class UserDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
@@ -147,7 +159,7 @@ class UserDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
         try:
             serializer.save()
         except DjangoValidationError as exc:
-            raise DRFValidationError(exc.message_dict if hasattr(exc, "message_dict") else exc.messages)
+            _raise_drf_validation_error(exc)
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -157,7 +169,10 @@ class UserDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         instance.is_active = not instance.is_active
-        instance.save()
+        try:
+            instance.save(update_fields=["is_active"])
+        except DjangoValidationError as exc:
+            _raise_drf_validation_error(exc)
         return Response(UserAdminSerializer(instance).data)
 
 
@@ -167,7 +182,10 @@ class UserResetPasswordAPIView(APIView):
     def post(self, request, nik):
         target_user = get_object_or_404(User, nik=nik)
         target_user.set_password(DEFAULT_RESET_PASSWORD)
-        target_user.save()
+        try:
+            target_user.save(update_fields=["password"])
+        except DjangoValidationError as exc:
+            _raise_drf_validation_error(exc)
         return Response(
             {
                 "detail": f"Password akun '{target_user.username}' berhasil di-reset ke '{DEFAULT_RESET_PASSWORD}'.",

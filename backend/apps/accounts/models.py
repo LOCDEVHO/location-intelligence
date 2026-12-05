@@ -27,6 +27,8 @@ class User(AbstractUser):
         RoleChoices.LOCAM: RoleChoices.CABANG,
     }
 
+    NON_HIERARCHY_UPDATE_FIELDS = frozenset({"last_login", "password", "is_active", "full_name", "email"})
+
     nik = models.BigIntegerField(
         primary_key=True,
         verbose_name="NIK / Account ID (10 Digit)",
@@ -126,20 +128,27 @@ class User(AbstractUser):
             current = current.manager
 
     def save(self, *args, **kwargs):
-        if self.kode_cabang:
-            self.kode_cabang = self.kode_cabang.strip().upper()
-        if self.role == self.RoleChoices.HO and isinstance(self.assigned_branches, list):
-            seen = set()
-            cleaned_branches = []
-            for b in self.assigned_branches:
-                code = str(b).strip().upper()
-                if code and code not in seen:
-                    seen.add(code)
-                    cleaned_branches.append(code)
-            self.assigned_branches = cleaned_branches
-        elif self.role != self.RoleChoices.HO:
-            self.assigned_branches = []
-        self.full_clean()
+        update_fields = kwargs.get("update_fields")
+        skip_full_clean = bool(update_fields) and set(update_fields).issubset(self.NON_HIERARCHY_UPDATE_FIELDS)
+
+        if not skip_full_clean:
+            if self.kode_cabang:
+                self.kode_cabang = self.kode_cabang.strip().upper()
+            if self.role == self.RoleChoices.HO:
+                if not isinstance(self.assigned_branches, list):
+                    raise ValidationError({"assigned_branches": "assigned_branches harus berupa list kode cabang."})
+                seen = set()
+                cleaned_branches = []
+                for b in self.assigned_branches:
+                    code = str(b).strip().upper()
+                    if code and code not in seen:
+                        seen.add(code)
+                        cleaned_branches.append(code)
+                self.assigned_branches = cleaned_branches
+            else:
+                self.assigned_branches = []
+            self.full_clean()
+
         super().save(*args, **kwargs)
 
     @property

@@ -28,7 +28,9 @@ def _make_mock_cursor_cm(fetchall_side_effects):
 
 
 class Phase4HierarchyAndAnalyticsBaseTestCase(TestCase):
-    """Setup hierarki SM -> RLM -> LOCAM -> CABANG di SQLite lokal (offline)."""
+    """Setup hierarki SM -> RLM -> LOCAM -> CABANG."""
+
+    databases = {"default", "master_toko_db"}
 
     def setUp(self):
         self.client = APIClient()

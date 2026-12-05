@@ -1,4 +1,5 @@
 from django.contrib.auth import password_validation
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -57,9 +58,15 @@ class UserAdminSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     role_display = serializers.CharField(source="get_role_display", read_only=True)
     manager_username = serializers.CharField(source="manager.username", read_only=True, default=None)
+    # Kontrak frontend UsersPage.tsx:
+    # - assigned_branches (write_only list[int]) -> NIK cabang bawahan untuk role LOCAM (key internal: locam_branch_niks)
+    # - assigned_branch_niks (read_only list[int]) -> NIK cabang bawahan untuk role LOCAM
+    # - ho_assigned_branches (read/write list[str]) -> Kode cabang scope untuk role HO (key model: assigned_branches)
     assigned_branches = serializers.ListField(
         child=serializers.IntegerField(),
+        source="locam_branch_niks",
         required=False,
+        default=None,
         write_only=True,
     )
     assigned_branch_niks = serializers.SerializerMethodField(read_only=True)
@@ -112,8 +119,7 @@ class UserAdminSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         password = validated_data.pop("password", None) or "LocIntel@2026"
-        assigned_branches = validated_data.pop("assigned_branches", None)
-        ho_branches = validated_data.pop("assigned_branches", None) if False else None
+        locam_branch_niks = validated_data.pop("locam_branch_niks", None)
         if validated_data.get("role") != User.RoleChoices.HO:
             validated_data["assigned_branches"] = []
         with transaction.atomic(using="master_toko_db"):
@@ -122,12 +128,12 @@ class UserAdminSerializer(serializers.ModelSerializer):
             user.is_staff = user.role == User.RoleChoices.SUPERADMIN
             user.set_password(password)
             user.save()
-            self._sync_locam_branches(user, assigned_branches)
+            self._sync_locam_branches(user, locam_branch_niks)
         return user
 
     def update(self, instance, validated_data):
         password = validated_data.pop("password", None)
-        assigned_branches = validated_data.pop("assigned_branches", None)
+        locam_branch_niks = validated_data.pop("locam_branch_niks", None)
         target_role = validated_data.get("role", instance.role)
         if target_role != User.RoleChoices.HO:
             validated_data["assigned_branches"] = []
@@ -139,7 +145,7 @@ class UserAdminSerializer(serializers.ModelSerializer):
             if password:
                 instance.set_password(password)
             instance.save()
-            self._sync_locam_branches(instance, assigned_branches)
+            self._sync_locam_branches(instance, locam_branch_niks)
         return instance
 
 
@@ -166,16 +172,20 @@ class AccountSettingsSerializer(serializers.Serializer):
                 raise serializers.ValidationError({"new_password2": "Konfirmasi password baru tidak cocok."})
             try:
                 password_validation.validate_password(new_pw1, user)
-            except Exception as exc:
+            except DjangoValidationError as exc:
                 raise serializers.ValidationError({"new_password1": list(exc.messages)})
         return attrs
 
     def save(self):
         user = self.context["request"].user
+        update_fields = []
         if "full_name" in self.validated_data:
             user.full_name = (self.validated_data["full_name"] or "").strip()
+            update_fields.append("full_name")
         new_pw1 = self.validated_data.get("new_password1")
         if new_pw1:
             user.set_password(new_pw1)
-        user.save()
+            update_fields.append("password")
+        if update_fields:
+            user.save(update_fields=update_fields)
         return user

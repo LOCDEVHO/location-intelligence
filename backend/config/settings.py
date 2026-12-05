@@ -1,4 +1,5 @@
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 from dotenv import load_dotenv
@@ -87,7 +88,7 @@ DEFAULT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": DEFAULT_DB_PATH,
+        "NAME": str(DEFAULT_DB_PATH),
     },
     "master_toko_db": {
         "ENGINE": "django.db.backends.postgresql",
@@ -113,6 +114,26 @@ if os.getenv("BUKA_TOKO_DB_PASS") and not os.getenv("BUKA_TOKO_DB_PASS").startsw
         "OPTIONS": {"sslmode": os.getenv("BUKA_TOKO_DB_SSLMODE", "require"), "connect_timeout": 10, "prepare_threshold": None},
         "CONN_MAX_AGE": 0,
     }
+
+TEST_RUNNER = "config.test_runner.HybridMultiDbTestRunner"
+
+# Isolasi pengujian: CI memakai service PostgreSQL terisolasi, lokal memakai SQLite offline
+if "test" in sys.argv:
+    if os.getenv("CI") == "true":
+        DATABASES["master_toko_db"]["TEST"] = {
+            "NAME": "test_test_master_toko",
+            "MIGRATE": False,
+        }
+    else:
+        DATABASES["master_toko_db"] = {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": str(BASE_DIR / "test_master_toko.sqlite3"),
+            "TEST": {
+                "NAME": str(BASE_DIR / "test_master_toko.sqlite3"),
+                "MIGRATE": False,
+            },
+        }
+        DATABASES.pop("master_buka_toko_db", None)
 
 DATABASE_ROUTERS = ["config.db_router.HybridDatabaseRouter"]
 
@@ -166,9 +187,10 @@ if (FRONTEND_DIST_DIR / "assets").exists():
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STATIC_ROOT.mkdir(parents=True, exist_ok=True)
 
 # Ekspose root file dari frontend/dist (seperti favicon/manifest) jika ada di produksi
-WHITENOISE_ROOT = FRONTEND_DIST_DIR if FRONTEND_DIST_DIR.exists() else None
+WHITENOISE_ROOT = str(FRONTEND_DIST_DIR) if FRONTEND_DIST_DIR.is_dir() else None
 
 STORAGES = {
     "staticfiles": {

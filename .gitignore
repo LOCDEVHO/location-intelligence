@@ -33,3 +33,4 @@ frontend/.vite/
 .idea/
 .DS_Store
 Thumbs.db
+test_master_toko.sqlite3*

@@ -37,7 +37,8 @@ jobs:
           --health-retries=5
 
     env:
-      DJANGO_SETTINGS_MODULE: config.settings_ci
+      CI: "true"
+      DJANGO_SETTINGS_MODULE: config.settings
       SECRET_KEY: ci-ephemeral-secret-key-not-for-prod
       DEBUG: "False"
       ALLOWED_HOSTS: "localhost,127.0.0.1"
@@ -72,7 +73,7 @@ jobs:
 
       - name: Run Backend Unit Tests
         working-directory: backend
-        run: python manage.py test apps.accounts apps.dashboard apps.master_toko --testrunner=config.test_runner.HybridMultiDbTestRunner -v 2
+        run: python manage.py test apps.accounts apps.dashboard apps.master_toko -v 2
 
   # ============================================================================
   # Gate 2: Frontend TypeScript Type-Check & Vite Production Build

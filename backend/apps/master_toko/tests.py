@@ -45,12 +45,14 @@ def _build_mock_db_context(cursor: MagicMock):
 
 
 class HybridMasterTokoRouterTests(TestCase):
-    """Memastikan isolasi routing SQLite (ResumePerformance) vs Supabase (5 tabel)."""
+    """Memastikan isolasi routing tabel master_toko ke master_toko_db."""
+
+    databases = {"default", "master_toko_db"}
 
     def setUp(self):
         self.router = HybridDatabaseRouter()
 
-    def test_resume_performance_routes_to_default_sqlite(self):
+    def test_resume_performance_routes_to_master_toko_db(self):
         self.assertEqual(self.router.db_for_read(ResumePerformance), "master_toko_db")
         self.assertEqual(self.router.db_for_write(ResumePerformance), "master_toko_db")
         self.assertTrue(self.router.allow_migrate("master_toko_db", "master_toko", model_name="resumeperformance"))
@@ -71,6 +73,8 @@ class HybridMasterTokoRouterTests(TestCase):
 
 class StoreDirectoryAndDetailRBACTests(TestCase):
     """Menguji Store Directory service & pembatasan akses lintas cabang."""
+
+    databases = {"default", "master_toko_db"}
 
     def setUp(self):
         self.cabang_bdg = User.objects.create_user(
@@ -134,7 +138,7 @@ class StoreDirectoryAndDetailRBACTests(TestCase):
 class AdminMasterTokoApiTests(APITestCase):
     """Menguji RBAC, Resume CRUD, Bulk SPD/P&L Upsert (COALESCE), dan Endpoint Siklus Hidup Toko."""
 
-    databases = {"default"}
+    databases = {"default", "master_toko_db"}
 
     def setUp(self):
         self.client = APIClient()
@@ -260,6 +264,8 @@ class AdminMasterTokoApiTests(APITestCase):
 
 class StoreLifecycleCsvTests(TestCase):
     """Menguji 3 skenario siklus hidup toko: Toko Baru, Toko Tutup (INACTIVE), dan Mutasi KDTK."""
+
+    databases = {"default", "master_toko_db"}
 
     def setUp(self):
         self.admin = User.objects.create_user(
