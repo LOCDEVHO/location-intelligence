@@ -193,3 +193,27 @@ class FactSpdWeekly(models.Model):
 
     def __str__(self):
         return f"SPD WEEKLY {self.kdtk} @ {self.periode}"
+
+
+class FactLease(models.Model):
+    pk = models.CompositePrimaryKey("kdtk", "periode")
+    kdtk = models.CharField(max_length=20)
+    periode = models.DateField()
+    investasi = models.FloatField(null=True, blank=True)
+    nilai_sipil = models.FloatField(null=True, blank=True)
+    jenis_bangunan = models.CharField(max_length=100, null=True, blank=True)
+    sewa_per_tahun = models.FloatField(null=True, blank=True)
+    sewa_murah = models.FloatField(null=True, blank=True)
+    sewa_wajar = models.FloatField(null=True, blank=True)
+    sewa_mahal = models.FloatField(null=True, blank=True)
+    sipil_murah = models.FloatField(null=True, blank=True)
+    sipil_wajar = models.FloatField(null=True, blank=True)
+    sipil_mahal = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "fact_lease"
+        ordering = ["-periode", "kdtk"]
+
+    def __str__(self):
+        return f"LEASE {self.kdtk} @ {self.periode}"

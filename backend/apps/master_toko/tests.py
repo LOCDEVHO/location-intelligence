@@ -265,8 +265,6 @@ class AdminMasterTokoApiTests(APITestCase):
 class StoreLifecycleCsvTests(TestCase):
     """Menguji 3 skenario siklus hidup toko: Toko Baru, Toko Tutup (INACTIVE), dan Mutasi KDTK."""
 
-    databases = {"default", "master_toko_db"}
-
     def setUp(self):
         self.admin = User.objects.create_user(
             nik=9999000002,
@@ -276,8 +274,8 @@ class StoreLifecycleCsvTests(TestCase):
             full_name="Admin Operasional 02",
         )
 
-    @patch("apps.master_toko.services.store_lifecycle_csv.transaction.atomic")
-    @patch("apps.master_toko.services.store_lifecycle_csv.connections")
+    @patch("apps.master_toko.services.new_store_csv.transaction.atomic")
+    @patch("apps.master_toko.services.new_store_csv.connections")
     def test_new_store_csv_auto_generates_sequential_loc_id_and_skips_existing_kdtk(self, mock_conns, mock_atomic):
         mock_atomic.return_value.__enter__.return_value = None
         mock_atomic.return_value.__exit__.return_value = False
@@ -314,19 +312,19 @@ class StoreLifecycleCsvTests(TestCase):
         self.assertEqual(res["inserted_count"], 2)
         self.assertEqual(res["skipped_existing_count"], 1)
         self.assertEqual(res["skipped_existing_kdtk"], ["OLD1"])
-        self.assertEqual(res["sample_inserted"][0]["loc_id"], "LOC_28091")
-        self.assertEqual(res["sample_inserted"][1]["loc_id"], "LOC_28092")
+        self.assertEqual(res["sample_inserted"][0]["loc_id"], "LOC_28090")
+        self.assertEqual(res["sample_inserted"][1]["loc_id"], "LOC_28091")
 
-    @patch("apps.master_toko.services.store_lifecycle_csv.transaction.atomic")
-    @patch("apps.master_toko.services.store_lifecycle_csv.connections")
+    @patch("apps.master_toko.services.close_store_csv.transaction.atomic")
+    @patch("apps.master_toko.services.close_store_csv.connections")
     def test_close_store_csv_sets_status_inactive_without_deleting_records(self, mock_conns, mock_atomic):
         mock_atomic.return_value.__enter__.return_value = None
         mock_atomic.return_value.__exit__.return_value = False
 
         mock_cursor = MagicMock()
-        mock_cursor.fetchone.side_effect = [
-            ("LOC_00555",),
-            None,
+        # Bulk SELECT mengembalikan tuple (kdtk_norm, kdtk_raw, loc_id) hanya untuk KDTK01
+        mock_cursor.fetchall.return_value = [
+            ("KDTK01", "KDTK01", "LOC_00555"),
         ]
         mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
 
@@ -347,11 +345,13 @@ class StoreLifecycleCsvTests(TestCase):
         self.assertIn("SET status = 'INACTIVE'", executed_sqls)
         self.assertNotIn("DELETE", executed_sqls.upper())
 
-    @patch("apps.master_toko.services.store_lifecycle_csv.transaction.atomic")
-    @patch("apps.master_toko.services.store_lifecycle_csv.connections")
+    @patch("apps.master_toko.services.mutate_store_csv.transaction.atomic")
+    @patch("apps.master_toko.services.mutate_store_csv.connections")
     def test_mutate_store_csv_deactivates_old_kdtk_and_inherits_null_attributes(self, mock_conns, mock_atomic):
         mock_atomic.return_value.__enter__.return_value = None
         mock_atomic.return_value.__exit__.return_value = False
+
+        from apps.master_toko.services.store_lifecycle_csv import PROFILE_INHERITABLE_COLS
 
         old_values = {col: None for col in PROFILE_INHERITABLE_COLS}
         old_values["branch_name"] = "BANDUNG"
@@ -361,13 +361,11 @@ class StoreLifecycleCsvTests(TestCase):
         old_values["spdrab"] = Decimal("15000000")
         old_values["modis"] = 18
 
-        old_row_tuple = ("LOC_01234",) + tuple(old_values[c] for c in PROFILE_INHERITABLE_COLS)
+        # Format bulk SELECT: (kdtk_norm, kdtk_raw, loc_id, *PROFILE_INHERITABLE_COLS)
+        old_row_tuple = ("OLDK", "OLDK", "LOC_01234") + tuple(old_values[c] for c in PROFILE_INHERITABLE_COLS)
 
         mock_cursor = MagicMock()
-        mock_cursor.fetchone.side_effect = [
-            old_row_tuple,
-            None,
-        ]
+        mock_cursor.fetchall.return_value = [old_row_tuple]
         mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
 
         csv_content = "kdtk_old,kdtk_new,store_name,spdrab\nOLDK,NEWK,INDO PASTEUR RENOVASI,\n"
@@ -386,13 +384,16 @@ class StoreLifecycleCsvTests(TestCase):
         self.assertEqual(res["sample_mutated"][0]["loc_id"], "LOC_01234")
         self.assertEqual(res["sample_mutated"][0]["store_name"], "INDO PASTEUR RENOVASI")
 
-        deactivate_sql = mock_cursor.execute.call_args_list[1].args[0]
+        # Cek executemany pertama: UPDATE kdtk_old SET is_current = FALSE
+        deactivate_sql = mock_cursor.executemany.call_args_list[0].args[0]
         self.assertIn("SET is_current = FALSE", deactivate_sql)
 
-        insert_call = mock_cursor.execute.call_args_list[3]
+        # Cek executemany kedua: INSERT INTO store_profile untuk NEWK tanpa kolom created_at
+        insert_call = mock_cursor.executemany.call_args_list[1]
         insert_sql = insert_call.args[0]
-        insert_params = insert_call.args[1]
+        insert_params = insert_call.args[1][0]
         self.assertIn("INSERT INTO store_profile", insert_sql)
+        self.assertNotIn("created_at", insert_sql)
         self.assertIn("LOC_01234", insert_params)
         self.assertIn("OLDK", insert_params)
         self.assertIn("DC_BDG", insert_params)

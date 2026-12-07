@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import re
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+import pandas as pd
+
+from apps.master_toko.services.bulk_csv_updater import _excel_col_to_idx
+
+PROFILE_INHERITABLE_COLS = [
+    "branch_name", "dc", "store_name", "store_format", "class", "subclass",
+    "domain", "subdomain", "socioclass", "store_type", "modis", "cooler",
+    "spdrab", "spdrab_dry", "spdrab_coffee", "spdrab_noncoffee",
+    "tglbuka", "tglpkm", "tgltutup", "tokobaru", "tokotutup",
+    "mutasiin", "mutasiout", "bentuk_bangunan", "area_digunakan",
+    "daya_listrik_watt", "jumlah_lantai",
+    "lebar_tanah_m", "panjang_tanah_m", "luas_tanah_m2",
+    "lebar_bangunan_m", "panjang_bangunan_m", "luas_bangunan_m2",
+    "lebar_sales_area_m", "panjang_sales_area_m", "luas_sales_area_m2",
+    "luas_gudang_m2", "luas_parkir_m2",
+]
+
+INT_PROFILE_COLS = {"modis", "cooler", "daya_listrik_watt", "jumlah_lantai"}
+DECIMAL_PROFILE_COLS = {
+    "spdrab", "spdrab_dry", "spdrab_coffee", "spdrab_noncoffee",
+    "lebar_tanah_m", "panjang_tanah_m", "luas_tanah_m2",
+    "lebar_bangunan_m", "panjang_bangunan_m", "luas_bangunan_m2",
+    "lebar_sales_area_m", "panjang_sales_area_m", "luas_sales_area_m2",
+    "luas_gudang_m2", "luas_parkir_m2",
+}
+DATE_PROFILE_COLS = {"tglbuka", "tglpkm", "tgltutup", "tokobaru", "tokotutup", "mutasiin", "mutasiout"}
+
+
+def extract_csv_dataframe(uploaded_file) -> pd.DataFrame:
+    uploaded_file.seek(0)
+    raw_bytes = uploaded_file.read()
+    text = raw_bytes.decode("utf-8-sig", errors="replace")
+    first_line = text.splitlines()[0] if text.splitlines() else ""
+    sep = ";" if first_line.count(";") > first_line.count(",") else ","
+
+    uploaded_file.seek(0)
+    df = pd.read_csv(
+        uploaded_file,
+        sep=sep,
+        dtype=str,
+        keep_default_na=False,
+        encoding="utf-8-sig",
+        encoding_errors="replace",
+    )
+    df["_csv_row"] = range(2, len(df) + 2)
+    return df
+
+
+def clean_str(val: Any, uppercase: bool = False) -> str | None:
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s or s.lower() in {"nan", "none", "null", "na", "n/a", "-"}:
+        return None
+    return s.upper() if uppercase else s
+
+
+def clean_int(val: Any) -> int | None:
+    s = clean_str(val)
+    if s is None:
+        return None
+    cleaned = re.sub(r"[^\d\-]", "", s.split(".")[0].split(",")[0])
+    if not cleaned or cleaned == "-":
+        return None
+    try:
+        return int(cleaned)
+    except ValueError:
+        return None
+
+
+def clean_decimal(val: Any) -> Decimal | None:
+    s = clean_str(val)
+    if s is None:
+        return None
+    s = s.replace("Rp", "").replace("rp", "").replace(" ", "")
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
+    s = re.sub(r"[^0-9.\-]", "", s)
+    if not s or s in {"-", "."}:
+        return None
+    try:
+        return Decimal(s)
+    except InvalidOperation:
+        return None
+
+
+def clean_date(val: Any) -> date | None:
+    s = clean_str(val)
+    if s is None:
+        return None
+    parsed = pd.to_datetime(s, errors="coerce", dayfirst=True)
+    if pd.isna(parsed):
+        parsed = pd.to_datetime(s, errors="coerce")
+    if pd.isna(parsed):
+        return None
+    return parsed.date()
+
+
+def coerce_profile_field(col_name: str, raw_val: Any) -> Any:
+    if col_name in INT_PROFILE_COLS:
+        return clean_int(raw_val)
+    if col_name in DECIMAL_PROFILE_COLS:
+        return clean_decimal(raw_val)
+    if col_name in DATE_PROFILE_COLS:
+        return clean_date(raw_val)
+    uppercase = col_name in {
+        "branch_name", "dc", "store_name", "store_format", "class",
+        "subclass", "domain", "subdomain", "socioclass", "store_type",
+    }
+    return clean_str(raw_val, uppercase=uppercase)
+
+
+def extract_col_series(df: pd.DataFrame, col_letter: str | None) -> list[str | None]:
+    if not col_letter or not col_letter.strip():
+        return [None] * len(df)
+    idx = _excel_col_to_idx(col_letter)
+    if idx < 0 or idx >= df.shape[1]:
+        raise ValueError(
+            f"Huruf kolom '{col_letter.upper()}' (indeks {idx + 1}) melebihi jumlah kolom CSV ({df.shape[1]} kolom)."
+        )
+    return df.iloc[:, idx].tolist()
