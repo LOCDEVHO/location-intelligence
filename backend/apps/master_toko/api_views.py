@@ -373,6 +373,7 @@ class AdminPnlCsvUploadAPIView(APIView):
 # ==============================================================================
 # TAHAP 6.1: ADMIN API VIEWS SIKLUS HIDUP TOKO (TOKO BARU, TUTUP, MUTASI KDTK)
 # ==============================================================================
+import logging
 from apps.master_toko.serializers import (
     CloseStoreCsvUploadSerializer,
     MutateStoreCsvUploadSerializer,
@@ -384,9 +385,11 @@ from apps.master_toko.services.store_lifecycle_csv import (
     process_new_store_csv,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class AdminUploadNewStoreCsvAPIView(APIView):
-    permission_classes = [IsAdminOrSuperadmin]
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request):
@@ -410,14 +413,15 @@ class AdminUploadNewStoreCsvAPIView(APIView):
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
+            logger.exception("Error upload toko baru CSV")
             return Response(
-                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                {"detail": f"Gagal memproses CSV Toko Baru: {exc}"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
 
 class AdminUploadCloseStoreCsvAPIView(APIView):
-    permission_classes = [IsAdminOrSuperadmin]
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request):
@@ -442,14 +446,15 @@ class AdminUploadCloseStoreCsvAPIView(APIView):
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
+            logger.exception("Error upload toko tutup CSV")
             return Response(
-                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                {"detail": f"Gagal memproses CSV Toko Tutup: {exc}"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
 
 class AdminUploadMutateStoreCsvAPIView(APIView):
-    permission_classes = [IsAdminOrSuperadmin]
+    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request):
@@ -473,7 +478,8 @@ class AdminUploadMutateStoreCsvAPIView(APIView):
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
+            logger.exception("Error upload mutasi toko CSV")
             return Response(
-                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                {"detail": f"Gagal memproses CSV Mutasi / TO Toko: {exc}"},
                 status=status.HTTP_400_BAD_REQUEST,
             )

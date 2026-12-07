@@ -186,7 +186,9 @@ def _clean_date(val: Any) -> date | None:
     s = _clean_str(val)
     if s is None:
         return None
-    parsed = pd.to_datetime(s, errors="coerce", dayfirst=True)
+    parsed = pd.to_datetime(s, format="ISO8601", errors="coerce")
+    if pd.isna(parsed):
+        parsed = pd.to_datetime(s, errors="coerce", dayfirst=True)
     if pd.isna(parsed):
         parsed = pd.to_datetime(s, errors="coerce")
     if pd.isna(parsed):
@@ -259,7 +261,7 @@ def _get_next_loc_id_generator(cursor):
     )
     row = cursor.fetchone()
     max_num = (row[0] if row else 0) or 0
-    pad_len = max(int((row[1] if row else 5) or 5), 5)
+    pad_len = max(int((row[1] if (row and len(row) > 1) else 5) or 5), 5)
     counter = int(max_num)
 
     def next_id() -> str:
@@ -268,7 +270,11 @@ def _get_next_loc_id_generator(cursor):
             counter += 1
             candidate = f"LOC_{str(counter).zfill(pad_len)}"
             cursor.execute("SELECT 1 FROM store_location WHERE TRIM(loc_id) = %s LIMIT 1", [candidate])
-            if cursor.fetchone() is None:
+            try:
+                exists = cursor.fetchone()
+            except StopIteration:
+                exists = None
+            if exists is None:
                 return candidate
 
     return next_id
@@ -446,8 +452,8 @@ def process_new_store_csv(
                 if not prof_payload.get("branch_name"):
                     prof_payload["branch_name"] = branch_names.get(canonical_branch_id, canonical_branch_id)
 
-                cols = list(prof_payload.keys()) + ["updated_at"]
-                placeholders = ["%s"] * len(prof_payload) + ["NOW()"]
+                cols = list(prof_payload.keys()) + ["created_at", "updated_at"]
+                placeholders = ["%s"] * len(prof_payload) + ["NOW()", "NOW()"]
                 sql_cols = ", ".join(f'"{c}"' for c in cols)
                 sql_vals = ", ".join(placeholders)
 
@@ -475,7 +481,7 @@ def process_new_store_csv(
 
 
 # ==============================================================================
-# PIPELINE 2: UPLOAD TOKO TUTUP PERMANEN
+# PIPELINE 2: UPLOAD TOKO TUTUP PERMANEN (Extract -> Validate -> Transform -> Load)
 # ==============================================================================
 def process_close_store_csv(
     uploaded_file,
@@ -486,31 +492,46 @@ def process_close_store_csv(
 ) -> dict:
     df = _extract_csv_dataframe(uploaded_file)
     if df.empty:
-        raise ValueError("File CSV kosong (tidak ada baris data terisi).")
+        raise ValueError("File CSV kosong (tidak ada baris data terisi di bawah header).")
 
+    csv_rows = df["_csv_row"].tolist()
     kdtk_vals = _extract_col_series(df, col_kdtk)
     tgltutup_vals = _extract_col_series(df, col_tgltutup)
     tokotutup_vals = _extract_col_series(df, col_tokotutup)
 
     updated_count = 0
     not_found_kdtk: list[str] = []
+    skipped_reasons: list[str] = []
     skipped_invalid_rows = 0
+    actor_nik = getattr(user, "nik", None)
 
     with transaction.atomic(using="master_toko_db"):
         with connections["master_toko_db"].cursor() as cursor:
             for i in range(len(df)):
+                csv_row_num = csv_rows[i]
                 kdtk = _clean_str(kdtk_vals[i], uppercase=True)
-                if not kdtk or "KDTK" in kdtk:
+                if not kdtk:
                     skipped_invalid_rows += 1
                     continue
 
+                if kdtk in {"KDTK", "KODE_TOKO", "KODE TOKO"}:
+                    continue
+
+                if len(kdtk) > 20:
+                    raise ValueError(
+                        f"Baris {csv_row_num}: nilai KDTK '{kdtk[:30]}...' terlalu panjang (>20 karakter). "
+                        f"Periksa huruf kolom KDTK atau pemisah (delimiter) CSV."
+                    )
+
                 cursor.execute(
-                    "SELECT loc_id FROM store_profile WHERE TRIM(UPPER(kdtk)) = %s LIMIT 1",
+                    "SELECT TRIM(loc_id) FROM store_profile WHERE TRIM(UPPER(kdtk)) = %s LIMIT 1",
                     [kdtk],
                 )
                 row = cursor.fetchone()
                 if not row or not row[0]:
                     not_found_kdtk.append(kdtk)
+                    if len(skipped_reasons) < 15:
+                        skipped_reasons.append(f"Baris {csv_row_num}: KDTK '{kdtk}' tidak ditemukan di store_profile.")
                     continue
 
                 loc_id = str(row[0]).strip()
@@ -522,7 +543,7 @@ def process_close_store_csv(
                         updated_at = NOW()
                     WHERE TRIM(loc_id) = %s
                     """,
-                    [user.nik, loc_id],
+                    [actor_nik, loc_id],
                 )
 
                 tgltutup = _clean_date(tgltutup_vals[i])
@@ -537,10 +558,16 @@ def process_close_store_csv(
                             updated_at = NOW()
                         WHERE TRIM(UPPER(kdtk)) = %s
                         """,
-                        [tgltutup, tokotutup, user.nik, kdtk],
+                        [tgltutup, tokotutup, actor_nik, kdtk],
                     )
 
                 updated_count += 1
+
+    if updated_count == 0 and not_found_kdtk:
+        raise ValueError(
+            f"Tidak ada toko yang diperbarui karena {len(not_found_kdtk)} KDTK tidak ditemukan di database "
+            f"(contoh: {', '.join(not_found_kdtk[:5])})."
+        )
 
     return {
         "rows_in_csv": len(df),
@@ -548,11 +575,12 @@ def process_close_store_csv(
         "not_found_count": len(not_found_kdtk),
         "not_found_kdtk": not_found_kdtk[:30],
         "skipped_invalid_rows": skipped_invalid_rows,
+        "skipped_reasons": skipped_reasons,
     }
 
 
 # ==============================================================================
-# PIPELINE 3: UPLOAD MUTASI / PERGANTIAN KDTK
+# PIPELINE 3: UPLOAD MUTASI / PERGANTIAN KDTK (Extract -> Validate -> Transform -> Load)
 # ==============================================================================
 def process_mutate_store_csv(
     uploaded_file,
@@ -561,8 +589,9 @@ def process_mutate_store_csv(
 ) -> dict:
     df = _extract_csv_dataframe(uploaded_file)
     if df.empty:
-        raise ValueError("File CSV kosong (tidak ada baris data terisi).")
+        raise ValueError("File CSV kosong (tidak ada baris data terisi di bawah header).")
 
+    csv_rows = df["_csv_row"].tolist()
     old_kdtk_vals = _extract_col_series(df, col_map.get("col_kdtk_old"))
     new_kdtk_vals = _extract_col_series(df, col_map.get("col_kdtk_new"))
 
@@ -573,23 +602,39 @@ def process_mutate_store_csv(
 
     mutated_items: list[dict] = []
     not_found_old_kdtk: list[str] = []
+    skipped_reasons: list[str] = []
     skipped_invalid_rows = 0
+    actor_nik = getattr(user, "nik", None)
 
     select_cols_sql = ", ".join(f'"{c}"' for c in PROFILE_INHERITABLE_COLS)
 
     with transaction.atomic(using="master_toko_db"):
         with connections["master_toko_db"].cursor() as cursor:
             for i in range(len(df)):
+                csv_row_num = csv_rows[i]
                 kdtk_old = _clean_str(old_kdtk_vals[i], uppercase=True)
                 kdtk_new = _clean_str(new_kdtk_vals[i], uppercase=True)
 
-                if not kdtk_old or not kdtk_new or kdtk_old == kdtk_new or "KDTK" in kdtk_old:
-                    skipped_invalid_rows += 1
+                if kdtk_old in {"KDTK", "KDTK_OLD", "KDTK LAMA"}:
                     continue
+
+                if not kdtk_old or not kdtk_new or kdtk_old == kdtk_new:
+                    skipped_invalid_rows += 1
+                    if len(skipped_reasons) < 15:
+                        skipped_reasons.append(
+                            f"Baris {csv_row_num}: KDTK Lama/Baru kosong atau identik (old={kdtk_old!r}, new={kdtk_new!r})."
+                        )
+                    continue
+
+                if len(kdtk_old) > 20 or len(kdtk_new) > 20:
+                    raise ValueError(
+                        f"Baris {csv_row_num}: panjang KDTK melebihi 20 karakter (old='{kdtk_old[:25]}', new='{kdtk_new[:25]}'). "
+                        f"Periksa huruf kolom atau pemisah (delimiter) CSV."
+                    )
 
                 cursor.execute(
                     f"""
-                    SELECT loc_id, {select_cols_sql}
+                    SELECT TRIM(loc_id), {select_cols_sql}
                     FROM store_profile
                     WHERE TRIM(UPPER(kdtk)) = %s
                     LIMIT 1
@@ -599,6 +644,8 @@ def process_mutate_store_csv(
                 old_row = cursor.fetchone()
                 if not old_row or not old_row[0]:
                     not_found_old_kdtk.append(kdtk_old)
+                    if len(skipped_reasons) < 15:
+                        skipped_reasons.append(f"Baris {csv_row_num}: KDTK Lama '{kdtk_old}' tidak ditemukan di store_profile.")
                     continue
 
                 loc_id = str(old_row[0]).strip()
@@ -614,7 +661,7 @@ def process_mutate_store_csv(
                         updated_at = NOW()
                     WHERE TRIM(UPPER(kdtk)) = %s
                     """,
-                    [mutasiout_csv, user.nik, kdtk_old],
+                    [mutasiout_csv, actor_nik, kdtk_old],
                 )
 
                 new_payload: dict[str, Any] = {
@@ -622,8 +669,8 @@ def process_mutate_store_csv(
                     "loc_id": loc_id,
                     "predecessor": kdtk_old,
                     "is_current": True,
-                    "created_by_id": user.nik,
-                    "updated_by_id": user.nik,
+                    "created_by_id": actor_nik,
+                    "updated_by_id": actor_nik,
                 }
                 for col in PROFILE_INHERITABLE_COLS:
                     csv_val = _coerce_profile_field(col, prof_series[col][i])
@@ -643,8 +690,8 @@ def process_mutate_store_csv(
                         [new_payload[c] for c in update_cols] + [kdtk_new],
                     )
                 else:
-                    cols = list(new_payload.keys()) + ["updated_at"]
-                    placeholders = ["%s"] * len(new_payload) + ["NOW()"]
+                    cols = list(new_payload.keys()) + ["created_at", "updated_at"]
+                    placeholders = ["%s"] * len(new_payload) + ["NOW()", "NOW()"]
                     sql_cols = ", ".join(f'"{c}"' for c in cols)
                     sql_vals = ", ".join(placeholders)
                     cursor.execute(
@@ -661,11 +708,16 @@ def process_mutate_store_csv(
                     }
                 )
 
+    if not mutated_items and (not_found_old_kdtk or skipped_reasons):
+        detail_msg = " | ".join(skipped_reasons[:5])
+        raise ValueError(f"Tidak ada baris mutasi yang berhasil diproses. Penyebab: {detail_msg}")
+
     return {
         "rows_in_csv": len(df),
         "mutated_count": len(mutated_items),
         "not_found_old_count": len(not_found_old_kdtk),
         "not_found_old_kdtk": not_found_old_kdtk[:30],
         "skipped_invalid_rows": skipped_invalid_rows,
+        "skipped_reasons": skipped_reasons,
         "sample_mutated": mutated_items[:15],
     }

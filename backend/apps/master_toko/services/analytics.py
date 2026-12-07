@@ -1,4 +1,3 @@
-from collections import defaultdict
 from datetime import datetime
 from django.db import connections
 from apps.accounts.models import User
@@ -42,6 +41,13 @@ def normalize_single_month(val: str | None) -> str | None:
     return dt.replace(day=1).strftime("%Y-%m-%d")
 
 
+def normalize_single_date(val: str | None) -> str | None:
+    if not val or not str(val).strip():
+        return None
+    dt = datetime.strptime(str(val).strip()[:10], "%Y-%m-%d").date()
+    return dt.strftime("%Y-%m-%d")
+
+
 def resolve_hierarchy_rows(user: User) -> tuple[list[dict], list[str]]:
     """
     Membaca relasi berjenjang SM -> RLM -> LOCAM -> CABANG dari accounts.User (SQLite).
@@ -61,7 +67,6 @@ def resolve_hierarchy_rows(user: User) -> tuple[list[dict], list[str]]:
     raw_rows = []
     mapped_branches = set()
 
-    # Daftarkan kombinasi SM -> RLM -> LOCAM terdaftar agar dropdown filter Trend selalu terisi
     for u in all_users:
         if u["role"] in ("SM", "RLM", "LOCAM"):
             chain_u = {"SM": "-", "RLM": "-", "LOCAM": "-", "CABANG": ""}
@@ -78,7 +83,6 @@ def resolve_hierarchy_rows(user: User) -> tuple[list[dict], list[str]]:
                 curr_mgr_id = mgr["manager_id"]
             raw_rows.append(chain_u)
 
-    # Daftarkan setiap akun CABANG dan rantai atasannya
     for u in all_users:
         if u["role"] != User.RoleChoices.CABANG:
             continue
@@ -103,7 +107,6 @@ def resolve_hierarchy_rows(user: User) -> tuple[list[dict], list[str]]:
 
         raw_rows.append(chain)
 
-    # Tambahkan cabang dari master_toko_db yang belum memiliki akun user CABANG
     for b_code in sorted(valid_db_branches - mapped_branches):
         raw_rows.append({"SM": "-", "RLM": "-", "LOCAM": "-", "CABANG": b_code})
 
@@ -146,7 +149,7 @@ def resolve_hierarchy_rows(user: User) -> tuple[list[dict], list[str]]:
 
 def get_filter_period_options(allowed_branches: list[str]) -> dict:
     if not allowed_branches:
-        return {"periode_options": [], "bulan_go_options": []}
+        return {"periode_options": [], "bulan_go_options": [], "weekly_month_options": []}
 
     with connections["master_toko_db"].cursor() as cursor:
         cursor.execute(
@@ -159,7 +162,16 @@ def get_filter_period_options(allowed_branches: list[str]) -> dict:
         )
         periode_options = [r[0].strftime("%Y-%m-%d") for r in cursor.fetchall() if r[0]]
 
-        # Hanya 12 bulan terakhir dari kolom tglbuka (tglgo)
+        cursor.execute(
+            """
+            SELECT DISTINCT DATE_TRUNC('month', periode)::date AS bulan_weekly
+            FROM fact_spd_weekly
+            ORDER BY bulan_weekly DESC
+            LIMIT 24
+            """
+        )
+        weekly_month_options = [r[0].strftime("%Y-%m-%d") for r in cursor.fetchall() if r[0]]
+
         cursor.execute(
             """
             SELECT DISTINCT DATE_TRUNC('month', sp.tglbuka)::date AS bulan_go
@@ -181,7 +193,23 @@ def get_filter_period_options(allowed_branches: list[str]) -> dict:
     return {
         "periode_options": periode_options,
         "bulan_go_options": bulan_go_options,
+        "weekly_month_options": weekly_month_options,
     }
+
+
+def _resolve_bulan_go_filter(
+    bulan_go_list: list[str] | None,
+    bulan_go_options: list[str],
+    default_last_6: bool = True,
+) -> tuple[list[str], bool]:
+    raw_go = [str(v).strip().upper() for v in (bulan_go_list or []) if str(v).strip()]
+    if "ALL" in raw_go:
+        return [], True
+    if raw_go:
+        return normalize_month_list(bulan_go_list), False
+    if default_last_6:
+        return sorted(bulan_go_options[:6]), False
+    return [], True
 
 
 def get_dashboard_overview_data(
@@ -195,15 +223,9 @@ def get_dashboard_overview_data(
 
     filter_options = get_filter_period_options(allowed_branches)
     periode_clean = normalize_single_month(periode_spd)
-
-    raw_go = [str(v).strip().upper() for v in (bulan_go_list or []) if str(v).strip()]
-    if "ALL" in raw_go:
-        bulan_go_clean = []
-    elif raw_go:
-        bulan_go_clean = normalize_month_list(bulan_go_list)
-    else:
-        # Default: rentang 6 bulan terakhir dari bulan tglgo terbaru
-        bulan_go_clean = sorted(filter_options["bulan_go_options"][:6])
+    bulan_go_clean, _ = _resolve_bulan_go_filter(
+        bulan_go_list, filter_options["bulan_go_options"], default_last_6=True
+    )
 
     if not allowed_branches:
         return {
@@ -333,7 +355,6 @@ def get_dashboard_overview_data(
             for k_metric in tot_summary:
                 tot_summary[k_metric] += item[k_metric]
 
-        # Urutkan: baris dengan jumlah toko > 0 diurutkan % OVER ASC (TOTAL DESC), toko == 0 di paling bawah
         rows_out.sort(
             key=lambda x: (
                 1 if x["total"] == 0 else 0,
@@ -370,6 +391,421 @@ def get_dashboard_overview_data(
     }
 
 
+def _build_hierarchy_tables(
+    branch_rows: list[dict],
+    levels_to_show: list[str],
+    branch_metrics: dict[str, dict],
+    include_investasi: bool = False,
+) -> list[dict]:
+    hier_by_cabang = {r["CABANG"]: r for r in branch_rows}
+    level_group_cols = {
+        "SM": ["SM"],
+        "RLM": ["SM", "RLM"],
+        "LOCAM": ["SM", "RLM", "LOCAM"],
+        "CABANG": ["SM", "RLM", "LOCAM", "CABANG"],
+    }
+
+    metric_keys = ["over", "under", "total"]
+    if include_investasi:
+        metric_keys.extend(["total_investasi", "investasi_over", "investasi_under", "stores_with_investasi"])
+
+    tables = []
+    for lvl in levels_to_show:
+        g_cols = level_group_cols[lvl]
+        agg_map = {}
+        for r in branch_rows:
+            key = tuple(r[c] for c in g_cols)
+            if key not in agg_map:
+                agg_map[key] = {
+                    **{c: r[c] for c in g_cols},
+                    **{k: 0 for k in metric_keys},
+                }
+
+        for cab, m in branch_metrics.items():
+            h_row = hier_by_cabang.get(cab)
+            if not h_row:
+                continue
+            key = tuple(h_row[c] for c in g_cols)
+            target = agg_map[key]
+            for k_metric in metric_keys:
+                target[k_metric] += m.get(k_metric, 0)
+
+        rows_out = []
+        tot_summary = {k: 0 for k in metric_keys}
+
+        for item in agg_map.values():
+            pct_num = round((item["over"] * 100.0 / item["total"]), 2) if item["total"] > 0 else 0.0
+            item["pct_over_num"] = pct_num
+            item["pct_over"] = f"{pct_num:.2f}%"
+            if include_investasi:
+                item["avg_investasi"] = (
+                    round(item["total_investasi"] / item["stores_with_investasi"], 2)
+                    if item["stores_with_investasi"] > 0
+                    else 0.0
+                )
+            rows_out.append(item)
+            for k_metric in metric_keys:
+                tot_summary[k_metric] += item[k_metric]
+
+        rows_out.sort(
+            key=lambda x: (
+                1 if x["total"] == 0 else 0,
+                -x["total_investasi"] if include_investasi else x["pct_over_num"],
+                -x["total"],
+                tuple(x[c] for c in g_cols),
+            )
+        )
+
+        for item in rows_out:
+            del item["pct_over_num"]
+
+        tot_pct = round((tot_summary["over"] * 100.0 / tot_summary["total"]), 2) if tot_summary["total"] > 0 else 0.0
+        tot_summary["pct_over"] = f"{tot_pct:.2f}%"
+        if include_investasi:
+            tot_summary["avg_investasi"] = (
+                round(tot_summary["total_investasi"] / tot_summary["stores_with_investasi"], 2)
+                if tot_summary["stores_with_investasi"] > 0
+                else 0.0
+            )
+
+        tables.append({
+            "level": lvl,
+            "hierarchy_cols": g_cols,
+            "row_count": len(rows_out),
+            "rows": rows_out,
+            "total": tot_summary,
+        })
+
+    return tables
+
+
+def get_dashboard_breakdown_data(
+    user: User,
+    periode_spd: str | None = None,
+    bulan_go_list: list[str] | None = None,
+) -> dict:
+    """
+    Agregasi performa New Store Reguler dalam 4 tab:
+    1. Tipe Toko (store_profile.store_type)
+    2. Domain (store_profile.domain)
+    3. Investasi (fact_lease periode terbaru per kdtk -> 4 tabel hierarki SM, RLM, LOCAM, CABANG)
+    4. Modis (DRY, COFFEE, NON-COFFEE dengan evaluasi spd_<modis> >= spdrab_<modis> = OVER)
+    """
+    scoped_rows, levels_to_show = resolve_hierarchy_rows(user)
+    branch_rows = [r for r in scoped_rows if r["CABANG"]]
+    allowed_branches = sorted({r["CABANG"] for r in branch_rows})
+
+    filter_options = get_filter_period_options(allowed_branches)
+    bulan_go_12 = filter_options["bulan_go_options"][:12]
+    periode_options = filter_options["periode_options"]
+
+    periode_clean = normalize_single_month(periode_spd)
+    bulan_go_clean, is_all_bulan_go = _resolve_bulan_go_filter(
+        bulan_go_list, bulan_go_12, default_last_6=True
+    )
+
+    if not allowed_branches:
+        return {
+            "active_periode_spd": periode_clean or (periode_options[0] if periode_options else None),
+            "active_bulan_go": bulan_go_clean,
+            "is_all_bulan_go": is_all_bulan_go,
+            "periode_options": periode_options,
+            "bulan_go_options": bulan_go_12,
+            "by_store_type": {"row_count": 0, "rows": [], "total": None},
+            "by_domain": {"row_count": 0, "rows": [], "total": None},
+            "by_investment": {"levels": levels_to_show, "tables": []},
+            "by_modis": {"row_count": 0, "rows": [], "total": None},
+        }
+
+    query_breakdown = """
+    WITH params AS (
+        SELECT
+            COALESCE(%s::date, (SELECT MAX(periode) FROM fact_spd_monthly)) AS target_spd_periode
+    ),
+    latest_lease AS (
+        SELECT DISTINCT ON (UPPER(TRIM(kdtk)))
+            UPPER(TRIM(kdtk)) AS kdtk,
+            investasi
+        FROM fact_lease
+        WHERE investasi IS NOT NULL
+        ORDER BY UPPER(TRIM(kdtk)), periode DESC
+    ),
+    toko_base AS (
+        SELECT
+            UPPER(TRIM(sp.kdtk)) AS kdtk,
+            TRIM(sl.branch_id) AS cabang,
+            COALESCE(NULLIF(TRIM(sp.store_type), ''), 'UNDEFINED') AS store_type,
+            COALESCE(NULLIF(TRIM(sp.domain), ''), 'UNDEFINED') AS domain,
+            p.target_spd_periode AS periode_spd_dipakai,
+            COALESCE(sp.spdrab, 0) AS spdrab,
+            COALESCE(spd.spd, 0) AS spd,
+            COALESCE(sp.spdrab_dry, 0) AS spdrab_dry,
+            COALESCE(spd.spd_dry, 0) AS spd_dry,
+            COALESCE(sp.spdrab_coffee, 0) AS spdrab_coffee,
+            COALESCE(spd.spd_coffee, 0) AS spd_coffee,
+            COALESCE(sp.spdrab_noncoffee, 0) AS spdrab_noncoffee,
+            COALESCE(spd.spd_noncoffee, 0) AS spd_noncoffee,
+            ll.investasi AS nilai_investasi
+        FROM store_profile sp
+        JOIN store_location sl ON sp.loc_id = sl.loc_id
+        CROSS JOIN params p
+        LEFT JOIN fact_spd_monthly spd
+            ON sp.kdtk = spd.kdtk AND spd.periode = p.target_spd_periode
+        LEFT JOIN latest_lease ll
+            ON UPPER(TRIM(sp.kdtk)) = ll.kdtk
+        WHERE sl.status = 'ACTIVE'
+          AND sp.is_current = TRUE
+          AND sp.store_format = 'REG'
+          AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
+          AND sp.tglbuka IS NOT NULL
+          AND TRIM(sl.branch_id) = ANY(%s)
+          AND (
+              COALESCE(array_length(%s::date[], 1), 0) = 0
+              OR DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
+          )
+    ),
+    toko_eval AS (
+        SELECT
+            *,
+            CASE WHEN spd > spdrab THEN 1 ELSE 0 END AS is_over,
+            CASE WHEN spd <= spdrab THEN 1 ELSE 0 END AS is_under,
+            CASE
+                WHEN spd > spdrab THEN 0
+                WHEN spdrab <= 0 THEN 100
+                ELSE ((spdrab - spd) / spdrab) * 100.0
+            END AS pct_under
+        FROM toko_base
+    ),
+    modis_unpivot AS (
+        SELECT
+            'DRY'::text AS kategori,
+            1 AS sort_ord,
+            periode_spd_dipakai,
+            CASE WHEN spd_dry >= spdrab_dry THEN 1 ELSE 0 END AS is_over,
+            CASE WHEN spd_dry < spdrab_dry THEN 1 ELSE 0 END AS is_under,
+            CASE
+                WHEN spd_dry >= spdrab_dry THEN 0
+                WHEN spdrab_dry <= 0 THEN 100
+                ELSE ((spdrab_dry - spd_dry) / spdrab_dry) * 100.0
+            END AS pct_under
+        FROM toko_base
+        UNION ALL
+        SELECT
+            'COFFEE'::text AS kategori,
+            2 AS sort_ord,
+            periode_spd_dipakai,
+            CASE WHEN spd_coffee >= spdrab_coffee THEN 1 ELSE 0 END AS is_over,
+            CASE WHEN spd_coffee < spdrab_coffee THEN 1 ELSE 0 END AS is_under,
+            CASE
+                WHEN spd_coffee >= spdrab_coffee THEN 0
+                WHEN spdrab_coffee <= 0 THEN 100
+                ELSE ((spdrab_coffee - spd_coffee) / spdrab_coffee) * 100.0
+            END AS pct_under
+        FROM toko_base
+        UNION ALL
+        SELECT
+            'NON-COFFEE'::text AS kategori,
+            3 AS sort_ord,
+            periode_spd_dipakai,
+            CASE WHEN spd_noncoffee >= spdrab_noncoffee THEN 1 ELSE 0 END AS is_over,
+            CASE WHEN spd_noncoffee < spdrab_noncoffee THEN 1 ELSE 0 END AS is_under,
+            CASE
+                WHEN spd_noncoffee >= spdrab_noncoffee THEN 0
+                WHEN spdrab_noncoffee <= 0 THEN 100
+                ELSE ((spdrab_noncoffee - spd_noncoffee) / spdrab_noncoffee) * 100.0
+            END AS pct_under
+        FROM toko_base
+    )
+    SELECT
+        'STORE_TYPE' AS dimension,
+        store_type AS label,
+        MAX(periode_spd_dipakai) AS periode_spd_dipakai,
+        SUM(is_over)::int AS over_cnt,
+        SUM(is_under)::int AS under_cnt,
+        COUNT(*)::int AS total_cnt,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under >= 0  AND pct_under <= 10)::int AS u_0_10,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 10  AND pct_under <= 20)::int AS u_10_20,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 20  AND pct_under <= 30)::int AS u_20_30,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 30  AND pct_under <= 40)::int AS u_30_40,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 40  AND pct_under <= 50)::int AS u_40_50,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 50)::int AS u_gt_50,
+        0::double precision AS ext_1,
+        0::double precision AS ext_2,
+        0::double precision AS ext_3,
+        0::int AS ext_4
+    FROM toko_eval
+    GROUP BY store_type
+
+    UNION ALL
+
+    SELECT
+        'DOMAIN' AS dimension,
+        domain AS label,
+        MAX(periode_spd_dipakai) AS periode_spd_dipakai,
+        SUM(is_over)::int AS over_cnt,
+        SUM(is_under)::int AS under_cnt,
+        COUNT(*)::int AS total_cnt,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under >= 0  AND pct_under <= 10)::int AS u_0_10,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 10  AND pct_under <= 20)::int AS u_10_20,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 20  AND pct_under <= 30)::int AS u_20_30,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 30  AND pct_under <= 40)::int AS u_30_40,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 40  AND pct_under <= 50)::int AS u_40_50,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 50)::int AS u_gt_50,
+        0::double precision AS ext_1,
+        0::double precision AS ext_2,
+        0::double precision AS ext_3,
+        0::int AS ext_4
+    FROM toko_eval
+    GROUP BY domain
+
+    UNION ALL
+
+    SELECT
+        'INVESTASI_CABANG' AS dimension,
+        cabang AS label,
+        MAX(periode_spd_dipakai) AS periode_spd_dipakai,
+        SUM(is_over)::int AS over_cnt,
+        SUM(is_under)::int AS under_cnt,
+        COUNT(*)::int AS total_cnt,
+        0, 0, 0, 0, 0, 0,
+        COALESCE(SUM(nilai_investasi), 0)::double precision AS ext_1,
+        COALESCE(SUM(nilai_investasi) FILTER (WHERE is_over = 1), 0)::double precision AS ext_2,
+        COALESCE(SUM(nilai_investasi) FILTER (WHERE is_under = 1), 0)::double precision AS ext_3,
+        COUNT(nilai_investasi)::int AS ext_4
+    FROM toko_eval
+    GROUP BY cabang
+
+    UNION ALL
+
+    SELECT
+        'MODIS' AS dimension,
+        kategori AS label,
+        MAX(periode_spd_dipakai) AS periode_spd_dipakai,
+        SUM(is_over)::int AS over_cnt,
+        SUM(is_under)::int AS under_cnt,
+        COUNT(*)::int AS total_cnt,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under >= 0  AND pct_under <= 10)::int AS u_0_10,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 10  AND pct_under <= 20)::int AS u_10_20,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 20  AND pct_under <= 30)::int AS u_20_30,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 30  AND pct_under <= 40)::int AS u_30_40,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 40  AND pct_under <= 50)::int AS u_40_50,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 50)::int AS u_gt_50,
+        MAX(sort_ord)::double precision AS ext_1,
+        0::double precision AS ext_2,
+        0::double precision AS ext_3,
+        0::int AS ext_4
+    FROM modis_unpivot
+    GROUP BY kategori;
+    """
+
+    raw_by_dim = {"STORE_TYPE": [], "DOMAIN": [], "MODIS": []}
+    branch_inv_metrics = {}
+    resolved_periode = periode_clean
+
+    with connections["master_toko_db"].cursor() as cursor:
+        cursor.execute(
+            query_breakdown,
+            [periode_clean, allowed_branches, bulan_go_clean, bulan_go_clean],
+        )
+        for row in cursor.fetchall():
+            dim = row[0]
+            if row[2]:
+                resolved_periode = row[2].strftime("%Y-%m-%d")
+
+            if dim == "INVESTASI_CABANG":
+                branch_inv_metrics[row[1]] = {
+                    "over": row[3] or 0,
+                    "under": row[4] or 0,
+                    "total": row[5] or 0,
+                    "total_investasi": round(float(row[12] or 0.0), 2),
+                    "investasi_over": round(float(row[13] or 0.0), 2),
+                    "investasi_under": round(float(row[14] or 0.0), 2),
+                    "stores_with_investasi": row[15] or 0,
+                }
+            else:
+                raw_by_dim[dim].append({
+                    "label": row[1],
+                    "over": row[3] or 0,
+                    "under": row[4] or 0,
+                    "total": row[5] or 0,
+                    "u_0_10": row[6] or 0,
+                    "u_10_20": row[7] or 0,
+                    "u_20_30": row[8] or 0,
+                    "u_30_40": row[9] or 0,
+                    "u_40_50": row[10] or 0,
+                    "u_gt_50": row[11] or 0,
+                    "sort_ord": int(row[12] or 0),
+                })
+
+    if not resolved_periode and periode_options:
+        resolved_periode = periode_options[0]
+
+    def format_dimension_table(items: list[dict], preserve_order: bool = False) -> dict:
+        tot = {
+            "label": "TOTAL",
+            "over": 0, "under": 0, "total": 0,
+            "u_0_10": 0, "u_10_20": 0, "u_20_30": 0,
+            "u_30_40": 0, "u_40_50": 0, "u_gt_50": 0,
+        }
+        for item in items:
+            pct_num = round((item["over"] * 100.0 / item["total"]), 2) if item["total"] > 0 else 0.0
+            item["pct_over_num"] = pct_num
+            item["pct_over"] = f"{pct_num:.2f}%"
+            for k in ("over", "under", "total", "u_0_10", "u_10_20", "u_20_30", "u_30_40", "u_40_50", "u_gt_50"):
+                tot[k] += item[k]
+
+        if preserve_order:
+            items.sort(key=lambda x: x.get("sort_ord", 0))
+        else:
+            items.sort(
+                key=lambda x: (
+                    1 if x["total"] == 0 else 0,
+                    x["pct_over_num"],
+                    -x["total"],
+                    x["label"],
+                )
+            )
+
+        for item in items:
+            item.pop("pct_over_num", None)
+            item.pop("sort_ord", None)
+            for bcol in ("u_0_10", "u_10_20", "u_20_30", "u_30_40", "u_40_50", "u_gt_50"):
+                item[bcol] = "-" if item[bcol] == 0 else item[bcol]
+
+        tot_pct = round((tot["over"] * 100.0 / tot["total"]), 2) if tot["total"] > 0 else 0.0
+        tot["pct_over"] = f"{tot_pct:.2f}%"
+        for bcol in ("u_0_10", "u_10_20", "u_20_30", "u_30_40", "u_40_50", "u_gt_50"):
+            tot[bcol] = "-" if tot[bcol] == 0 else tot[bcol]
+
+        return {
+            "row_count": len(items),
+            "rows": items,
+            "total": tot,
+        }
+
+    investment_tables = _build_hierarchy_tables(
+        branch_rows=branch_rows,
+        levels_to_show=levels_to_show,
+        branch_metrics=branch_inv_metrics,
+        include_investasi=True,
+    )
+
+    return {
+        "active_periode_spd": resolved_periode,
+        "active_bulan_go": bulan_go_clean,
+        "is_all_bulan_go": is_all_bulan_go,
+        "periode_options": periode_options,
+        "bulan_go_options": bulan_go_12,
+        "by_store_type": format_dimension_table(raw_by_dim["STORE_TYPE"]),
+        "by_domain": format_dimension_table(raw_by_dim["DOMAIN"]),
+        "by_investment": {
+            "levels": levels_to_show,
+            "tables": investment_tables,
+        },
+        "by_modis": format_dimension_table(raw_by_dim["MODIS"], preserve_order=True),
+    }
+
+
 def get_dashboard_trend_data(
     user: User,
     sm_list: list[str] | None = None,
@@ -377,22 +813,31 @@ def get_dashboard_trend_data(
     locam_list: list[str] | None = None,
     cabang_list: list[str] | None = None,
     bulan_go_list: list[str] | None = None,
+    periode_bulan_list: list[str] | None = None,
+    granularity: str = "monthly",
     n_periode: int = 6,
 ) -> dict:
+    """
+    Mendukung 2 tab pada Dashboard Trend:
+    - granularity='monthly': 6 periode bulanan terakhir dari fact_spd_monthly + filter multi-select Bulan GO
+    - granularity='weekly': periode mingguan dari fact_spd_weekly + filter multi-select Periode Bulan
+    """
+    mode = (granularity or "monthly").strip().lower()
+    if mode not in ("monthly", "weekly"):
+        mode = "monthly"
+
     scoped_rows, filter_levels = resolve_hierarchy_rows(user)
     allowed_branches = sorted({r["CABANG"] for r in scoped_rows if r["CABANG"]})
 
     role = user.role
-    if role == User.RoleChoices.CABANG:
-        available_filter_levels = []
-    else:
-        available_filter_levels = filter_levels
+    available_filter_levels = [] if role == User.RoleChoices.CABANG else filter_levels
 
     sm_clean = normalize_str_list(sm_list)
     rlm_clean = normalize_str_list(rlm_list)
     locam_clean = normalize_str_list(locam_list)
     cabang_clean = normalize_str_list(cabang_list)
     bulan_go_clean = normalize_month_list(bulan_go_list)
+    periode_bulan_clean = normalize_month_list(periode_bulan_list)
 
     filtered_rows = scoped_rows
     if sm_clean and "SM" in available_filter_levels:
@@ -415,8 +860,14 @@ def get_dashboard_trend_data(
     cabang_options = sorted({r["CABANG"] for r in cabang_scope if r["CABANG"]})
 
     period_opts = get_filter_period_options(allowed_branches)
+    weekly_month_opts = period_opts["weekly_month_options"]
+
+    # Default weekly: jika periode_bulan kosong, ambil 2 bulan terakhir yang tersedia di fact_spd_weekly
+    if mode == "weekly" and not periode_bulan_clean and weekly_month_opts:
+        periode_bulan_clean = sorted(weekly_month_opts[:2])
 
     base_meta = {
+        "granularity": mode,
         "role": role,
         "username": user.username.upper(),
         "locked_branch": allowed_branches[0] if role == User.RoleChoices.CABANG and allowed_branches else None,
@@ -428,6 +879,8 @@ def get_dashboard_trend_data(
             "CABANG": cabang_options,
         },
         "bulan_go_options": period_opts["bulan_go_options"],
+        "weekly_month_options": weekly_month_opts,
+        "active_periode_bulan": periode_bulan_clean,
         "target_branch_count": len(target_branches),
         "series": [],
         "table_rows": [],
@@ -436,75 +889,148 @@ def get_dashboard_trend_data(
     if not target_branches:
         return base_meta
 
-    query_6_periode = """
-    WITH last_n_periodes AS (
-        SELECT DISTINCT periode
-        FROM fact_spd_monthly
-        ORDER BY periode DESC
-        LIMIT %s
-    ),
-    toko_eligible AS (
+    if mode == "weekly":
+        query_weekly = """
+        WITH target_week_periodes AS (
+            SELECT DISTINCT periode
+            FROM fact_spd_weekly
+            WHERE (
+                COALESCE(array_length(%s::date[], 1), 0) = 0
+                OR DATE_TRUNC('month', periode)::date = ANY(%s::date[])
+            )
+            ORDER BY periode DESC
+            LIMIT 24
+        ),
+        toko_eligible AS (
+            SELECT
+                sp.kdtk,
+                sp.tglbuka,
+                COALESCE(sp.spdrab, 0) AS spdrab
+            FROM store_profile sp
+            JOIN store_location sl ON sp.loc_id = sl.loc_id
+            WHERE sl.status = 'ACTIVE'
+              AND sp.is_current = TRUE
+              AND sp.store_format = 'REG'
+              AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
+              AND sp.tglbuka IS NOT NULL
+              AND TRIM(sl.branch_id) = ANY(%s)
+              AND (
+                  COALESCE(array_length(%s::date[], 1), 0) = 0
+                  OR DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
+              )
+        )
         SELECT
-            sp.kdtk,
-            DATE_TRUNC('month', sp.tglbuka)::date AS bulan_go,
-            COALESCE(sp.spdrab, 0) AS spdrab
-        FROM store_profile sp
-        JOIN store_location sl ON sp.loc_id = sl.loc_id
-        WHERE sl.status = 'ACTIVE'
-          AND sp.is_current = TRUE
-          AND sp.store_format = 'REG'
-          AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
-          AND sp.tglbuka IS NOT NULL
-          AND TRIM(sl.branch_id) = ANY(%s)
-          AND (
-              COALESCE(array_length(%s::date[], 1), 0) = 0
-              OR DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
-          )
-    )
-    SELECT
-        p.periode,
-        COUNT(*) FILTER (
-            WHERE p.periode >= te.bulan_go
-              AND COALESCE(spd.spd, 0) > te.spdrab
-        )::int AS kdtk_over,
-        COUNT(*) FILTER (
-            WHERE p.periode >= te.bulan_go
-              AND COALESCE(spd.spd, 0) <= te.spdrab
-        )::int AS kdtk_under,
-        COUNT(*) FILTER (
-            WHERE p.periode < te.bulan_go
-        )::int AS not_opened_yet,
-        COUNT(*) FILTER (
-            WHERE p.periode >= te.bulan_go
-        )::int AS total_opened,
-        COUNT(*)::int AS total_kdtk,
-        ROUND(
-            (
-                COUNT(*) FILTER (WHERE p.periode >= te.bulan_go AND COALESCE(spd.spd, 0) > te.spdrab) * 100.0
-                / NULLIF(COUNT(*) FILTER (WHERE p.periode >= te.bulan_go), 0)
-            )::numeric,
-            2
-        ) AS pct_over
-    FROM last_n_periodes p
-    CROSS JOIN toko_eligible te
-    LEFT JOIN fact_spd_monthly spd
-        ON te.kdtk = spd.kdtk AND spd.periode = p.periode
-    GROUP BY p.periode
-    ORDER BY p.periode ASC;
-    """
+            p.periode,
+            COUNT(*) FILTER (
+                WHERE p.periode >= te.tglbuka
+                  AND COALESCE(spd.spd, 0) > te.spdrab
+            )::int AS kdtk_over,
+            COUNT(*) FILTER (
+                WHERE p.periode >= te.tglbuka
+                  AND COALESCE(spd.spd, 0) <= te.spdrab
+            )::int AS kdtk_under,
+            COUNT(*) FILTER (
+                WHERE p.periode < te.tglbuka
+            )::int AS not_opened_yet,
+            COUNT(*) FILTER (
+                WHERE p.periode >= te.tglbuka
+            )::int AS total_opened,
+            COUNT(*)::int AS total_kdtk,
+            ROUND(
+                (
+                    COUNT(*) FILTER (WHERE p.periode >= te.tglbuka AND COALESCE(spd.spd, 0) > te.spdrab) * 100.0
+                    / NULLIF(COUNT(*) FILTER (WHERE p.periode >= te.tglbuka), 0)
+                )::numeric,
+                2
+            ) AS pct_over
+        FROM target_week_periodes p
+        CROSS JOIN toko_eligible te
+        LEFT JOIN fact_spd_weekly spd
+            ON te.kdtk = spd.kdtk AND spd.periode = p.periode
+        GROUP BY p.periode
+        ORDER BY p.periode ASC;
+        """
+        sql_to_run = query_weekly
+        sql_params = [
+            periode_bulan_clean,
+            periode_bulan_clean,
+            target_branches,
+            bulan_go_clean,
+            bulan_go_clean,
+        ]
+    else:
+        query_6_periode = """
+        WITH last_n_periodes AS (
+            SELECT DISTINCT periode
+            FROM fact_spd_monthly
+            ORDER BY periode DESC
+            LIMIT %s
+        ),
+        toko_eligible AS (
+            SELECT
+                sp.kdtk,
+                DATE_TRUNC('month', sp.tglbuka)::date AS bulan_go,
+                COALESCE(sp.spdrab, 0) AS spdrab
+            FROM store_profile sp
+            JOIN store_location sl ON sp.loc_id = sl.loc_id
+            WHERE sl.status = 'ACTIVE'
+              AND sp.is_current = TRUE
+              AND sp.store_format = 'REG'
+              AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
+              AND sp.tglbuka IS NOT NULL
+              AND TRIM(sl.branch_id) = ANY(%s)
+              AND (
+                  COALESCE(array_length(%s::date[], 1), 0) = 0
+                  OR DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
+              )
+        )
+        SELECT
+            p.periode,
+            COUNT(*) FILTER (
+                WHERE p.periode >= te.bulan_go
+                  AND COALESCE(spd.spd, 0) > te.spdrab
+            )::int AS kdtk_over,
+            COUNT(*) FILTER (
+                WHERE p.periode >= te.bulan_go
+                  AND COALESCE(spd.spd, 0) <= te.spdrab
+            )::int AS kdtk_under,
+            COUNT(*) FILTER (
+                WHERE p.periode < te.bulan_go
+            )::int AS not_opened_yet,
+            COUNT(*) FILTER (
+                WHERE p.periode >= te.bulan_go
+            )::int AS total_opened,
+            COUNT(*)::int AS total_kdtk,
+            ROUND(
+                (
+                    COUNT(*) FILTER (WHERE p.periode >= te.bulan_go AND COALESCE(spd.spd, 0) > te.spdrab) * 100.0
+                    / NULLIF(COUNT(*) FILTER (WHERE p.periode >= te.bulan_go), 0)
+                )::numeric,
+                2
+            ) AS pct_over
+        FROM last_n_periodes p
+        CROSS JOIN toko_eligible te
+        LEFT JOIN fact_spd_monthly spd
+            ON te.kdtk = spd.kdtk AND spd.periode = p.periode
+        GROUP BY p.periode
+        ORDER BY p.periode ASC;
+        """
+        sql_to_run = query_6_periode
+        sql_params = [n_periode, target_branches, bulan_go_clean, bulan_go_clean]
 
     series = []
     table_rows = []
 
     with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(
-            query_6_periode,
-            [n_periode, target_branches, bulan_go_clean, bulan_go_clean],
-        )
+        cursor.execute(sql_to_run, sql_params)
         for row in cursor.fetchall():
             per_date = row[0]
             per_iso = per_date.strftime("%Y-%m-%d")
-            per_label = per_date.strftime("%b %Y").upper()
+            per_label = (
+                per_date.strftime("%d %b %Y").upper()
+                if mode == "weekly"
+                else per_date.strftime("%b %Y").upper()
+            )
             k_over = row[1] or 0
             k_under = row[2] or 0
             not_open = row[3] or 0
@@ -537,11 +1063,303 @@ def get_dashboard_trend_data(
     return base_meta
 
 
+def get_drilldown_stores_data(
+    user: User,
+    source: str = "overview",
+    periode_spd: str | None = None,
+    granularity: str = "monthly",
+    bulan_go_list: list[str] | None = None,
+    sm_list: list[str] | None = None,
+    rlm_list: list[str] | None = None,
+    locam_list: list[str] | None = None,
+    cabang_list: list[str] | None = None,
+    store_type: str | None = None,
+    domain: str | None = None,
+    modis: str | None = None,
+    status: str | None = None,
+    under_bucket: str | None = None,
+) -> dict:
+    """
+    Endpoint reusable untuk Drilldown daftar toko dari Overview, Breakdown (4 tab), dan Trend (Monthly & Weekly).
+    Menghormati RBAC resolve_hierarchy_rows(user).
+    """
+    scoped_rows, _ = resolve_hierarchy_rows(user)
+    branch_rows = [r for r in scoped_rows if r["CABANG"]]
+    allowed_branches = sorted({r["CABANG"] for r in branch_rows})
+
+    sm_clean = normalize_str_list(sm_list)
+    rlm_clean = normalize_str_list(rlm_list)
+    locam_clean = normalize_str_list(locam_list)
+    cabang_clean = normalize_str_list(cabang_list)
+
+    filtered_hier = branch_rows
+    if sm_clean:
+        filtered_hier = [r for r in filtered_hier if r["SM"] in sm_clean]
+    if rlm_clean:
+        filtered_hier = [r for r in filtered_hier if r["RLM"] in rlm_clean]
+    if locam_clean:
+        filtered_hier = [r for r in filtered_hier if r["LOCAM"] in locam_clean]
+    if cabang_clean:
+        filtered_hier = [r for r in filtered_hier if r["CABANG"] in cabang_clean]
+
+    target_branches = sorted({r["CABANG"] for r in filtered_hier if r["CABANG"] in allowed_branches})
+    hier_by_cabang = {r["CABANG"]: r for r in branch_rows}
+
+    mode = (granularity or "monthly").strip().lower()
+    if mode not in ("monthly", "weekly"):
+        mode = "monthly"
+
+    periode_clean = (
+        normalize_single_date(periode_spd)
+        if mode == "weekly"
+        else normalize_single_month(periode_spd)
+    )
+
+    raw_go = [str(v).strip().upper() for v in (bulan_go_list or []) if str(v).strip()]
+    if "ALL" in raw_go or not raw_go:
+        bulan_go_clean = []
+    else:
+        bulan_go_clean = normalize_month_list(bulan_go_list)
+
+    modis_clean = (modis or "").strip().upper()
+    if modis_clean not in ("DRY", "COFFEE", "NON-COFFEE"):
+        modis_clean = ""
+
+    status_clean = (status or "").strip().upper()
+    if status_clean not in ("OVER", "UNDER", "NOT_OPENED"):
+        status_clean = ""
+
+    bucket_clean = (under_bucket or "").strip().upper()
+    valid_buckets = {"A", "B", "C", "D", "E", "F"}
+    if bucket_clean not in valid_buckets:
+        bucket_clean = ""
+
+    store_type_clean = (store_type or "").strip()
+    domain_clean = (domain or "").strip()
+
+    if not target_branches:
+        return {
+            "source": source,
+            "granularity": mode,
+            "active_periode_spd": periode_clean,
+            "modis": modis_clean or None,
+            "status": status_clean or None,
+            "under_bucket": bucket_clean or None,
+            "row_count": 0,
+            "summary": {"over": 0, "under": 0, "not_opened": 0, "total": 0, "total_investasi": 0.0},
+            "rows": [],
+        }
+
+    spd_table = "fact_spd_weekly" if mode == "weekly" else "fact_spd_monthly"
+    open_check_expr = (
+        "p.target_spd_periode >= sp.tglbuka"
+        if mode == "weekly"
+        else "p.target_spd_periode >= DATE_TRUNC('month', sp.tglbuka)::date"
+    )
+
+    if modis_clean == "DRY":
+        rab_expr = "COALESCE(sp.spdrab_dry, 0)"
+        act_expr = "COALESCE(spd.spd_dry, 0)"
+        over_cond = f"{act_expr} >= {rab_expr}"
+    elif modis_clean == "COFFEE":
+        rab_expr = "COALESCE(sp.spdrab_coffee, 0)"
+        act_expr = "COALESCE(spd.spd_coffee, 0)"
+        over_cond = f"{act_expr} >= {rab_expr}"
+    elif modis_clean == "NON-COFFEE":
+        rab_expr = "COALESCE(sp.spdrab_noncoffee, 0)"
+        act_expr = "COALESCE(spd.spd_noncoffee, 0)"
+        over_cond = f"{act_expr} >= {rab_expr}"
+    else:
+        rab_expr = "COALESCE(sp.spdrab, 0)"
+        act_expr = "COALESCE(spd.spd, 0)"
+        over_cond = f"{act_expr} > {rab_expr}"
+
+    spd_select_cols = (
+        "spd.spd, NULL::double precision AS spd_dry, NULL::double precision AS spd_coffee, NULL::double precision AS spd_noncoffee"
+        if mode == "weekly"
+        else "spd.spd, spd.spd_dry, spd.spd_coffee, spd.spd_noncoffee"
+    )
+
+    extra_wheres = []
+    extra_params = []
+
+    if store_type_clean:
+        extra_wheres.append("COALESCE(NULLIF(TRIM(sp.store_type), ''), 'UNDEFINED') = %s")
+        extra_params.append(store_type_clean)
+
+    if domain_clean:
+        extra_wheres.append("COALESCE(NULLIF(TRIM(sp.domain), ''), 'UNDEFINED') = %s")
+        extra_params.append(domain_clean)
+
+    if status_clean == "OVER":
+        extra_wheres.append("is_opened = 1 AND is_over = 1")
+    elif status_clean == "UNDER":
+        extra_wheres.append("is_opened = 1 AND is_over = 0")
+    elif status_clean == "NOT_OPENED":
+        extra_wheres.append("is_opened = 0")
+
+    bucket_sql_map = {
+        "A": "is_opened = 1 AND is_over = 0 AND pct_under >= 0 AND pct_under <= 10",
+        "B": "is_opened = 1 AND is_over = 0 AND pct_under > 10 AND pct_under <= 20",
+        "C": "is_opened = 1 AND is_over = 0 AND pct_under > 20 AND pct_under <= 30",
+        "D": "is_opened = 1 AND is_over = 0 AND pct_under > 30 AND pct_under <= 40",
+        "E": "is_opened = 1 AND is_over = 0 AND pct_under > 40 AND pct_under <= 50",
+        "F": "is_opened = 1 AND is_over = 0 AND pct_under > 50",
+    }
+    if bucket_clean:
+        extra_wheres.append(bucket_sql_map[bucket_clean])
+
+    extra_filter_sql = ("WHERE " + " AND ".join(extra_wheres)) if extra_wheres else ""
+
+    query_drilldown = f"""
+    WITH params AS (
+        SELECT
+            COALESCE(%s::date, (SELECT MAX(periode) FROM {spd_table})) AS target_spd_periode
+    ),
+    latest_lease AS (
+        SELECT DISTINCT ON (UPPER(TRIM(kdtk)))
+            UPPER(TRIM(kdtk)) AS kdtk,
+            investasi
+        FROM fact_lease
+        WHERE investasi IS NOT NULL
+        ORDER BY UPPER(TRIM(kdtk)), periode DESC
+    ),
+    spd_slice AS (
+        SELECT kdtk, {spd_select_cols}
+        FROM {spd_table} spd
+        CROSS JOIN params p
+        WHERE spd.periode = p.target_spd_periode
+    ),
+    base AS (
+        SELECT
+            UPPER(TRIM(sp.kdtk)) AS kdtk,
+            COALESCE(sp.store_name, '-') AS store_name,
+            TRIM(sl.branch_id) AS branch_id,
+            COALESCE(NULLIF(TRIM(sp.store_type), ''), 'UNDEFINED') AS store_type,
+            COALESCE(NULLIF(TRIM(sp.domain), ''), 'UNDEFINED') AS domain,
+            sp.tglbuka,
+            p.target_spd_periode AS periode_dipakai,
+            {rab_expr} AS target_rab,
+            {act_expr} AS aktual_spd,
+            ll.investasi AS investasi,
+            CASE WHEN {open_check_expr} THEN 1 ELSE 0 END AS is_opened,
+            CASE WHEN {over_cond} THEN 1 ELSE 0 END AS is_over,
+            CASE
+                WHEN {over_cond} THEN 0
+                WHEN {rab_expr} <= 0 THEN 100
+                ELSE (({rab_expr} - {act_expr}) / {rab_expr}) * 100.0
+            END AS pct_under
+        FROM store_profile sp
+        JOIN store_location sl ON sp.loc_id = sl.loc_id
+        CROSS JOIN params p
+        LEFT JOIN spd_slice spd
+            ON UPPER(TRIM(sp.kdtk)) = UPPER(TRIM(spd.kdtk))
+        LEFT JOIN latest_lease ll
+            ON UPPER(TRIM(sp.kdtk)) = ll.kdtk
+        WHERE sl.status = 'ACTIVE'
+          AND sp.is_current = TRUE
+          AND sp.store_format = 'REG'
+          AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
+          AND sp.tglbuka IS NOT NULL
+          AND TRIM(sl.branch_id) = ANY(%s)
+          AND (
+              COALESCE(array_length(%s::date[], 1), 0) = 0
+              OR DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
+          )
+    )
+    SELECT
+        kdtk,
+        store_name,
+        branch_id,
+        store_type,
+        domain,
+        tglbuka,
+        periode_dipakai,
+        target_rab,
+        aktual_spd,
+        investasi,
+        is_opened,
+        is_over,
+        pct_under
+    FROM base
+    {extra_filter_sql}
+    ORDER BY is_opened DESC, is_over ASC, pct_under DESC, kdtk ASC;
+    """
+
+    rows_out = []
+    resolved_periode = periode_clean
+    cnt_over = 0
+    cnt_under = 0
+    cnt_not_opened = 0
+    sum_investasi = 0.0
+
+    with connections["master_toko_db"].cursor() as cursor:
+        cursor.execute(
+            query_drilldown,
+            [periode_clean, target_branches, bulan_go_clean, bulan_go_clean, *extra_params],
+        )
+        for r in cursor.fetchall():
+            kdtk, s_name, b_id, s_type, dom, tgl_buka, per_used, rab_v, act_v, inv_v, is_open, is_ov, pct_u = r
+            if per_used:
+                resolved_periode = per_used.strftime("%Y-%m-%d")
+
+            h_info = hier_by_cabang.get(b_id, {"SM": "-", "RLM": "-", "LOCAM": "-", "CABANG": b_id})
+            rab_f = float(rab_v or 0.0)
+            act_f = float(act_v or 0.0)
+            inv_f = float(inv_v) if inv_v is not None else None
+            if inv_f is not None:
+                sum_investasi += inv_f
+
+            if not is_open:
+                st_label = "NOT OPENED"
+                cnt_not_opened += 1
+            elif is_ov:
+                st_label = "OVER"
+                cnt_over += 1
+            else:
+                st_label = "UNDER"
+                cnt_under += 1
+
+            ach_pct = round((act_f * 100.0 / rab_f), 2) if rab_f > 0 else (100.0 if act_f > 0 else 0.0)
+
+            rows_out.append({
+                "kdtk": kdtk,
+                "store_name": s_name,
+                "branch_id": b_id,
+                "sm": h_info["SM"],
+                "rlm": h_info["RLM"],
+                "locam": h_info["LOCAM"],
+                "store_type": s_type,
+                "domain": dom,
+                "tglbuka": tgl_buka.strftime("%Y-%m-%d") if tgl_buka else None,
+                "spdrab": round(rab_f, 2),
+                "spd": round(act_f, 2),
+                "achievement_pct": ach_pct,
+                "pct_under": round(float(pct_u or 0.0), 2),
+                "status": st_label,
+                "investasi": round(inv_f, 2) if inv_f is not None else None,
+            })
+
+    return {
+        "source": source,
+        "granularity": mode,
+        "active_periode_spd": resolved_periode,
+        "modis": modis_clean or None,
+        "status": status_clean or None,
+        "under_bucket": bucket_clean or None,
+        "row_count": len(rows_out),
+        "summary": {
+            "over": cnt_over,
+            "under": cnt_under,
+            "not_opened": cnt_not_opened,
+            "total": len(rows_out),
+            "total_investasi": round(sum_investasi, 2),
+        },
+        "rows": rows_out,
+    }
+
+
 def get_resume_trend_pivot() -> dict:
-    """
-    Mengubah unpivoted table ResumePerformance menjadi struktur Chart + Tabel Pivot Jan-Dec
-    yang cocok 100% dengan TrendData di DashboardResumePage.tsx.
-    """
     qs = ResumePerformance.objects.order_by("periode")
     years_set = set()
     data_map = {}
@@ -575,9 +1393,6 @@ def get_resume_trend_pivot() -> dict:
 
 
 def get_resume_new_store_performance(allowed_branches: list[str] | None = None) -> dict:
-    """
-    Menghitung tabel Resume Performance New Store (Usia 1-6 Bulan) dari master_toko_db.
-    """
     if allowed_branches is not None and not allowed_branches:
         return {"spd_periode": None, "pnl_periode": None, "rows": [], "total": None}
 
@@ -695,70 +1510,166 @@ def get_resume_new_store_performance(allowed_branches: list[str] | None = None) 
     }
 
 
-def get_dashboard_breakdown_data(
+def get_dashboard_drilldown_stores_data(
     user: User,
+    source: str = "overview",
     periode_spd: str | None = None,
+    granularity: str = "monthly",
     bulan_go_list: list[str] | None = None,
+    sm_list: list[str] | None = None,
+    rlm_list: list[str] | None = None,
+    locam_list: list[str] | None = None,
+    cabang_list: list[str] | None = None,
+    store_type: str | None = None,
+    domain: str | None = None,
+    modis: str | None = None,
+    status: str | None = None,
+    under_bucket: str | None = None,
 ) -> dict:
     """
-    Agregasi performa New Store Reguler berdasarkan:
-    - Section 1: Tipe Toko (store_profile.store_type)
-    - Section 2: Domain (store_profile.domain)
-    Terbatas pada allowed_branches hasil resolusi RBAC user.
+    Mengembalikan daftar toko detail untuk halaman bersama DrilldownStoreListPage
+    dari konteks klik Overview, Breakdown (Tipe Toko, Domain, Investasi, Modis),
+    maupun Trend (Monthly & Weekly) dengan penegakan RBAC user.
     """
+    gran_clean = (granularity or "monthly").strip().lower()
+    if gran_clean not in ("monthly", "weekly"):
+        gran_clean = "monthly"
+
     scoped_rows, _ = resolve_hierarchy_rows(user)
-    allowed_branches = sorted({r["CABANG"] for r in scoped_rows if r["CABANG"]})
+    hierarchy_by_branch: dict[str, dict[str, str]] = {}
+    for r in scoped_rows:
+        cab = (r.get("CABANG") or "").strip().upper()
+        if cab:
+            hierarchy_by_branch[cab] = {
+                "SM": (r.get("SM") or "-").strip().upper(),
+                "RLM": (r.get("RLM") or "-").strip().upper(),
+                "LOCAM": (r.get("LOCAM") or "-").strip().upper(),
+                "CABANG": cab,
+            }
 
-    filter_options = get_filter_period_options(allowed_branches)
-    # Batasi opsi dropdown Bulan GO ke 12 bulan terakhir
-    bulan_go_12 = filter_options["bulan_go_options"][:12]
-    periode_options = filter_options["periode_options"]
+    sm_filter = set(normalize_str_list(sm_list))
+    rlm_filter = set(normalize_str_list(rlm_list))
+    locam_filter = set(normalize_str_list(locam_list))
+    cab_filter = set(normalize_str_list(cabang_list))
 
-    periode_clean = normalize_single_month(periode_spd)
+    target_branches = []
+    for cab, h in hierarchy_by_branch.items():
+        if sm_filter and h["SM"] not in sm_filter:
+            continue
+        if rlm_filter and h["RLM"] not in rlm_filter:
+            continue
+        if locam_filter and h["LOCAM"] not in locam_filter:
+            continue
+        if cab_filter and cab not in cab_filter:
+            continue
+        target_branches.append(cab)
+    target_branches.sort()
+
+    modis_clean = (modis or "").strip().upper() or None
+    status_clean = (status or "").strip().upper().replace(" ", "_") or None
+    bucket_clean = (under_bucket or "").strip().upper() or None
+    store_type_clean = (store_type or "").strip() or None
+    domain_clean = (domain or "").strip() or None
+
+    periode_clean = None
+    if periode_spd and str(periode_spd).strip():
+        raw_p = str(periode_spd).strip()[:10]
+        if gran_clean == "weekly":
+            periode_clean = datetime.strptime(raw_p, "%Y-%m-%d").date().strftime("%Y-%m-%d")
+        else:
+            periode_clean = normalize_single_month(raw_p)
+
     raw_bulan_go = [str(v).strip().upper() for v in (bulan_go_list or []) if str(v).strip()]
     is_all_bulan_go = "ALL" in raw_bulan_go
+    bulan_go_clean = [] if is_all_bulan_go else normalize_month_list(bulan_go_list)
 
-    if is_all_bulan_go:
-        bulan_go_clean = []
-    elif raw_bulan_go:
-        bulan_go_clean = normalize_month_list(bulan_go_list)
+    empty_resp = {
+        "source": source,
+        "granularity": gran_clean,
+        "active_periode_spd": periode_clean,
+        "modis": modis_clean,
+        "status": status_clean,
+        "under_bucket": bucket_clean,
+        "row_count": 0,
+        "summary": {
+            "over": 0,
+            "under": 0,
+            "not_opened": 0,
+            "total": 0,
+            "total_investasi": 0.0,
+        },
+        "rows": [],
+    }
+    if not target_branches:
+        return empty_resp
+
+    spd_table = "fact_spd_weekly" if gran_clean == "weekly" else "fact_spd_monthly"
+
+    if modis_clean == "DRY" and gran_clean == "monthly":
+        spd_expr = "COALESCE(spd.spd_dry, 0)"
+        rab_expr = "COALESCE(sp.spdrab_dry, 0)"
+    elif modis_clean == "COFFEE" and gran_clean == "monthly":
+        spd_expr = "COALESCE(spd.spd_coffee, 0)"
+        rab_expr = "COALESCE(sp.spdrab_coffee, 0)"
+    elif modis_clean in ("NON-COFFEE", "NON_COFFEE", "NONCOFFEE") and gran_clean == "monthly":
+        modis_clean = "NON-COFFEE"
+        spd_expr = "COALESCE(spd.spd_noncoffee, 0)"
+        rab_expr = "COALESCE(sp.spdrab_noncoffee, 0)"
     else:
-        # Default: rentang 6 bulan terakhir dari bulan tglbuka terbaru
-        bulan_go_clean = sorted(bulan_go_12[:6])
+        spd_expr = "COALESCE(spd.spd, 0)"
+        rab_expr = "COALESCE(sp.spdrab, 0)"
 
-    if not allowed_branches:
-        return {
-            "active_periode_spd": periode_clean or (periode_options[0] if periode_options else None),
-            "active_bulan_go": bulan_go_clean,
-            "is_all_bulan_go": is_all_bulan_go,
-            "periode_options": periode_options,
-            "bulan_go_options": bulan_go_12,
-            "by_store_type": {"rows": [], "total": None},
-            "by_domain": {"rows": [], "total": None},
-        }
+    over_cond = f"({spd_expr} >= {rab_expr})" if modis_clean else f"({spd_expr} > {rab_expr})"
 
-    query_breakdown = """
+    where_extra = []
+    extra_params: list = []
+
+    if store_type_clean:
+        where_extra.append("COALESCE(NULLIF(TRIM(sp.store_type), ''), 'UNDEFINED') = %s")
+        extra_params.append(store_type_clean)
+
+    if domain_clean:
+        where_extra.append("COALESCE(NULLIF(TRIM(sp.domain), ''), 'UNDEFINED') = %s")
+        extra_params.append(domain_clean)
+
+    extra_where_sql = ("AND " + " AND ".join(where_extra)) if where_extra else ""
+
+    sql = f"""
     WITH params AS (
-        SELECT
-            COALESCE(%s::date, (SELECT MAX(periode) FROM fact_spd_monthly)) AS target_spd_periode
+        SELECT COALESCE(%s::date, (SELECT MAX(periode) FROM {spd_table})) AS target_periode
     ),
-    toko_eval AS (
+    evaluated AS (
         SELECT
+            TRIM(sp.kdtk) AS kdtk,
+            COALESCE(NULLIF(TRIM(sp.store_name), ''), TRIM(sp.kdtk)) AS store_name,
+            TRIM(sl.branch_id) AS branch_id,
             COALESCE(NULLIF(TRIM(sp.store_type), ''), 'UNDEFINED') AS store_type,
             COALESCE(NULLIF(TRIM(sp.domain), ''), 'UNDEFINED') AS domain,
-            p.target_spd_periode AS periode_spd_dipakai,
-            CASE WHEN COALESCE(spd.spd, 0) > COALESCE(sp.spdrab, 0) THEN 1 ELSE 0 END AS is_over,
-            CASE WHEN COALESCE(spd.spd, 0) <= COALESCE(sp.spdrab, 0) THEN 1 ELSE 0 END AS is_under,
+            sp.tglbuka,
+            p.target_periode,
+            {rab_expr}::float8 AS spdrab_val,
+            {spd_expr}::float8 AS spd_val,
+            COALESCE(sp.nilai_investasi, 0)::float8 AS investasi_val,
             CASE
-                WHEN COALESCE(spd.spd, 0) > COALESCE(sp.spdrab, 0) THEN 0
-                WHEN COALESCE(sp.spdrab, 0) <= 0 THEN 100
-                ELSE ((COALESCE(sp.spdrab, 0) - COALESCE(spd.spd, 0)) / sp.spdrab) * 100.0
-            END AS pct_under
+                WHEN sp.tglbuka > p.target_periode THEN 0
+                ELSE 1
+            END AS is_opened,
+            CASE
+                WHEN sp.tglbuka > p.target_periode THEN 0
+                WHEN {over_cond} THEN 1
+                ELSE 0
+            END AS is_over,
+            CASE
+                WHEN sp.tglbuka > p.target_periode THEN 0
+                WHEN {over_cond} THEN 0.0
+                WHEN {rab_expr} <= 0 THEN 100.0
+                ELSE ((({rab_expr} - {spd_expr}) / {rab_expr}) * 100.0)::float8
+            END AS pct_under_val
         FROM store_profile sp
         JOIN store_location sl ON sp.loc_id = sl.loc_id
         CROSS JOIN params p
-        LEFT JOIN fact_spd_monthly spd
-            ON sp.kdtk = spd.kdtk AND spd.periode = p.target_spd_periode
+        LEFT JOIN {spd_table} spd
+            ON TRIM(sp.kdtk) = TRIM(spd.kdtk) AND spd.periode = p.target_periode
         WHERE sl.status = 'ACTIVE'
           AND sp.is_current = TRUE
           AND sp.store_format = 'REG'
@@ -769,115 +1680,138 @@ def get_dashboard_breakdown_data(
               COALESCE(array_length(%s::date[], 1), 0) = 0
               OR DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
           )
+          {extra_where_sql}
     )
     SELECT
-        'STORE_TYPE' AS dimension,
-        store_type AS label,
-        MAX(periode_spd_dipakai) AS periode_spd_dipakai,
-        SUM(is_over)::int AS over_cnt,
-        SUM(is_under)::int AS under_cnt,
-        COUNT(*)::int AS total_cnt,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under >= 0  AND pct_under <= 10)::int AS u_0_10,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 10  AND pct_under <= 20)::int AS u_10_20,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 20  AND pct_under <= 30)::int AS u_20_30,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 30  AND pct_under <= 40)::int AS u_30_40,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 40  AND pct_under <= 50)::int AS u_40_50,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 50)::int AS u_gt_50
-    FROM toko_eval
-    GROUP BY store_type
-
-    UNION ALL
-
-    SELECT
-        'DOMAIN' AS dimension,
-        domain AS label,
-        MAX(periode_spd_dipakai) AS periode_spd_dipakai,
-        SUM(is_over)::int AS over_cnt,
-        SUM(is_under)::int AS under_cnt,
-        COUNT(*)::int AS total_cnt,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under >= 0  AND pct_under <= 10)::int AS u_0_10,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 10  AND pct_under <= 20)::int AS u_10_20,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 20  AND pct_under <= 30)::int AS u_20_30,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 30  AND pct_under <= 40)::int AS u_30_40,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 40  AND pct_under <= 50)::int AS u_40_50,
-        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 50)::int AS u_gt_50
-    FROM toko_eval
-    GROUP BY domain;
+        kdtk,
+        store_name,
+        branch_id,
+        store_type,
+        domain,
+        tglbuka,
+        target_periode,
+        spdrab_val,
+        spd_val,
+        investasi_val,
+        is_opened,
+        is_over,
+        pct_under_val
+    FROM evaluated
+    ORDER BY branch_id ASC, kdtk ASC;
     """
 
-    raw_by_dim = {"STORE_TYPE": [], "DOMAIN": []}
+    query_params = [periode_clean, target_branches, bulan_go_clean, bulan_go_clean] + extra_params
+
+    rows_out = []
     resolved_periode = periode_clean
+    over_cnt = 0
+    under_cnt = 0
+    not_opened_cnt = 0
+    total_inv = 0.0
+
+    def _matches_bucket(pct_u: float, bucket: str) -> bool:
+        if bucket == "A":
+            return 0.0 <= pct_u <= 10.0
+        if bucket == "B":
+            return 10.0 < pct_u <= 20.0
+        if bucket == "C":
+            return 20.0 < pct_u <= 30.0
+        if bucket == "D":
+            return 30.0 < pct_u <= 40.0
+        if bucket == "E":
+            return 40.0 < pct_u <= 50.0
+        if bucket == "F":
+            return pct_u > 50.0
+        return True
 
     with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(
-            query_breakdown,
-            [periode_clean, allowed_branches, bulan_go_clean, bulan_go_clean],
-        )
-        for row in cursor.fetchall():
-            dim = row[0]
-            if row[2]:
-                resolved_periode = row[2].strftime("%Y-%m-%d")
-            raw_by_dim[dim].append({
-                "label": row[1],
-                "over": row[3] or 0,
-                "under": row[4] or 0,
-                "total": row[5] or 0,
-                "u_0_10": row[6] or 0,
-                "u_10_20": row[7] or 0,
-                "u_20_30": row[8] or 0,
-                "u_30_40": row[9] or 0,
-                "u_40_50": row[10] or 0,
-                "u_gt_50": row[11] or 0,
-            })
+        cursor.execute(sql, query_params)
+        for r in cursor.fetchall():
+            (
+                kdtk,
+                s_name,
+                b_id,
+                s_type,
+                dom,
+                tgl_buka,
+                target_p,
+                rab_v,
+                spd_v,
+                inv_v,
+                is_open,
+                is_ov,
+                pct_u,
+            ) = r
 
-    if not resolved_periode and periode_options:
-        resolved_periode = periode_options[0]
+            if target_p:
+                resolved_periode = target_p.strftime("%Y-%m-%d")
 
-    def format_dimension_table(items: list[dict]) -> dict:
-        tot = {
-            "label": "TOTAL",
-            "over": 0, "under": 0, "total": 0,
-            "u_0_10": 0, "u_10_20": 0, "u_20_30": 0,
-            "u_30_40": 0, "u_40_50": 0, "u_gt_50": 0,
-        }
-        for item in items:
-            pct_num = round((item["over"] * 100.0 / item["total"]), 2) if item["total"] > 0 else 0.0
-            item["pct_over_num"] = pct_num
-            item["pct_over"] = f"{pct_num:.2f}%"
-            for k in ("over", "under", "total", "u_0_10", "u_10_20", "u_20_30", "u_30_40", "u_40_50", "u_gt_50"):
-                tot[k] += item[k]
+            if not is_open:
+                row_status = "NOT OPENED"
+            elif is_ov:
+                row_status = "OVER"
+            else:
+                row_status = "UNDER"
 
-        items.sort(
-            key=lambda x: (
-                1 if x["total"] == 0 else 0,
-                x["pct_over_num"],
-                -x["total"],
-                x["label"],
+            if status_clean == "OVER" and row_status != "OVER":
+                continue
+            if status_clean == "UNDER" and row_status != "UNDER":
+                continue
+            if status_clean == "NOT_OPENED" and row_status != "NOT OPENED":
+                continue
+            if bucket_clean:
+                if row_status != "UNDER" or not _matches_bucket(float(pct_u or 0.0), bucket_clean):
+                    continue
+
+            cab_key = (b_id or "").strip().upper()
+            h = hierarchy_by_branch.get(cab_key, {"SM": "-", "RLM": "-", "LOCAM": "-"})
+            rab_f = float(rab_v or 0.0)
+            spd_f = float(spd_v or 0.0)
+            inv_f = float(inv_v or 0.0)
+            ach_pct = round((spd_f / rab_f) * 100.0, 2) if rab_f > 0 else 0.0
+
+            if row_status == "OVER":
+                over_cnt += 1
+            elif row_status == "UNDER":
+                under_cnt += 1
+            else:
+                not_opened_cnt += 1
+            total_inv += inv_f
+
+            rows_out.append(
+                {
+                    "kdtk": kdtk,
+                    "store_name": s_name,
+                    "branch_id": cab_key,
+                    "sm": h["SM"],
+                    "rlm": h["RLM"],
+                    "locam": h["LOCAM"],
+                    "store_type": s_type,
+                    "domain": dom,
+                    "tglbuka": tglbuka.strftime("%Y-%m-%d") if tgl_buka else None,
+                    "spdrab": rab_f,
+                    "spd": spd_f,
+                    "achievement_pct": ach_pct,
+                    "pct_under": round(float(pct_u or 0.0), 2),
+                    "status": row_status,
+                    "investasi": inv_f,
+                }
             )
-        )
-
-        for item in items:
-            del item["pct_over_num"]
-            for bcol in ("u_0_10", "u_10_20", "u_20_30", "u_30_40", "u_40_50", "u_gt_50"):
-                item[bcol] = "-" if item[bcol] == 0 else item[bcol]
-
-        tot_pct = round((tot["over"] * 100.0 / tot["total"]), 2) if tot["total"] > 0 else 0.0
-        tot["pct_over"] = f"{tot_pct:.2f}%"
-        for bcol in ("u_0_10", "u_10_20", "u_20_30", "u_30_40", "u_40_50", "u_gt_50"):
-            tot[bcol] = "-" if tot[bcol] == 0 else tot[bcol]
-
-        return {
-            "row_count": len(items),
-            "rows": items,
-            "total": tot,
-        }
 
     return {
+        "source": source,
+        "granularity": gran_clean,
         "active_periode_spd": resolved_periode,
-        "active_bulan_go": bulan_go_clean,
-        "is_all_bulan_go": is_all_bulan_go,
-        "periode_options": periode_options,
-        "bulan_go_options": bulan_go_12,
-        "by_store_type": format_dimension_table(raw_by_dim["STORE_TYPE"]),
-        "by_domain": format_dimension_table(raw_by_dim["DOMAIN"]),
+        "modis": modis_clean,
+        "status": status_clean,
+        "under_bucket": bucket_clean,
+        "row_count": len(rows_out),
+        "summary": {
+            "over": over_cnt,
+            "under": under_cnt,
+            "not_opened": not_opened_cnt,
+            "total": len(rows_out),
+            "total_investasi": total_inv,
+        },
+        "rows": rows_out,
     }

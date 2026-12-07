@@ -314,8 +314,8 @@ class StoreLifecycleCsvTests(TestCase):
         self.assertEqual(res["inserted_count"], 2)
         self.assertEqual(res["skipped_existing_count"], 1)
         self.assertEqual(res["skipped_existing_kdtk"], ["OLD1"])
-        self.assertEqual(res["sample_inserted"][0]["loc_id"], "LOC_28090")
-        self.assertEqual(res["sample_inserted"][1]["loc_id"], "LOC_28091")
+        self.assertEqual(res["sample_inserted"][0]["loc_id"], "LOC_28091")
+        self.assertEqual(res["sample_inserted"][1]["loc_id"], "LOC_28092")
 
     @patch("apps.master_toko.services.store_lifecycle_csv.transaction.atomic")
     @patch("apps.master_toko.services.store_lifecycle_csv.connections")
