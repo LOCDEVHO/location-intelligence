@@ -198,30 +198,27 @@ def _get_next_loc_id_generator(cursor):
         """
         SELECT
             COALESCE(
-                MAX(NULLIF(REGEXP_REPLACE(loc_id, '[^0-9]', '', 'g'), '')::BIGINT),
+                MAX(SUBSTRING(TRIM(loc_id) FROM '^LOC_([0-9]+)$')::BIGINT),
                 0
-            )
+            ),
+            COALESCE(MAX(LENGTH(SUBSTRING(TRIM(loc_id) FROM '^LOC_([0-9]+)$'))), 5)
         FROM store_location
+        WHERE TRIM(loc_id) ~ '^LOC_[0-9]+$'
         """
     )
-    max_num = cursor.fetchone()[0] or 0
-
-    cursor.execute("SELECT loc_id FROM store_location WHERE loc_id IS NOT NULL LIMIT 1")
-    sample = cursor.fetchone()
-    sample_id = str(sample[0]).strip() if sample and sample[0] else "LOC_00001"
-    match = re.match(r"^([^0-9]*)([0-9]+)$", sample_id)
-    if match:
-        prefix, digits = match.group(1), match.group(2)
-        pad_len = max(len(digits), 5)
-    else:
-        prefix, pad_len = "LOC_", 5
-
+    row = cursor.fetchone()
+    max_num = (row[0] if row else 0) or 0
+    pad_len = max(int((row[1] if row else 5) or 5), 5)
     counter = int(max_num)
 
     def next_id() -> str:
         nonlocal counter
-        counter += 1
-        return f"{prefix}{str(counter).zfill(pad_len)}"
+        while True:
+            counter += 1
+            candidate = f"LOC_{str(counter).zfill(pad_len)}"
+            cursor.execute("SELECT 1 FROM store_location WHERE TRIM(loc_id) = %s LIMIT 1", [candidate])
+            if cursor.fetchone() is None:
+                return candidate
 
     return next_id
 
@@ -279,6 +276,10 @@ def process_new_store_csv(
                 store_name = _clean_str(store_name_vals[i], uppercase=True)
 
                 if not kdtk or not branch_id or not store_name:
+                    skipped_invalid_rows += 1
+                    continue
+
+                if branch_id not in branch_lookup:
                     skipped_invalid_rows += 1
                     continue
 
