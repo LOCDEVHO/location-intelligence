@@ -100,9 +100,27 @@ def clean_date(val: Any) -> date | None:
     s = clean_str(val)
     if s is None:
         return None
-    parsed = pd.to_datetime(s, errors="coerce", dayfirst=True)
-    if pd.isna(parsed):
-        parsed = pd.to_datetime(s, errors="coerce")
+
+    # 1. Prioritaskan format ISO YYYY-MM-DD (atau YYYY/MM/DD, dengan/tanpa timestamp)
+    iso_match = re.match(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$", s)
+    if iso_match:
+        yr, mo, dy = int(iso_match.group(1)), int(iso_match.group(2)), int(iso_match.group(3))
+        try:
+            return date(yr, mo, dy)
+        except ValueError:
+            return None
+
+    # 2. Format lokal Indonesia DD/MM/YYYY atau DD-MM-YYYY
+    dmy_match = re.match(r"^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s].*)?$", s)
+    if dmy_match:
+        dy, mo, yr = int(dmy_match.group(1)), int(dmy_match.group(2)), int(dmy_match.group(3))
+        try:
+            return date(yr, mo, dy)
+        except ValueError:
+            return None
+
+    # 3. Fallback umum (mis. 12 Nov 2026) tanpa membalik YYYY-MM-DD
+    parsed = pd.to_datetime(s, errors="coerce", dayfirst=False)
     if pd.isna(parsed):
         return None
     return parsed.date()

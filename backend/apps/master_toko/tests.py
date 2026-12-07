@@ -291,6 +291,11 @@ class StoreLifecycleCsvTests(TestCase):
         ]
         mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
 
+        from apps.master_toko.services.csv_helpers import clean_date
+        from datetime import date
+        self.assertEqual(clean_date("2026-11-12"), date(2026, 11, 12))
+        self.assertEqual(clean_date("12/11/2026"), date(2026, 11, 12))
+
         csv_content = (
             "kdtk,branch_id,store_name,province,spdrab\n"
             "OLD1,BDG,TOKO LAMA SUDAH ADA,JAWA BARAT,10000000\n"
