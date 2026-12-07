@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   Info,
   UploadCloud,
+  X,
 } from 'lucide-react';
 import apiClient from '../../../api/client';
 
@@ -31,6 +32,14 @@ interface GenericStoreCsvUploaderProps {
   bannerText: string;
   submitLabel: string;
   groups: FieldGroup[];
+}
+
+interface UploadModalState {
+  open: boolean;
+  status: 'success' | 'error';
+  title: string;
+  message: string;
+  data?: any;
 }
 
 const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
@@ -62,6 +71,25 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<any | null>(null);
+  const [modal, setModal] = useState<UploadModalState>({
+    open: false,
+    status: 'success',
+    title: '',
+    message: '',
+  });
+
+  useEffect(() => {
+    if (!modal.open) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setModal((prev) => ({ ...prev, open: false }));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal.open]);
+
+  const closeModal = () => setModal((prev) => ({ ...prev, open: false }));
 
   const handleColChange = (key: string, val: string) => {
     setColMap((prev) => ({ ...prev, [key]: val.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) }));
@@ -73,14 +101,28 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
     setResult(null);
 
     if (!csvFile) {
-      setError('Silakan pilih file CSV terlebih dahulu.');
+      const msg = 'Silakan pilih file CSV terlebih dahulu.';
+      setError(msg);
+      setModal({
+        open: true,
+        status: 'error',
+        title: 'File CSV Belum Dipilih',
+        message: msg,
+      });
       return;
     }
 
     for (const g of groups) {
       for (const f of g.fields) {
         if (f.required && !colMap[f.key]?.trim()) {
-          setError(`Kolom wajib "${f.label}" harus diisi huruf kolom Excel-nya (mis. A, B, C).`);
+          const msg = `Kolom wajib "${f.label}" harus diisi huruf kolom Excel-nya (mis. A, B, C).`;
+          setError(msg);
+          setModal({
+            open: true,
+            status: 'error',
+            title: 'Pemetaan Kolom Belum Lengkap',
+            message: msg,
+          });
           return;
         }
       }
@@ -99,12 +141,19 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
         timeout: 180000,
       });
       setResult(res.data);
+      setModal({
+        open: true,
+        status: 'success',
+        title: 'Upload & Pemrosesan CSV Berhasil',
+        message: res.data?.detail || 'Data CSV berhasil diproses ke database.',
+        data: res.data,
+      });
     } catch (err: any) {
       console.error('Upload CSV Error:', err?.response?.status, err?.response?.data || err);
       const data = err?.response?.data;
       let msg = 'Gagal memproses file CSV.';
       if (typeof data === 'string' && data.trim()) {
-        msg = data.slice(0, 300);
+        msg = data.slice(0, 400);
       } else if (data?.detail) {
         msg = String(data.detail);
       } else if (data && typeof data === 'object') {
@@ -116,13 +165,247 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
         msg = `${msg} (${err.message})`;
       }
       setError(msg);
+      setModal({
+        open: true,
+        status: 'error',
+        title: 'Upload CSV Gagal Diproses',
+        message: msg,
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
+  const renderSummaryStats = (summary: any) => {
+    const skippedTotal =
+      (summary.skipped_existing_count ?? 0) +
+      (summary.not_found_count ?? 0) +
+      (summary.not_found_old_count ?? 0) +
+      (summary.skipped_invalid_rows ?? 0);
+
+    return (
+      <div className="space-y-3 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Total Baris CSV
+            </div>
+            <div className="text-base font-extrabold text-slate-900 mt-0.5">
+              {summary.rows_in_csv ?? 0}
+            </div>
+          </div>
+
+          {'inserted_count' in summary && (
+            <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
+                Toko Baru Ditambahkan
+              </div>
+              <div className="text-base font-extrabold text-emerald-800 mt-0.5">
+                {summary.inserted_count}
+              </div>
+            </div>
+          )}
+
+          {'updated_count' in summary && (
+            <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
+                Diubah ke INACTIVE
+              </div>
+              <div className="text-base font-extrabold text-emerald-800 mt-0.5">
+                {summary.updated_count}
+              </div>
+            </div>
+          )}
+
+          {'mutated_count' in summary && (
+            <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
+                Mutasi KDTK Berhasil
+              </div>
+              <div className="text-base font-extrabold text-emerald-800 mt-0.5">
+                {summary.mutated_count}
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-700">
+              Dilewati / Tidak Ditemukan
+            </div>
+            <div className="text-base font-extrabold text-amber-800 mt-0.5">{skippedTotal}</div>
+          </div>
+        </div>
+
+        {summary.sample_inserted?.length > 0 && (
+          <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 p-2.5 text-[11px] text-emerald-900">
+            <div className="font-bold mb-1">Contoh Toko Baru Tersimpan:</div>
+            <ul className="space-y-0.5 max-h-28 overflow-y-auto font-mono">
+              {summary.sample_inserted.map((item: any) => (
+                <li key={item.kdtk}>
+                  {item.kdtk} ({item.loc_id}) — {item.store_name}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {summary.sample_mutated?.length > 0 && (
+          <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 p-2.5 text-[11px] text-emerald-900">
+            <div className="font-bold mb-1">Contoh Mutasi KDTK Berhasil:</div>
+            <ul className="space-y-0.5 max-h-28 overflow-y-auto font-mono">
+              {summary.sample_mutated.map((item: any) => (
+                <li key={`${item.kdtk_old}-${item.kdtk_new}`}>
+                  {item.kdtk_old} → {item.kdtk_new} ({item.loc_id})
+                  {item.store_name ? ` — ${item.store_name}` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {summary.not_found_kdtk?.length > 0 && (
+          <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-900">
+            <span className="font-bold">KDTK tidak ditemukan ({summary.not_found_count}): </span>
+            <span className="font-mono">{summary.not_found_kdtk.join(', ')}</span>
+          </div>
+        )}
+
+        {summary.not_found_old_kdtk?.length > 0 && (
+          <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-900">
+            <span className="font-bold">
+              KDTK Lama tidak ditemukan ({summary.not_found_old_count}):{' '}
+            </span>
+            <span className="font-mono">{summary.not_found_old_kdtk.join(', ')}</span>
+          </div>
+        )}
+
+        {summary.skipped_existing_kdtk?.length > 0 && (
+          <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-900">
+            <span className="font-bold">
+              KDTK sudah ada / dilewati ({summary.skipped_existing_count}):{' '}
+            </span>
+            <span className="font-mono">{summary.skipped_existing_kdtk.join(', ')}</span>
+          </div>
+        )}
+
+        {summary.skipped_reasons?.length > 0 && (
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-700">
+            <div className="font-bold mb-1">Catatan Baris Dilewati:</div>
+            <ul className="list-disc pl-4 space-y-0.5 max-h-24 overflow-y-auto">
+              {summary.skipped_reasons.map((reason: string, idx: number) => (
+                <li key={idx}>{reason}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-5">
+      {/* Pop-Up Modal Notifikasi Sukses / Gagal */}
+      {modal.open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+          onClick={closeModal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="upload-result-modal-title"
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header Modal */}
+            <div
+              className={`px-5 py-4 flex items-start justify-between gap-3 border-b ${
+                modal.status === 'success'
+                  ? 'bg-emerald-50 border-emerald-200'
+                  : 'bg-red-50 border-red-200'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                {modal.status === 'success' ? (
+                  <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-5 h-5" />
+                  </div>
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                    <AlertCircle className="w-5 h-5" />
+                  </div>
+                )}
+                <div>
+                  <h3
+                    id="upload-result-modal-title"
+                    className={`text-sm md:text-base font-extrabold ${
+                      modal.status === 'success' ? 'text-emerald-950' : 'text-red-950'
+                    }`}
+                  >
+                    {modal.title}
+                  </h3>
+                  {csvFile && (
+                    <p className="text-[11px] text-slate-600 mt-0.5 truncate max-w-xs sm:max-w-sm">
+                      File: <span className="font-mono font-semibold">{csvFile.name}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeModal}
+                aria-label="Tutup notifikasi"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-black/5 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Isi Modal */}
+            <div className="p-5 space-y-4 max-h-[70vh] overflow-y-auto">
+              <div
+                className={`rounded-xl border p-3.5 text-xs leading-relaxed ${
+                  modal.status === 'success'
+                    ? 'bg-emerald-50/50 border-emerald-200 text-emerald-950 font-medium'
+                    : 'bg-red-50/60 border-red-200 text-red-800 font-medium break-words'
+                }`}
+              >
+                {modal.message}
+              </div>
+
+              {modal.status === 'success' && modal.data && renderSummaryStats(modal.data)}
+
+              {modal.status === 'error' && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-600 space-y-1">
+                  <div className="font-bold text-slate-800">Langkah Pemeriksaan Cepat:</div>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    <li>Pastikan huruf kolom Excel (A, B, C, ...) sesuai dengan header file CSV.</li>
+                    <li>Pastikan format tanggal pada file CSV menggunakan YYYY-MM-DD (mis. 2026-11-12).</li>
+                    <li>Pastikan seluruh KDTK yang direferensikan sudah terdaftar di Master Toko.</li>
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            {/* Footer Modal dengan Tombol Close */}
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end">
+              <button
+                type="button"
+                onClick={closeModal}
+                className={`h-9 px-5 rounded-lg text-xs font-bold text-white shadow-xs transition cursor-pointer ${
+                  modal.status === 'success'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-slate-800 hover:bg-slate-900'
+                }`}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5">
         <h2 className="text-base md:text-lg font-bold text-slate-900">{title}</h2>
         <p className="text-xs md:text-sm text-slate-500 mt-0.5">{subtitle}</p>
@@ -208,67 +491,45 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
         </div>
 
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-3.5 flex items-start gap-2.5 text-xs text-red-700">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+          <div className="rounded-lg border border-red-200 bg-red-50 p-3.5 flex items-start justify-between gap-2.5 text-xs text-red-700">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModal({ open: true, status: 'error', title: 'Detail Error Upload CSV', message: error })}
+              className="shrink-0 underline font-semibold hover:text-red-900 cursor-pointer"
+            >
+              Lihat Pop-up
+            </button>
           </div>
         )}
 
         {result && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 space-y-2 text-xs text-emerald-900">
-            <div className="flex items-center gap-2 font-bold text-sm text-emerald-800">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{result.detail}</span>
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 space-y-3 text-xs text-emerald-900">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-sm text-emerald-800">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{result.detail}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setModal({
+                    open: true,
+                    status: 'success',
+                    title: 'Ringkasan Upload CSV',
+                    message: result.detail,
+                    data: result,
+                  })
+                }
+                className="shrink-0 underline font-semibold text-emerald-800 hover:text-emerald-950 cursor-pointer"
+              >
+                Lihat Pop-up
+              </button>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-              <div className="bg-white/80 rounded p-2 border border-emerald-200">
-                <div className="text-[10px] text-slate-500 uppercase">Total Baris CSV</div>
-                <div className="font-bold text-slate-900">{result.rows_in_csv}</div>
-              </div>
-              {'inserted_count' in result && (
-                <div className="bg-white/80 rounded p-2 border border-emerald-200">
-                  <div className="text-[10px] text-slate-500 uppercase">Toko Baru Ditambahkan</div>
-                  <div className="font-bold text-emerald-700">{result.inserted_count}</div>
-                </div>
-              )}
-              {'updated_count' in result && (
-                <div className="bg-white/80 rounded p-2 border border-emerald-200">
-                  <div className="text-[10px] text-slate-500 uppercase">Status INACTIVE</div>
-                  <div className="font-bold text-emerald-700">{result.updated_count}</div>
-                </div>
-              )}
-              {'mutated_count' in result && (
-                <div className="bg-white/80 rounded p-2 border border-emerald-200">
-                  <div className="text-[10px] text-slate-500 uppercase">Mutasi Berhasil</div>
-                  <div className="font-bold text-emerald-700">{result.mutated_count}</div>
-                </div>
-              )}
-              <div className="bg-white/80 rounded p-2 border border-emerald-200">
-                <div className="text-[10px] text-slate-500 uppercase">Dilewati / Tidak Ditemukan</div>
-                <div className="font-bold text-amber-700">
-                  {(result.skipped_existing_count ?? 0) +
-                    (result.not_found_count ?? 0) +
-                    (result.not_found_old_count ?? 0) +
-                    (result.skipped_invalid_rows ?? 0)}
-                </div>
-              </div>
-            </div>
-
-            {result.not_found_kdtk?.length > 0 && (
-              <div className="text-[11px] text-amber-800 pt-1">
-                <span className="font-bold">KDTK tidak ditemukan:</span> {result.not_found_kdtk.join(', ')}
-              </div>
-            )}
-            {result.not_found_old_kdtk?.length > 0 && (
-              <div className="text-[11px] text-amber-800 pt-1">
-                <span className="font-bold">KDTK Lama tidak ditemukan:</span> {result.not_found_old_kdtk.join(', ')}
-              </div>
-            )}
-            {result.skipped_existing_kdtk?.length > 0 && (
-              <div className="text-[11px] text-amber-800 pt-1">
-                <span className="font-bold">KDTK sudah ada (dilewati):</span> {result.skipped_existing_kdtk.join(', ')}
-              </div>
-            )}
+            {renderSummaryStats(result)}
           </div>
         )}
 
