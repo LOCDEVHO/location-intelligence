@@ -99,7 +99,22 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
       });
       setResult(res.data);
     } catch (err: any) {
-      setError(err?.response?.data?.detail || 'Gagal memproses file CSV.');
+      console.error('Upload CSV Error:', err?.response?.status, err?.response?.data || err);
+      const data = err?.response?.data;
+      let msg = 'Gagal memproses file CSV.';
+      if (typeof data === 'string' && data.trim()) {
+        msg = data.slice(0, 300);
+      } else if (data?.detail) {
+        msg = String(data.detail);
+      } else if (data && typeof data === 'object') {
+        const fieldErrors = Object.entries(data)
+          .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+          .join(' | ');
+        if (fieldErrors) msg = fieldErrors;
+      } else if (err?.message) {
+        msg = `${msg} (${err.message})`;
+      }
+      setError(msg);
     } finally {
       setSubmitting(false);
     }
