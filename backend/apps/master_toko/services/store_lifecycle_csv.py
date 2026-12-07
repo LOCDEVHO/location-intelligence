@@ -1,8 +1,9 @@
 """
-Service bulk upload CSV untuk siklus hidup master toko pada master_toko_db:
-1. Toko Baru (auto-generate loc_id + insert store_location & store_profile)
-2. Toko Tutup Permanen (kdtk -> loc_id -> update store_location.status = 'INACTIVE')
-3. Mutasi / Pergantian KDTK (kdtk_old is_current=False -> kdtk_new is_current=True dengan pewarisan kolom NULL)
+ETL Service bulk upload CSV untuk siklus hidup master toko pada master_toko_db:
+- Tahap 1 (Extract)  : Baca CSV (auto delimiter) & buang baris kosong ekor Excel.
+- Tahap 2 (Validate) : Validasi kolom wajib & pemisahan baris invalid vs duplikat eksisting.
+- Tahap 3 (Transform): Coerce tipe data (int, decimal, date, lat/lon), resolve branch_id, & generate loc_id.
+- Tahap 4 (Load)     : Transaksi atomik ke store_location & store_profile.
 """
 from __future__ import annotations
 
@@ -78,9 +79,13 @@ DECIMAL_PROFILE_COLS = {
     "luas_parkir_m2",
 }
 DATE_PROFILE_COLS = {"tglbuka", "tglpkm", "tgltutup", "tokobaru", "tokotutup", "mutasiin", "mutasiout"}
+NULL_TOKENS = {"", "nan", "none", "null", "na", "n/a", "-", "–", "—"}
 
 
-def _read_csv_flexible(uploaded_file) -> pd.DataFrame:
+# ==============================================================================
+# TAHAP 1: EXTRACT (Baca CSV & Buang Baris Kosong Ekor Excel)
+# ==============================================================================
+def _extract_csv_dataframe(uploaded_file) -> pd.DataFrame:
     uploaded_file.seek(0)
     raw_bytes = uploaded_file.read()
     try:
@@ -101,7 +106,7 @@ def _read_csv_flexible(uploaded_file) -> pd.DataFrame:
             sep = "\t"
 
     uploaded_file.seek(0)
-    return pd.read_csv(
+    df = pd.read_csv(
         uploaded_file,
         sep=sep,
         dtype=str,
@@ -109,13 +114,29 @@ def _read_csv_flexible(uploaded_file) -> pd.DataFrame:
         encoding="utf-8-sig",
         encoding_errors="replace",
     )
+    if df.empty:
+        return df
+
+    # Simpan nomor baris asli di file CSV (baris 1 = header, data mulai baris 2)
+    df["_csv_row"] = range(2, len(df) + 2)
+
+    # Buang baris yang seluruh kolomnya kosong (ekor kosong hasil export Excel)
+    data_cols = [c for c in df.columns if c != "_csv_row"]
+    non_empty_mask = df[data_cols].apply(
+        lambda row: any(str(v).strip().lower() not in NULL_TOKENS for v in row),
+        axis=1,
+    )
+    return df[non_empty_mask].reset_index(drop=True)
 
 
+# ==============================================================================
+# TAHAP 2 & 3: CLEAN & TRANSFORM HELPERS
+# ==============================================================================
 def _clean_str(val: Any, uppercase: bool = False) -> str | None:
     if val is None:
         return None
     s = str(val).strip()
-    if not s or s.lower() in {"nan", "none", "null", "na", "n/a", "-"}:
+    if s.lower() in NULL_TOKENS:
         return None
     return s.upper() if uppercase else s
 
@@ -137,7 +158,14 @@ def _clean_decimal(val: Any) -> Decimal | None:
     s = _clean_str(val)
     if s is None:
         return None
-    s = s.replace("Rp", "").replace("rp", "").replace(" ", "")
+    s = (
+        s.replace("\u2212", "-")
+        .replace("\u2013", "-")
+        .replace("\u2014", "-")
+        .replace("Rp", "")
+        .replace("rp", "")
+        .replace(" ", "")
+    )
     if "," in s and "." in s:
         if s.rfind(",") > s.rfind("."):
             s = s.replace(".", "").replace(",", ".")
@@ -189,12 +217,13 @@ def _coerce_profile_field(col_name: str, raw_val: Any) -> Any:
 
 
 def _extract_col_series(df: pd.DataFrame, col_letter: str | None) -> list[str | None]:
+    data_col_count = len([c for c in df.columns if c != "_csv_row"])
     if not col_letter or not col_letter.strip():
         return [None] * len(df)
     idx = _excel_col_to_idx(col_letter)
-    if idx < 0 or idx >= df.shape[1]:
+    if idx < 0 or idx >= data_col_count:
         raise ValueError(
-            f"Huruf kolom '{col_letter.upper()}' (kolom ke-{idx + 1}) melebihi jumlah kolom CSV ({df.shape[1]} kolom)."
+            f"Huruf kolom '{col_letter.upper()}' (kolom ke-{idx + 1}) melebihi jumlah kolom CSV ({data_col_count} kolom)."
         )
     return df.iloc[:, idx].tolist()
 
@@ -271,15 +300,20 @@ def _build_branch_resolver(cursor) -> tuple[dict[str, str], dict[str, str]]:
     return resolver, branch_names
 
 
+# ==============================================================================
+# PIPELINE 1: UPLOAD TOKO BARU (Extract -> Validate -> Transform -> Load)
+# ==============================================================================
 def process_new_store_csv(
     uploaded_file,
     col_map: dict[str, str | None],
     user: User,
 ) -> dict:
-    df = _read_csv_flexible(uploaded_file)
+    # 1. EXTRACT
+    df = _extract_csv_dataframe(uploaded_file)
     if df.empty:
-        raise ValueError("File CSV kosong (tidak ada baris data di bawah header).")
+        raise ValueError("File CSV kosong (tidak ada baris data terisi di bawah header).")
 
+    csv_rows = df["_csv_row"].tolist()
     kdtk_vals = _extract_col_series(df, col_map.get("col_kdtk"))
     branch_vals = _extract_col_series(df, col_map.get("col_branch_id"))
     store_name_vals = _extract_col_series(df, col_map.get("col_store_name"))
@@ -300,6 +334,7 @@ def process_new_store_csv(
     skipped_reasons: list[str] = []
     skipped_invalid_rows = 0
 
+    # 2, 3, 4. VALIDATE -> TRANSFORM -> LOAD
     with transaction.atomic(using="master_toko_db"):
         with connections["master_toko_db"].cursor() as cursor:
             cursor.execute("SELECT TRIM(UPPER(kdtk)) FROM store_profile")
@@ -309,10 +344,14 @@ def process_new_store_csv(
             generate_loc_id = _get_next_loc_id_generator(cursor)
 
             for i in range(len(df)):
-                csv_row_num = i + 2
+                csv_row_num = csv_rows[i]
                 kdtk = _clean_str(kdtk_vals[i], uppercase=True)
                 raw_branch = _clean_str(branch_vals[i], uppercase=True)
                 store_name = _clean_str(store_name_vals[i], uppercase=True)
+
+                # Skip jika baris merupakan pengulangan header di tengah file
+                if kdtk and ("KDTK" in kdtk or kdtk in {"KODE_TOKO", "KODE TOKO"}):
+                    continue
 
                 if not kdtk or not raw_branch or not store_name:
                     skipped_invalid_rows += 1
@@ -325,7 +364,7 @@ def process_new_store_csv(
                 if len(kdtk) > 20:
                     raise ValueError(
                         f"Baris {csv_row_num}: nilai KDTK '{kdtk[:30]}...' terlalu panjang (>20 karakter). "
-                        f"Periksa huruf kolom KDTK atau pemisah (delimiter) CSV."
+                        f"Periksa pemetaan kolom KDTK."
                     )
 
                 canonical_branch_id = branch_resolver.get(raw_branch) or branch_resolver.get(
@@ -343,6 +382,7 @@ def process_new_store_csv(
                     skipped_existing_kdtk.append(kdtk)
                     continue
 
+                # TRANSFORM
                 loc_id = generate_loc_id()
                 province = _clean_str(loc_series["province"][i], uppercase=True)
                 regency = _clean_str(loc_series["regency"][i], uppercase=True)
@@ -350,6 +390,7 @@ def process_new_store_csv(
                 village = _clean_str(loc_series["village"][i], uppercase=True)
                 lat, lon = _parse_lat_lon(lat_series[i], lon_series[i])
 
+                # LOAD store_location
                 if lat is not None and lon is not None:
                     cursor.execute(
                         """
@@ -389,6 +430,7 @@ def process_new_store_csv(
                         [loc_id, canonical_branch_id, province, regency, district, village, user.nik, user.nik],
                     )
 
+                # TRANSFORM & LOAD store_profile
                 prof_payload: dict[str, Any] = {
                     "kdtk": kdtk,
                     "loc_id": loc_id,
@@ -417,8 +459,9 @@ def process_new_store_csv(
                 existing_kdtks.add(kdtk)
                 inserted_stores.append({"kdtk": kdtk, "loc_id": loc_id, "store_name": store_name})
 
-    if not inserted_stores and skipped_reasons:
-        raise ValueError("Tidak ada baris yang berhasil disimpan. Penyebab: " + " | ".join(skipped_reasons[:5]))
+    # Jika tidak ada toko baru masuk karena ada error validasi (bukan sekadar KDTK sudah ada)
+    if not inserted_stores and not skipped_existing_kdtk and skipped_reasons:
+        raise ValueError("Tidak ada baris yang valid. Penyebab: " + " | ".join(skipped_reasons[:5]))
 
     return {
         "rows_in_csv": len(df),
@@ -431,6 +474,9 @@ def process_new_store_csv(
     }
 
 
+# ==============================================================================
+# PIPELINE 2: UPLOAD TOKO TUTUP PERMANEN
+# ==============================================================================
 def process_close_store_csv(
     uploaded_file,
     col_kdtk: str,
@@ -438,9 +484,9 @@ def process_close_store_csv(
     col_tokotutup: str | None,
     user: User,
 ) -> dict:
-    df = _read_csv_flexible(uploaded_file)
+    df = _extract_csv_dataframe(uploaded_file)
     if df.empty:
-        raise ValueError("File CSV kosong (tidak ada baris data).")
+        raise ValueError("File CSV kosong (tidak ada baris data terisi).")
 
     kdtk_vals = _extract_col_series(df, col_kdtk)
     tgltutup_vals = _extract_col_series(df, col_tgltutup)
@@ -454,7 +500,7 @@ def process_close_store_csv(
         with connections["master_toko_db"].cursor() as cursor:
             for i in range(len(df)):
                 kdtk = _clean_str(kdtk_vals[i], uppercase=True)
-                if not kdtk:
+                if not kdtk or "KDTK" in kdtk:
                     skipped_invalid_rows += 1
                     continue
 
@@ -505,14 +551,17 @@ def process_close_store_csv(
     }
 
 
+# ==============================================================================
+# PIPELINE 3: UPLOAD MUTASI / PERGANTIAN KDTK
+# ==============================================================================
 def process_mutate_store_csv(
     uploaded_file,
     col_map: dict[str, str | None],
     user: User,
 ) -> dict:
-    df = _read_csv_flexible(uploaded_file)
+    df = _extract_csv_dataframe(uploaded_file)
     if df.empty:
-        raise ValueError("File CSV kosong (tidak ada baris data).")
+        raise ValueError("File CSV kosong (tidak ada baris data terisi).")
 
     old_kdtk_vals = _extract_col_series(df, col_map.get("col_kdtk_old"))
     new_kdtk_vals = _extract_col_series(df, col_map.get("col_kdtk_new"))
@@ -534,7 +583,7 @@ def process_mutate_store_csv(
                 kdtk_old = _clean_str(old_kdtk_vals[i], uppercase=True)
                 kdtk_new = _clean_str(new_kdtk_vals[i], uppercase=True)
 
-                if not kdtk_old or not kdtk_new or kdtk_old == kdtk_new:
+                if not kdtk_old or not kdtk_new or kdtk_old == kdtk_new or "KDTK" in kdtk_old:
                     skipped_invalid_rows += 1
                     continue
 
