@@ -185,6 +185,11 @@ class AdminStoreDetailUpdateAPIView(APIView):
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         if not updated:
             return Response(
@@ -238,6 +243,11 @@ class AdminSpdCsvUploadAPIView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
             return Response(
+                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as exc:
+            return Response(
                 {"detail": f"Gagal memproses CSV SPD: {exc}"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -283,6 +293,11 @@ class AdminSpdWeeklyCsvUploadAPIView(APIView):
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except Exception as exc:
             return Response(
                 {"detail": f"Gagal memproses CSV SPD Weekly: {exc}"},
@@ -332,6 +347,11 @@ class AdminPnlCsvUploadAPIView(APIView):
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except Exception as exc:
             return Response(
                 {"detail": f"Gagal memproses CSV P&L: {exc}"},
@@ -389,6 +409,11 @@ class AdminUploadNewStoreCsvAPIView(APIView):
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
 
 class AdminUploadCloseStoreCsvAPIView(APIView):
@@ -416,6 +441,11 @@ class AdminUploadCloseStoreCsvAPIView(APIView):
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
 
 class AdminUploadMutateStoreCsvAPIView(APIView):
@@ -442,3 +472,8 @@ class AdminUploadMutateStoreCsvAPIView(APIView):
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )

@@ -197,10 +197,7 @@ def _get_next_loc_id_generator(cursor):
     cursor.execute(
         """
         SELECT
-            COALESCE(
-                MAX(SUBSTRING(TRIM(loc_id) FROM '^LOC_([0-9]+)$')::BIGINT),
-                0
-            ),
+            COALESCE(MAX(SUBSTRING(TRIM(loc_id) FROM '^LOC_([0-9]+)$')::BIGINT), 0),
             COALESCE(MAX(LENGTH(SUBSTRING(TRIM(loc_id) FROM '^LOC_([0-9]+)$'))), 5)
         FROM store_location
         WHERE TRIM(loc_id) ~ '^LOC_[0-9]+$'
