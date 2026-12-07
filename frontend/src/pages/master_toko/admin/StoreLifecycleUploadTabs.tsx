@@ -96,6 +96,7 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
 
       const res = await apiClient.post(endpoint, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 180000,
       });
       setResult(res.data);
     } catch (err: any) {
@@ -127,7 +128,7 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
         <p className="text-xs md:text-sm text-slate-500 mt-0.5">{subtitle}</p>
 
         <div className="mt-3 rounded-lg bg-sky-50 border border-sky-200 p-3 flex items-start gap-2.5 text-xs text-sky-900">
-          <Info className="w-4 h-4 text-[#0066B3] shrink-0 mt-0.5" />
+          <Info className="w-4 h-4 text-brand-blue shrink-0 mt-0.5" />
           <span>{bannerText}</span>
         </div>
       </div>
@@ -138,9 +139,9 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
             File CSV Sumber <span className="text-red-600">*</span>
           </label>
-          <label className="flex items-center justify-between gap-3 rounded-lg border-2 border-dashed border-slate-300 hover:border-[#0066B3] bg-slate-50 px-4 py-3 cursor-pointer transition">
+          <label className="flex items-center justify-between gap-3 rounded-lg border-2 border-dashed border-slate-300 hover:border-brand-blue bg-slate-50 px-4 py-3 cursor-pointer transition">
             <div className="flex items-center gap-2.5 min-w-0">
-              <FileSpreadsheet className="w-5 h-5 text-[#0066B3] shrink-0" />
+              <FileSpreadsheet className="w-5 h-5 text-brand-blue shrink-0" />
               <span className="text-xs md:text-sm font-medium text-slate-700 truncate">
                 {csvFile ? csvFile.name : 'Pilih file .csv (separator koma atau titik koma)...'}
               </span>
@@ -195,7 +196,7 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
                           value={colMap[f.key] || ''}
                           onChange={(e) => handleColChange(f.key, e.target.value)}
                           placeholder={f.placeholder || 'Opsional'}
-                          className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-mono font-bold uppercase text-slate-800 placeholder:font-sans placeholder:font-normal placeholder:normal-case focus:border-[#0066B3] focus:outline-none"
+                          className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-mono font-bold uppercase text-slate-800 placeholder:font-sans placeholder:font-normal placeholder:normal-case focus:border-brand-blue focus:outline-none"
                         />
                       </div>
                     ))}
@@ -275,7 +276,7 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="h-10 inline-flex items-center gap-2 rounded-lg bg-[#0066B3] hover:bg-[#005291] disabled:opacity-50 px-5 text-xs font-bold text-white shadow-xs transition cursor-pointer"
+            className="h-10 inline-flex items-center gap-2 rounded-lg bg-brand-blue hover:bg-[#005291] disabled:opacity-50 px-5 text-xs font-bold text-white shadow-xs transition cursor-pointer"
           >
             <UploadCloud className="w-4 h-4" />
             <span>{submitting ? 'Memproses CSV...' : submitLabel}</span>
