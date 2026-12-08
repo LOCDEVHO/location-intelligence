@@ -1510,7 +1510,7 @@ def get_resume_new_store_performance(
               AND sp.tglbuka IS NOT NULL
               {branch_filter_sql}
             ORDER BY b_go DESC
-            LIMIT 12
+            LIMIT 24
         ) AS bulan_go_opts;
     """
 
@@ -1532,13 +1532,15 @@ def get_resume_new_store_performance(
     valid_pnl = clean_pnl if clean_pnl in pnl_periode_options else None
     valid_bulan_go = [b for b in clean_bulan_go if b in bulan_go_options]
 
+    effective_bulan_go = valid_bulan_go if valid_bulan_go else sorted(bulan_go_options[:6])
+
     bulan_go_filter_sql = ""
     query_params: list = [valid_spd, valid_pnl]
     if allowed_branches is not None:
         query_params.append(allowed_branches)
-    if valid_bulan_go:
+    if effective_bulan_go:
         bulan_go_filter_sql = "AND DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])"
-        query_params.append(valid_bulan_go)
+        query_params.append(effective_bulan_go)
 
     sql = f"""
     WITH ref AS (
@@ -1588,9 +1590,8 @@ def get_resume_new_store_performance(
         COUNT(*) FILTER (WHERE pnl_val IS NOT NULL AND spd > spdrab AND pnl_val < 0)::int AS k3,
         COUNT(*) FILTER (WHERE pnl_val IS NOT NULL AND spd <= spdrab AND pnl_val < 0)::int AS k4
     FROM base_stores
-    WHERE usia_bulan BETWEEN 1 AND 6
     GROUP BY open_month, usia_bulan
-    ORDER BY usia_bulan DESC, open_month ASC;
+    ORDER BY open_month ASC;
     """
 
     with connections["master_toko_db"].cursor() as cursor:
@@ -1633,7 +1634,7 @@ def get_resume_new_store_performance(
         # Hindari pembagian nol saat satu grup usia tidak memiliki toko pada salah satu metrik.
         row_dict = {
             "bulan_opening": open_m.strftime("%B %Y").upper(),
-            "usia_label": f"{usia} BULAN",
+            "usia_label": f"{usia} BULAN" if usia >= 1 else "BELUM BUKA",
             "spd_over": s_over,
             "spd_under": s_under,
             "spd_total": s_tot,
