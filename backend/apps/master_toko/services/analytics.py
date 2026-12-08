@@ -188,7 +188,11 @@ def get_filter_period_options(allowed_branches: list[str]) -> dict:
             JOIN store_location sl ON sp.loc_id = sl.loc_id
             WHERE sl.status = 'ACTIVE'
               AND sp.is_current = TRUE
-              AND sp.store_format = 'REG'
+              AND (
+                  UPPER(TRIM(COALESCE(sp.store_format, ''))) = 'REG'
+                  OR sp.store_format IS NULL
+                  OR TRIM(sp.store_format) = ''
+              )
               AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
               AND sp.tglbuka IS NOT NULL
               AND TRIM(sl.branch_id) = ANY(%s)
