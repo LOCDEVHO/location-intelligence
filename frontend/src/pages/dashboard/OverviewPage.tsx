@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Filter, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import apiClient from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { LoadingModal } from '../../components/layout/LoadingModal';
@@ -55,14 +56,13 @@ const formatMonthLabel = (isoDate: string) => {
 
 export const OverviewPage: React.FC = () => {
   const { user, isLoading: authLoading } = useAuth();
+  const navigate = useNavigate();
   const [data, setData] = useState<OverviewResponse | null>(null);
 
-  // Draft filter states (berubah saat user memilih di UI, dieksekusi saat klik tombol Filter)
   const [draftPeriode, setDraftPeriode] = useState<string>('');
   const [draftBulanGo, setDraftBulanGo] = useState<string[]>([]);
   const [draftAllBulanGo, setDraftAllBulanGo] = useState<boolean>(false);
 
-  // Applied filter states (yang sedang aktif ditampilkan di tabel)
   const [appliedBulanGo, setAppliedBulanGo] = useState<string[]>([]);
   const [appliedAllBulanGo, setAppliedAllBulanGo] = useState<boolean>(false);
 
@@ -72,7 +72,6 @@ export const OverviewPage: React.FC = () => {
 
   const dropdownRef = useRef<HTMLDivElement | null>(null);
 
-  // Tutup dropdown saat klik di luar area dropdown atau tekan Escape
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
@@ -133,7 +132,6 @@ export const OverviewPage: React.FC = () => {
     []
   );
 
-  // Tunggu sampai AuthContext selesai memastikan token siap sebelum memanggil API
   useEffect(() => {
     if (!authLoading && user) {
       fetchOverview();
@@ -156,6 +154,55 @@ export const OverviewPage: React.FC = () => {
   const handleApplyFilter = () => {
     setDropdownOpen(false);
     fetchOverview(draftPeriode, draftBulanGo, draftAllBulanGo);
+  };
+
+  const openDrilldown = (
+    row: OverviewRow | null,
+    opts: { status?: 'OVER' | 'UNDER'; underBucket?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' } = {}
+  ) => {
+    const params = new URLSearchParams();
+    params.set('source', 'overview');
+    params.set('return_to', '/dashboard/overview');
+    if (data?.active_periode_spd) params.set('periode_spd', data.active_periode_spd);
+
+    if (appliedAllBulanGo) {
+      params.append('bulan_go', 'ALL');
+    } else {
+      appliedBulanGo.forEach((b) => params.append('bulan_go', b));
+    }
+
+    if (row) {
+      if (row.SM && row.SM !== '-') params.append('sm', row.SM);
+      if (row.RLM && row.RLM !== '-') params.append('rlm', row.RLM);
+      if (row.LOCAM && row.LOCAM !== '-') params.append('locam', row.LOCAM);
+      if (row.CABANG && row.CABANG !== '-') params.append('cabang', row.CABANG);
+    }
+
+    if (opts.status) params.set('status', opts.status);
+    if (opts.underBucket) params.set('under_bucket', opts.underBucket);
+
+    navigate(`/dashboard/drilldown?${params.toString()}`);
+  };
+
+  const renderClickableCell = (
+    val: number | string,
+    onClick: () => void,
+    extraClass = ''
+  ) => {
+    const num = typeof val === 'number' ? val : Number(val);
+    if (!num || Number.isNaN(num) || num <= 0) {
+      return <span>{val}</span>;
+    }
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`underline decoration-dotted underline-offset-2 hover:opacity-75 cursor-pointer font-bold ${extraClass}`}
+        title="Klik untuk melihat daftar toko"
+      >
+        {val}
+      </button>
+    );
   };
 
   const bulanGoButtonLabel = draftAllBulanGo
@@ -182,13 +229,11 @@ export const OverviewPage: React.FC = () => {
               Dashboard — Overview
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Pencapaian SPD vs SPDRAB New Store Reguler per Level Hierarki
+              Pencapaian SPD vs SPDRAB New Store Reguler per Level Hierarki (klik angka untuk drilldown toko)
             </p>
           </div>
 
-          {/* Urutan Filter: 1. Bulan GO -> 2. Periode SPD -> 3. Tombol Filter */}
           <div className="flex flex-wrap items-end gap-3">
-            {/* 1. Multi-Select Bulan GO (12 Bulan Terakhir, Default 6 Bulan Terakhir) */}
             <div ref={dropdownRef} className="relative flex flex-col">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                 Bulan GO
@@ -250,7 +295,6 @@ export const OverviewPage: React.FC = () => {
               )}
             </div>
 
-            {/* 2. Single-Select Periode SPD (Default Periode Terakhir SPD) */}
             <div className="flex flex-col">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                 Periode SPD
@@ -268,7 +312,6 @@ export const OverviewPage: React.FC = () => {
               </select>
             </div>
 
-            {/* 3. Tombol Filter */}
             <button
               type="button"
               onClick={handleApplyFilter}
@@ -280,7 +323,6 @@ export const OverviewPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Informasi Filter yang Sedang Aktif Diterapkan */}
         <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-slate-100">
           <span className="text-xs text-slate-500 mr-1">Filter Aktif:</span>
           {data?.active_periode_spd && (
@@ -409,31 +451,31 @@ export const OverviewPage: React.FC = () => {
                       </td>
                     ))}
                     <td className="px-3 py-2 text-right font-semibold text-emerald-700 border-r border-slate-200">
-                      {row.over}
+                      {renderClickableCell(row.over, () => openDrilldown(row, { status: 'OVER' }))}
                     </td>
                     <td className="px-3 py-2 text-right font-semibold text-red-600 border-r border-slate-200">
-                      {row.under}
+                      {renderClickableCell(row.under, () => openDrilldown(row, { status: 'UNDER' }))}
                     </td>
                     <td className="px-3 py-2 text-right font-bold text-slate-900 border-r border-slate-200">
-                      {row.total}
+                      {renderClickableCell(row.total, () => openDrilldown(row))}
                     </td>
                     <td style={UNDER_BUCKET_STYLES.A} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
-                      {row.u_0_10}
+                      {renderClickableCell(row.u_0_10, () => openDrilldown(row, { underBucket: 'A' }))}
                     </td>
                     <td style={UNDER_BUCKET_STYLES.B} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
-                      {row.u_10_20}
+                      {renderClickableCell(row.u_10_20, () => openDrilldown(row, { underBucket: 'B' }))}
                     </td>
                     <td style={UNDER_BUCKET_STYLES.C} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
-                      {row.u_20_30}
+                      {renderClickableCell(row.u_20_30, () => openDrilldown(row, { underBucket: 'C' }))}
                     </td>
                     <td style={UNDER_BUCKET_STYLES.D} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
-                      {row.u_30_40}
+                      {renderClickableCell(row.u_30_40, () => openDrilldown(row, { underBucket: 'D' }))}
                     </td>
                     <td style={UNDER_BUCKET_STYLES.E} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
-                      {row.u_40_50}
+                      {renderClickableCell(row.u_40_50, () => openDrilldown(row, { underBucket: 'E' }))}
                     </td>
                     <td style={UNDER_BUCKET_STYLES.F} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
-                      {row.u_gt_50}
+                      {renderClickableCell(row.u_gt_50, () => openDrilldown(row, { underBucket: 'F' }))}
                     </td>
                     <td className="px-3 py-2 text-right font-bold text-slate-900 bg-slate-50/50">
                       {row.pct_over}
@@ -450,31 +492,31 @@ export const OverviewPage: React.FC = () => {
                     TOTAL {tbl.level === 'CABANG' ? 'CABANG' : tbl.level}
                   </td>
                   <td className="px-3 py-2 text-right text-emerald-700 border-r border-slate-200">
-                    {tbl.total.over}
+                    {renderClickableCell(tbl.total.over, () => openDrilldown(null, { status: 'OVER' }))}
                   </td>
                   <td className="px-3 py-2 text-right text-red-700 border-r border-slate-200">
-                    {tbl.total.under}
+                    {renderClickableCell(tbl.total.under, () => openDrilldown(null, { status: 'UNDER' }))}
                   </td>
                   <td className="px-3 py-2 text-right border-r border-slate-200">
-                    {tbl.total.total}
+                    {renderClickableCell(tbl.total.total, () => openDrilldown(null))}
                   </td>
                   <td style={UNDER_BUCKET_STYLES.A} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
-                    {tbl.total.u_0_10}
+                    {renderClickableCell(tbl.total.u_0_10, () => openDrilldown(null, { underBucket: 'A' }))}
                   </td>
                   <td style={UNDER_BUCKET_STYLES.B} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
-                    {tbl.total.u_10_20}
+                    {renderClickableCell(tbl.total.u_10_20, () => openDrilldown(null, { underBucket: 'B' }))}
                   </td>
                   <td style={UNDER_BUCKET_STYLES.C} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
-                    {tbl.total.u_20_30}
+                    {renderClickableCell(tbl.total.u_20_30, () => openDrilldown(null, { underBucket: 'C' }))}
                   </td>
                   <td style={UNDER_BUCKET_STYLES.D} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
-                    {tbl.total.u_30_40}
+                    {renderClickableCell(tbl.total.u_30_40, () => openDrilldown(null, { underBucket: 'D' }))}
                   </td>
                   <td style={UNDER_BUCKET_STYLES.E} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
-                    {tbl.total.u_40_50}
+                    {renderClickableCell(tbl.total.u_40_50, () => openDrilldown(null, { underBucket: 'E' }))}
                   </td>
                   <td style={UNDER_BUCKET_STYLES.F} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
-                    {tbl.total.u_gt_50}
+                    {renderClickableCell(tbl.total.u_gt_50, () => openDrilldown(null, { underBucket: 'F' }))}
                   </td>
                   <td className="px-3 py-2 text-right bg-emerald-50/70 text-emerald-900">
                     {tbl.total.pct_over}

@@ -12,6 +12,7 @@ import { EbtPivotPage } from './pages/buka_toko/EbtPivotPage';
 import { EbtMonthlyPivotPage } from './pages/buka_toko/EbtMonthlyPivotPage';
 import { UnderMaintenancePage } from './pages/common/UnderMaintenancePage';
 import { BreakdownPage } from './pages/dashboard/BreakdownPage';
+import { DrilldownStoreListPage } from './pages/dashboard/DrilldownStoreListPage';
 import { DashboardResumePage } from './pages/dashboard/DashboardResumePage';
 import { OverviewPage } from './pages/dashboard/OverviewPage';
 import { TrendPage } from './pages/dashboard/TrendPage';
@@ -78,6 +79,7 @@ export function App() {
               <Route path="/dashboard/overview" element={<OverviewPage />} />
               <Route path="/dashboard/breakdown" element={<BreakdownPage />} />
               <Route path="/dashboard/trend" element={<TrendPage />} />
+              <Route path="/dashboard/drilldown" element={<DrilldownStoreListPage />} />
 
               {/* Menu / Buka Toko (Visibility: All — Scope Hierarki) */}
               <Route path="/buka-toko" element={<Navigate to="/buka-toko/ebt" replace />} />

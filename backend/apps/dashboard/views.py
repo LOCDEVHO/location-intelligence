@@ -1,5 +1,6 @@
 from apps.dashboard.api_views import (
     DashboardBreakdownAPIView,
+    DashboardDrilldownStoresAPIView,
     DashboardOverviewAPIView,
     DashboardResumeAPIView,
     DashboardTrendAPIView,
@@ -10,4 +11,5 @@ __all__ = [
     "DashboardOverviewAPIView",
     "DashboardTrendAPIView",
     "DashboardBreakdownAPIView",
+    "DashboardDrilldownStoresAPIView",
 ]

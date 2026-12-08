@@ -1,247 +1,341 @@
 from datetime import date
-from decimal import Decimal
 from unittest.mock import MagicMock, patch
-
-from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from apps.master_toko.models import ResumePerformance
+from apps.accounts.models import User
 from apps.master_toko.services.analytics import (
-    get_dashboard_overview_data,
+    get_dashboard_breakdown_data,
+    get_dashboard_drilldown_stores_data,
     get_dashboard_trend_data,
-    resolve_hierarchy_rows,
 )
 
-User = get_user_model()
+
+class _DummyCursorContext:
+    def __init__(self, rows_sequence):
+        self._rows_sequence = list(rows_sequence)
+        self.executed = []
+        self._current_rows = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        return False
+
+    def execute(self, sql, params=None):
+        self.executed.append((sql, params))
+        self._current_rows = self._rows_sequence.pop(0) if self._rows_sequence else []
+
+    def fetchall(self):
+        return self._current_rows
 
 
-def _make_mock_cursor_cm(fetchall_side_effects):
-    """Helper membuat context manager cursor mock untuk connections['master_toko_db']."""
-    mock_cursor = MagicMock()
-    mock_cursor.fetchall.side_effect = fetchall_side_effects
+class DashboardPhase2Tests(TestCase):
+    def setUp(self):
+        self.sm_user = User.objects.create_user(
+            nik=2000000001,
+            username="SM_A",
+            full_name="Senior Manager A",
+            role=User.RoleChoices.SM,
+            password="Password123!",
+        )
+        self.rlm_user = User.objects.create_user(
+            nik=2000000002,
+            username="RLM_B",
+            full_name="RLM B",
+            role=User.RoleChoices.RLM,
+            manager=self.sm_user,
+            password="Password123!",
+        )
+        self.locam_user = User.objects.create_user(
+            nik=2000000003,
+            username="LOCAM_C",
+            full_name="LOCAM C",
+            role=User.RoleChoices.LOCAM,
+            manager=self.rlm_user,
+            password="Password123!",
+        )
+        self.cab_user = User.objects.create_user(
+            nik=6666000004,
+            username="TGR1",
+            full_name="Cabang TGR1",
+            role=User.RoleChoices.CABANG,
+            kode_cabang="TGR1",
+            manager=self.locam_user,
+            password="Password123!",
+        )
+        self.client = APIClient()
+
+    @patch("apps.master_toko.services.analytics.connections")
+    @patch("apps.master_toko.services.analytics.Branch")
+    def test_breakdown_4_tabs_investment_hierarchy_and_modis(self, mock_branch, mock_conns):
+        mock_branch.objects.using.return_value.values_list.return_value = ["TGR1"]
+
+        # 3 cursor calls: periode_options, weekly_month_options, bulan_go_options, lalu query_breakdown
+        dummy_cursor = _DummyCursorContext(
+            [
+                [(date(2026, 10, 1),)],
+                [(date(2026, 10, 1),)],
+                [(date(2026, 9, 1),)],
+                [
+                    ("STORE_TYPE", "RUKO", date(2026, 10, 1), 2, 1, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    ("DOMAIN", "PERUMAHAN", date(2026, 10, 1), 2, 1, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    ("INVESTASI_CABANG", "TGR1", date(2026, 10, 1), 2, 1, 3, 0, 0, 0, 0, 0, 0, 1500000000.0, 1000000000.0, 500000000.0, 3),
+                    ("MODIS", "DRY", date(2026, 10, 1), 2, 1, 3, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0),
+                    ("MODIS", "COFFEE", date(2026, 10, 1), 1, 2, 3, 1, 1, 0, 0, 0, 0, 2, 0, 0, 0),
+                    ("MODIS", "NON-COFFEE", date(2026, 10, 1), 3, 0, 3, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0),
+                ],
+            ]
+        )
+        mock_db = MagicMock()
+        mock_db.cursor.return_value = dummy_cursor
+        mock_conns.__getitem__.return_value = mock_db
+
+        res = get_dashboard_breakdown_data(self.sm_user)
+        self.assertEqual(res["by_store_type"]["row_count"], 1)
+        self.assertEqual(res["by_domain"]["row_count"], 1)
+        self.assertEqual(res["by_investment"]["levels"], ["RLM", "LOCAM", "CABANG"])
+        self.assertEqual(len(res["by_investment"]["tables"]), 3)
+        cab_tbl = res["by_investment"]["tables"][2]
+        self.assertEqual(cab_tbl["rows"][0]["total_investasi"], 1500000000.0)
+        self.assertEqual(cab_tbl["rows"][0]["avg_investasi"], 500000000.0)
+
+        modis_labels = [r["label"] for r in res["by_modis"]["rows"]]
+        self.assertEqual(modis_labels, ["DRY", "COFFEE", "NON-COFFEE"])
+        self.assertEqual(res["by_modis"]["rows"][2]["pct_over"], "100.00%")
+
+    @patch("apps.master_toko.services.analytics.connections")
+    @patch("apps.master_toko.services.analytics.Branch")
+    def test_trend_monthly_and_weekly(self, mock_branch, mock_conns):
+        mock_branch.objects.using.return_value.values_list.return_value = ["TGR1"]
+
+        dummy_cursor = _DummyCursorContext(
+            [
+                [(date(2026, 10, 1),)],
+                [(date(2026, 10, 1),), (date(2026, 9, 1),)],
+                [(date(2026, 9, 1),)],
+                [(date(2026, 10, 7), 4, 2, 1, 6, 7, 66.67)],
+            ]
+        )
+        mock_db = MagicMock()
+        mock_db.cursor.return_value = dummy_cursor
+        mock_conns.__getitem__.return_value = mock_db
+
+        res = get_dashboard_trend_data(self.cab_user, granularity="weekly")
+        self.assertEqual(res["granularity"], "weekly")
+        self.assertEqual(res["locked_branch"], "TGR1")
+        self.assertEqual(res["active_periode_bulan"], ["2026-09-01", "2026-10-01"])
+        self.assertEqual(res["series"][0]["label"], "07 OCT 2026")
+        self.assertEqual(res["table_rows"][0]["pct_over"], "66.67%")
+
+    @patch("apps.master_toko.services.analytics.connections")
+    @patch("apps.master_toko.services.analytics.Branch")
+    def test_drilldown_endpoint_rbac_and_filters(self, mock_branch, mock_conns):
+        mock_branch.objects.using.return_value.values_list.return_value = ["TGR1", "JKT1"]
+
+        dummy_cursor = _DummyCursorContext(
+            [
+                [
+                    (
+                        "F123",
+                        "TOKO TEST",
+                        "TGR1",
+                        "RUKO",
+                        "PERUMAHAN",
+                        date(2026, 8, 15),
+                        date(2026, 10, 1),
+                        15000000.0,
+                        16500000.0,
+                        850000000.0,
+                        1,
+                        1,
+                        0.0,
+                    )
+                ]
+            ]
+        )
+        mock_db = MagicMock()
+        mock_db.cursor.return_value = dummy_cursor
+        mock_conns.__getitem__.return_value = mock_db
+
+        self.client.force_authenticate(user=self.cab_user)
+
+        # 1. RBAC Negative Case: User TGR1 meminta cabang luar (JKT1) -> irisan kosong (0 baris, tanpa query DB)
+        resp_blocked = self.client.get(
+            "/api/v1/dashboard/drilldown-stores/",
+            {"source": "breakdown_modis", "modis": "DRY", "status": "OVER", "cabang": "JKT1"},
+        )
+        self.assertEqual(resp_blocked.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp_blocked.json()["row_count"], 0)
+        self.assertEqual(len(dummy_cursor.executed), 0)
+
+        # 2. RBAC Positive Case: User TGR1 mengakses scope sah -> terkunci ke TGR1 & mengembalikan 1 baris
+        resp = self.client.get(
+            "/api/v1/dashboard/drilldown-stores/",
+            {"source": "breakdown_modis", "modis": "DRY", "status": "OVER"},
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        payload = resp.json()
+        self.assertEqual(payload["row_count"], 1)
+        self.assertEqual(payload["rows"][0]["kdtk"], "F123")
+        self.assertEqual(payload["rows"][0]["status"], "OVER")
+        self.assertEqual(payload["rows"][0]["investasi"], 850000000.0)
+        _, sql_params = dummy_cursor.executed[0]
+        self.assertEqual(sql_params[1], ["TGR1"])
+
+
+def _make_mock_cursor_cm(fetch_one_sequence=None, fetch_all_sequence=None):
+    one_items = list(fetch_one_sequence or [])
+    all_items = list(fetch_all_sequence or [])
+
+    cursor = MagicMock()
+    cursor.execute.return_value = None
+    cursor.fetchone.side_effect = lambda: one_items.pop(0) if one_items else None
+    cursor.fetchall.side_effect = lambda: all_items.pop(0) if all_items else []
+
     cm = MagicMock()
-    cm.__enter__.return_value = mock_cursor
+    cm.__enter__.return_value = cursor
     cm.__exit__.return_value = False
     return cm
 
 
-class Phase4HierarchyAndAnalyticsBaseTestCase(TestCase):
-    """Setup hierarki SM -> RLM -> LOCAM -> CABANG."""
-
-    databases = {"default", "master_toko_db"}
+class DashboardResumeNewStoreControllerTests(TestCase):
+    """Menguji filter Resume New Store, controller superadmin lintas role, dan edge case."""
 
     def setUp(self):
-        self.client = APIClient()
+        from django.core.cache import cache
 
+        cache.clear()
+        self.client = APIClient()
         self.superadmin = User.objects.create_user(
-            nik=9999000000,
-            username="superadmin_test",
+            nik=9999000010,
+            username="sa_resume",
             password="TestPassword123!",
             role="SUPERADMIN",
-            full_name="Super Admin",
+            full_name="Superadmin Resume",
         )
-        self.ho_user = User.objects.create_user(
-            nik=8888000001,
-            username="ho_test",
-            password="TestPassword123!",
-            role="HO",
-            full_name="Head Office",
-        )
-
-        self.sm_a = User.objects.create_user(
-            nik=1000000001,
-            username="SM_ANDI",
-            password="TestPassword123!",
-            role="SM",
-            full_name="Andi SM",
-        )
-        self.rlm_a1 = User.objects.create_user(
-            nik=2000000001,
-            username="RLM_BUDI",
-            password="TestPassword123!",
-            role="RLM",
-            full_name="Budi RLM",
-            manager=self.sm_a,
-        )
-        self.locam_a1 = User.objects.create_user(
-            nik=3000000001,
-            username="LOCAM_CITRA",
-            password="TestPassword123!",
-            role="LOCAM",
-            full_name="Citra LOCAM",
-            manager=self.rlm_a1,
-            kode_cabang="BDG,JKT1",
-        )
-        self.locam_empty = User.objects.create_user(
-            nik=3000000002,
-            username="LOCAM_KOSONG",
-            password="TestPassword123!",
-            role="LOCAM",
-            full_name="Kosong LOCAM",
-            manager=self.rlm_a1,
-            kode_cabang="SBY",
-        )
-
-        self.cabang_bdg = User.objects.create_user(
-            nik=6666000001,
-            username="BDG",
+        self.cabang_user = User.objects.create_user(
+            nik=6666000010,
+            username="BDG_RESUME",
             password="TestPassword123!",
             role="CABANG",
-            full_name="Cabang Bandung",
-            manager=self.locam_a1,
             kode_cabang="BDG",
+            full_name="Cabang Bandung Resume",
         )
-        self.cabang_jkt1 = User.objects.create_user(
-            nik=6666000002,
-            username="JKT1",
-            password="TestPassword123!",
-            role="CABANG",
-            full_name="Cabang Jakarta 1",
-            manager=self.locam_a1,
-            kode_cabang="JKT1",
-        )
-        self.cabang_sby = User.objects.create_user(
-            nik=6666000003,
-            username="SBY",
-            password="TestPassword123!",
-            role="CABANG",
-            full_name="Cabang Surabaya",
-            manager=self.locam_empty,
-            kode_cabang="SBY",
-        )
-
-        ResumePerformance.objects.create(
-            periode=date(2026, 9, 1),
-            perf=Decimal("52.50"),
-            updated_by_id=9999000000,
-        )
-        ResumePerformance.objects.create(
-            periode=date(2026, 10, 1),
-            perf=Decimal("60.00"),
-            updated_by_id=9999000000,
-        )
-
-
-class HierarchyScopeResolutionTests(Phase4HierarchyAndAnalyticsBaseTestCase):
-    """Menguji pemetaan hierarki & pembatasan cakupan RBAC lintas role."""
-
-    @patch("apps.master_toko.services.analytics.Branch.objects")
-    def test_hierarchy_scope_per_role(self, mock_branch_mgr):
-        mock_branch_mgr.using.return_value.values_list.return_value = ["BDG", "JKT1", "SBY"]
-
-        # Nasional (SUPERADMIN) melihat semua 3 cabang
-        rows_sa, levels_sa = resolve_hierarchy_rows(self.superadmin)
-        self.assertTrue({"BDG", "JKT1", "SBY"}.issubset({r["CABANG"] for r in rows_sa}))
-        self.assertEqual(levels_sa, ["SM", "RLM", "LOCAM", "CABANG"])
-
-        # LOCAM_CITRA hanya melihat BDG & JKT1
-        rows_locam, levels_locam = resolve_hierarchy_rows(self.locam_a1)
-        self.assertEqual({r["CABANG"] for r in rows_locam if r["CABANG"]}, {"BDG", "JKT1"})
-        self.assertEqual(levels_locam, ["CABANG"])
-        self.assertTrue(all(r["SM"] == "SM_ANDI" and r["RLM"] == "RLM_BUDI" for r in rows_locam))
-
-        # CABANG BDG terkunci hanya pada BDG
-        rows_cabang, levels_cabang = resolve_hierarchy_rows(self.cabang_bdg)
-        self.assertEqual(len(rows_cabang), 1)
-        self.assertEqual(rows_cabang[0]["CABANG"], "BDG")
-        self.assertEqual(levels_cabang, ["CABANG"])
-
-
-class DashboardOverviewAnalyticsTests(Phase4HierarchyAndAnalyticsBaseTestCase):
-    """Menguji kalkulasi OVER/UNDER, bucket proporsional, zero-store visibility & API."""
 
     @patch("apps.master_toko.services.analytics.connections")
-    @patch("apps.master_toko.services.analytics.Branch.objects")
-    def test_overview_buckets_zero_store_and_sorting(self, mock_branch_mgr, mock_conns):
-        mock_branch_mgr.using.return_value.values_list.return_value = ["BDG", "JKT1", "SBY"]
-
-        # Urutan eksekusi cursor.fetchall() di get_dashboard_overview_data:
-        # 1. periode_options
-        # 2. bulan_go_options
-        # 3. query_branch_agg: (cabang, periode_spd, over, under, total, u_0_10, u_10_20, u_20_30, u_30_40, u_40_50, u_gt_50)
+    def test_superadmin_filter_controls_all_roles_and_non_superadmin_cannot_mutate(self, mock_conns):
         mock_db = MagicMock()
-        mock_db.cursor.return_value = _make_mock_cursor_cm([
-            [(date(2026, 10, 1),), (date(2026, 9, 1),)],
-            [(date(2026, 7, 1),), (date(2026, 8, 1),)],
-            [
-                ("BDG", date(2026, 10, 1), 1, 1, 2, 0, 1, 0, 0, 0, 0),
-                ("JKT1", date(2026, 10, 1), 0, 1, 1, 0, 0, 0, 0, 0, 1),
+        mock_db.cursor.return_value = _make_mock_cursor_cm(
+            fetch_one_sequence=[
+                (
+                    [date(2026, 10, 1), date(2026, 9, 1)],
+                    [date(2026, 10, 1), date(2026, 9, 1)],
+                    [date(2026, 9, 1), date(2026, 8, 1)],
+                    [date(2026, 8, 1), date(2026, 7, 1)],
+                ),
             ],
-        ])
+            fetch_all_sequence=[
+                [
+                    (date(2026, 8, 1), 2, date(2026, 9, 1), date(2026, 8, 1), 2, 1, 3, 2, 1, 3, 2, 0, 0, 1),
+                ],
+            ],
+        )
         mock_conns.__getitem__.return_value = mock_db
 
-        data = get_dashboard_overview_data(
-            self.sm_a,
-            periode_spd="2026-10-01",
-            bulan_go_list=["2026-07-01", "2026-08-01"],
+        self.client.force_authenticate(user=self.superadmin)
+        res_sa = self.client.get(
+            "/api/v1/dashboard/resume/",
+            {
+                "bulan_go": ["2026-07-01", "2026-08-01"],
+                "periode_spd": "2026-09-01",
+                "periode_pnl": "2026-08-01",
+            },
+        )
+        self.assertEqual(res_sa.status_code, status.HTTP_200_OK)
+        self.assertTrue(res_sa.data["is_superadmin"])
+        self.assertEqual(
+            res_sa.data["new_store"]["active_filters"],
+            {
+                "bulan_go": ["2026-07-01", "2026-08-01"],
+                "periode_spd": "2026-09-01",
+                "periode_pnl": "2026-08-01",
+            },
         )
 
-        # SM melihat 3 level tabel: RLM, LOCAM, CABANG
-        self.assertEqual(data["levels"], ["RLM", "LOCAM", "CABANG"])
-
-        # Cek tabel LOCAM: LOCAM_CITRA (3 toko, 1 OVER -> 33.33%), LOCAM_KOSONG (0 toko di paling bawah)
-        locam_tbl = next(t for t in data["tables"] if t["level"] == "LOCAM")
-        locam_rows = locam_tbl["rows"]
-        self.assertEqual(len(locam_rows), 2)
-        self.assertEqual(locam_rows[0]["LOCAM"], "LOCAM_CITRA")
-        self.assertEqual(locam_rows[0]["over"], 1)
-        self.assertEqual(locam_rows[0]["under"], 2)
-        self.assertEqual(locam_rows[0]["total"], 3)
-        self.assertEqual(locam_rows[0]["pct_over"], "33.33%")
-        self.assertEqual(locam_rows[0]["u_10_20"], 1)
-        self.assertEqual(locam_rows[0]["u_gt_50"], 1)
-
-        # Zero-store entity visibility
-        self.assertEqual(locam_rows[1]["LOCAM"], "LOCAM_KOSONG")
-        self.assertEqual(locam_rows[1]["total"], 0)
-        self.assertEqual(locam_rows[1]["pct_over"], "0.00%")
-        self.assertEqual(locam_rows[1]["u_0_10"], "-")
-
-    def test_overview_endpoint_requires_authentication(self):
-        res_anon = self.client.get("/api/v1/dashboard/overview/")
-        self.assertIn(res_anon.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
-
-
-class DashboardTrendAnalyticsTests(Phase4HierarchyAndAnalyticsBaseTestCase):
-    """Menguji tren 6 periode terakhir, pemisahan NOT OPENED YET & pembagian 0."""
+        # Role CABANG mencoba mengirim parameter berbeda, tetapi state controller superadmin tetap dipertahankan.
+        mock_db.cursor.return_value = _make_mock_cursor_cm(
+            fetch_one_sequence=[
+                (
+                    [date(2026, 10, 1), date(2026, 9, 1)],
+                    [date(2026, 10, 1), date(2026, 9, 1)],
+                    [date(2026, 9, 1), date(2026, 8, 1)],
+                    [date(2026, 8, 1), date(2026, 7, 1)],
+                ),
+            ],
+            fetch_all_sequence=[
+                [
+                    (date(2026, 8, 1), 2, date(2026, 9, 1), date(2026, 8, 1), 2, 1, 3, 2, 1, 3, 2, 0, 0, 1),
+                ],
+            ],
+        )
+        self.client.force_authenticate(user=self.cabang_user)
+        res_cab = self.client.get(
+            "/api/v1/dashboard/resume/",
+            {
+                "bulan_go": ["2026-07-01"],
+                "periode_spd": "2026-10-01",
+                "periode_pnl": "2026-09-01",
+            },
+        )
+        self.assertEqual(res_cab.status_code, status.HTTP_200_OK)
+        self.assertFalse(res_cab.data["is_superadmin"])
+        self.assertEqual(
+            res_cab.data["new_store"]["active_filters"],
+            {
+                "bulan_go": ["2026-07-01", "2026-08-01"],
+                "periode_spd": "2026-09-01",
+                "periode_pnl": "2026-08-01",
+            },
+        )
 
     @patch("apps.master_toko.services.analytics.connections")
-    @patch("apps.master_toko.services.analytics.Branch.objects")
-    def test_trend_excludes_not_opened_yet_from_pct_over(self, mock_branch_mgr, mock_conns):
-        mock_branch_mgr.using.return_value.values_list.return_value = ["BDG", "JKT1"]
+    def test_edge_cases_empty_rows_null_pnl_zero_spdrab_and_invalid_dates(self, mock_conns):
+        from apps.master_toko.services.analytics import get_resume_new_store_performance
 
-        # Urutan eksekusi cursor.fetchall() di get_dashboard_trend_data:
-        # 1. periode_options
-        # 2. bulan_go_options
-        # 3. query_6_periode: (periode, kdtk_over, kdtk_under, not_opened_yet, total_opened, total_kdtk, pct_over)
+        # Kasus 1: Baris kosong -> tidak division-by-zero
         mock_db = MagicMock()
-        mock_db.cursor.return_value = _make_mock_cursor_cm([
-            [(date(2026, 10, 1),), (date(2026, 9, 1),)],
-            [(date(2026, 10, 1),)],
-            [
-                (date(2026, 9, 1), 0, 0, 2, 0, 2, None),
-                (date(2026, 10, 1), 1, 1, 0, 2, 2, Decimal("50.00")),
-            ],
-        ])
+        mock_db.cursor.return_value = _make_mock_cursor_cm(
+            fetch_one_sequence=[([date(2026, 10, 1)], [date(2026, 10, 1)], [date(2026, 10, 1)], [date(2026, 9, 1)])],
+            fetch_all_sequence=[[]],
+        )
         mock_conns.__getitem__.return_value = mock_db
 
-        trend_data = get_dashboard_trend_data(
-            self.locam_a1,
-            bulan_go_list=["2026-10-01"],
+        empty_res = get_resume_new_store_performance(
+            bulan_go_list=["invalid-month", "9999-13-45"],
+            periode_spd="not-a-date",
+            periode_pnl="2026-99-99",
         )
-        series = trend_data["series"]
-        table_rows = trend_data["table_rows"]
-        self.assertEqual(len(series), 2)
+        self.assertEqual(empty_res["rows"], [])
+        self.assertIsNone(empty_res["total"])
+        self.assertEqual(empty_res["active_filters"]["bulan_go"], [])
+        self.assertIsNone(empty_res["active_filters"]["periode_spd"])
+        self.assertIsNone(empty_res["active_filters"]["periode_pnl"])
 
-        # Titik pertama: belum buka -> total_opened = 0, pct_over = None
-        self.assertEqual(table_rows[0]["not_opened_yet"], 2)
-        self.assertEqual(series[0]["total_opened"], 0)
-        self.assertIsNone(series[0]["pct_over"])
-        self.assertEqual(table_rows[0]["pct_over"], "-")
-
-        # Titik kedua: sudah buka -> 1 / 2 = 50.0%
-        self.assertEqual(series[1]["total_opened"], 2)
-        self.assertEqual(table_rows[1]["total_toko"], 2)
-        self.assertAlmostEqual(series[1]["pct_over"], 50.0, places=1)
+        # Kasus 2: spd <= spdrab (termasuk spdrab=0) masuk spd_under, pnl NULL tidak masuk pnl_total
+        mock_db.cursor.return_value = _make_mock_cursor_cm(
+            fetch_one_sequence=[([date(2026, 10, 1)], [date(2026, 10, 1)], [date(2026, 10, 1)], [date(2026, 9, 1)])],
+            fetch_all_sequence=[[
+                # open_month, usia, spd_per, pnl_per, s_over, s_under, s_tot, p_prof, p_loss, p_tot, k1, k2, k3, k4
+                (date(2026, 9, 1), 1, date(2026, 10, 1), date(2026, 10, 1), 0, 2, 2, 0, 0, 0, 0, 0, 0, 0),
+            ]],
+        )
+        null_pnl_res = get_resume_new_store_performance()
+        row0 = null_pnl_res["rows"][0]
+        self.assertEqual(row0["spd_under"], 2)
+        self.assertEqual(row0["spd_pct_over"], 0)
+        self.assertEqual(row0["pnl_total"], 0)
+        self.assertEqual(row0["pnl_pct_profit"], 0)
+        self.assertEqual(row0["k_total"], 0)

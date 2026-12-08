@@ -368,7 +368,7 @@ const GenericStoreCsvUploader: React.FC<GenericStoreCsvUploaderProps> = ({
                 className={`rounded-xl border p-3.5 text-xs leading-relaxed ${
                   modal.status === 'success'
                     ? 'bg-emerald-50/50 border-emerald-200 text-emerald-950 font-medium'
-                    : 'bg-red-50/60 border-red-200 text-red-800 font-medium break-words'
+                    : 'bg-red-50/60 border-red-200 text-red-800 font-medium wrap-break-words'
                 }`}
               >
                 {modal.message}

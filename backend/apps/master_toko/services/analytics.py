@@ -15,7 +15,10 @@ def normalize_month_list(raw_values: list[str] | None) -> list[str]:
             s = part.strip()
             if not s:
                 continue
-            dt = datetime.strptime(s[:10], "%Y-%m-%d").date()
+            try:
+                dt = datetime.strptime(s[:10], "%Y-%m-%d").date()
+            except ValueError:
+                continue
             normalized.add(dt.replace(day=1).strftime("%Y-%m-%d"))
     return sorted(normalized)
 
@@ -37,14 +40,20 @@ def normalize_str_list(raw_values: list[str] | None) -> list[str]:
 def normalize_single_month(val: str | None) -> str | None:
     if not val or not str(val).strip():
         return None
-    dt = datetime.strptime(str(val).strip()[:10], "%Y-%m-%d").date()
+    try:
+        dt = datetime.strptime(str(val).strip()[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
     return dt.replace(day=1).strftime("%Y-%m-%d")
 
 
 def normalize_single_date(val: str | None) -> str | None:
     if not val or not str(val).strip():
         return None
-    dt = datetime.strptime(str(val).strip()[:10], "%Y-%m-%d").date()
+    try:
+        dt = datetime.strptime(str(val).strip()[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
     return dt.strftime("%Y-%m-%d")
 
 
@@ -1392,21 +1401,150 @@ def get_resume_trend_pivot() -> dict:
     }
 
 
-def get_resume_new_store_performance(allowed_branches: list[str] | None = None) -> dict:
+RESUME_NEW_STORE_CONTROLLER_CACHE_KEY = "dashboard_resume_new_store_controller_v1"
+
+
+def get_resume_new_store_controller_state() -> dict:
+    """Mengambil state filter aktif yang dikontrol superadmin untuk seluruh role."""
+    from django.core.cache import cache
+
+    state = cache.get(RESUME_NEW_STORE_CONTROLLER_CACHE_KEY)
+    if not isinstance(state, dict):
+        return {"bulan_go": [], "periode_spd": None, "periode_pnl": None}
+    return {
+        "bulan_go": normalize_month_list(state.get("bulan_go") or []),
+        "periode_spd": normalize_single_date(state.get("periode_spd")) or normalize_single_month(state.get("periode_spd")),
+        "periode_pnl": normalize_single_date(state.get("periode_pnl")) or normalize_single_month(state.get("periode_pnl")),
+    }
+
+
+def set_resume_new_store_controller_state(
+    bulan_go_list: list[str] | None = None,
+    periode_spd: str | None = None,
+    periode_pnl: str | None = None,
+    clear_filters: bool = False,
+) -> dict:
+    """Menyimpan state filter baru dari superadmin agar menjadi controller seluruh role."""
+    from django.core.cache import cache
+
+    if clear_filters:
+        clean_state = {"bulan_go": [], "periode_spd": None, "periode_pnl": None}
+    else:
+        clean_spd = normalize_single_date(periode_spd) or normalize_single_month(periode_spd)
+        clean_pnl = normalize_single_date(periode_pnl) or normalize_single_month(periode_pnl)
+        clean_state = {
+            "bulan_go": normalize_month_list(bulan_go_list or []),
+            "periode_spd": clean_spd,
+            "periode_pnl": clean_pnl,
+        }
+    cache.set(RESUME_NEW_STORE_CONTROLLER_CACHE_KEY, clean_state, timeout=None)
+    return clean_state
+
+
+def get_resume_new_store_performance(
+    allowed_branches: list[str] | None = None,
+    bulan_go_list: list[str] | None = None,
+    periode_spd: str | None = None,
+    periode_pnl: str | None = None,
+) -> dict:
+    # Gatekeeper RBAC cabang: list kosong berarti user tidak punya akses cabang sama sekali.
     if allowed_branches is not None and not allowed_branches:
-        return {"spd_periode": None, "pnl_periode": None, "rows": [], "total": None}
+        return {
+            "spd_periode": None,
+            "pnl_periode": None,
+            "bulan_go_options": [],
+            "spd_periode_options": [],
+            "pnl_periode_options": [],
+            "active_filters": {
+                "bulan_go": [],
+                "periode_spd": None,
+                "periode_pnl": None,
+            },
+            "rows": [],
+            "total": None,
+        }
+
+    clean_bulan_go = normalize_month_list(bulan_go_list or [])
+    clean_spd = normalize_single_date(periode_spd) or normalize_single_month(periode_spd)
+    clean_pnl = normalize_single_date(periode_pnl) or normalize_single_month(periode_pnl)
 
     branch_filter_sql = ""
-    params = []
+    base_params: list = []
     if allowed_branches is not None:
         branch_filter_sql = "AND TRIM(sl.branch_id) = ANY(%s)"
-        params.append(allowed_branches)
+        base_params.append(allowed_branches)
+
+    # Batasi opsi Bulan GO ke toko reguler non-predecessor agar pilihan selaras dengan populasi usia 1-6 bulan.
+    options_sql = f"""
+    SELECT
+        ARRAY(
+            SELECT DISTINCT p
+            FROM (
+                SELECT periode AS p FROM public.fact_spd_monthly
+                UNION
+                SELECT periode AS p FROM public.fact_pnl
+            ) all_per
+            WHERE p IS NOT NULL
+            ORDER BY p DESC
+        ) AS all_periodes,
+        ARRAY(
+            SELECT DISTINCT periode
+            FROM public.fact_spd_monthly
+            WHERE periode IS NOT NULL
+            ORDER BY periode DESC
+        ) AS spd_periodes,
+        ARRAY(
+            SELECT DISTINCT periode
+            FROM public.fact_pnl
+            WHERE periode IS NOT NULL
+            ORDER BY periode DESC
+        ) AS pnl_periodes,
+        ARRAY(
+            SELECT DISTINCT DATE_TRUNC('month', sp.tglbuka)::date AS b_go
+            FROM public.store_profile sp
+            JOIN public.store_location sl ON sp.loc_id = sl.loc_id
+            WHERE sl.status = 'ACTIVE'
+              AND sp.is_current = TRUE
+              AND sp.store_format = 'REG'
+              AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
+              AND sp.tglbuka IS NOT NULL
+              {branch_filter_sql}
+            ORDER BY b_go DESC
+            LIMIT 12
+        ) AS bulan_go_opts;
+    """
+
+    with connections["master_toko_db"].cursor() as cursor:
+        cursor.execute(options_sql, base_params)
+        raw_opt = cursor.fetchone()
+
+    opt_row = raw_opt if (raw_opt and len(raw_opt) >= 4) else ([], [], [], [])
+    spd_opts_raw = [d for d in (opt_row[1] or []) if d is not None]
+    pnl_opts_raw = [d for d in (opt_row[2] or []) if d is not None]
+    bgo_opts_raw = [d for d in (opt_row[3] or []) if d is not None]
+
+    spd_periode_options = [d.strftime("%Y-%m-%d") for d in spd_opts_raw]
+    pnl_periode_options = [d.strftime("%Y-%m-%d") for d in pnl_opts_raw]
+    bulan_go_options = [d.strftime("%Y-%m-%d") for d in bgo_opts_raw]
+
+    # Abaikan nilai filter yang di luar daftar opsi valid agar input tidak valid tidak memicu error SQL.
+    valid_spd = clean_spd if clean_spd in spd_periode_options else None
+    valid_pnl = clean_pnl if clean_pnl in pnl_periode_options else None
+    valid_bulan_go = [b for b in clean_bulan_go if b in bulan_go_options]
+
+    bulan_go_filter_sql = ""
+    query_params: list = [valid_spd, valid_pnl]
+    if allowed_branches is not None:
+        query_params.append(allowed_branches)
+    if valid_bulan_go:
+        bulan_go_filter_sql = "AND DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])"
+        query_params.append(valid_bulan_go)
 
     sql = f"""
     WITH ref AS (
         SELECT
-            (SELECT MAX(periode) FROM public.fact_spd_monthly) AS spd_per,
-            (SELECT MAX(periode) FROM public.fact_pnl) AS pnl_per
+            COALESCE(%s::date, (SELECT MAX(periode) FROM public.fact_spd_monthly)) AS spd_per,
+            COALESCE(%s::date, (SELECT MAX(periode) FROM public.fact_pnl)) AS pnl_per
     ),
     base_stores AS (
         SELECT
@@ -1432,6 +1570,7 @@ def get_resume_new_store_performance(allowed_branches: list[str] | None = None) 
           AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
           AND sp.tglbuka IS NOT NULL
           {branch_filter_sql}
+          {bulan_go_filter_sql}
     )
     SELECT
         open_month,
@@ -1455,11 +1594,27 @@ def get_resume_new_store_performance(allowed_branches: list[str] | None = None) 
     """
 
     with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(sql, params)
+        cursor.execute(sql, query_params)
         raw_rows = cursor.fetchall()
 
+    resolved_spd = valid_spd or (spd_periode_options[0] if spd_periode_options else None)
+    resolved_pnl = valid_pnl or (pnl_periode_options[0] if pnl_periode_options else None)
+
     if not raw_rows:
-        return {"spd_periode": None, "pnl_periode": None, "rows": [], "total": None}
+        return {
+            "spd_periode": resolved_spd,
+            "pnl_periode": resolved_pnl,
+            "bulan_go_options": bulan_go_options,
+            "spd_periode_options": spd_periode_options,
+            "pnl_periode_options": pnl_periode_options,
+            "active_filters": {
+                "bulan_go": valid_bulan_go,
+                "periode_spd": valid_spd,
+                "periode_pnl": valid_pnl,
+            },
+            "rows": [],
+            "total": None,
+        }
 
     spd_per = raw_rows[0][2]
     pnl_per = raw_rows[0][3]
@@ -1475,6 +1630,7 @@ def get_resume_new_store_performance(allowed_branches: list[str] | None = None) 
         open_m, usia, _, _, s_over, s_under, s_tot, p_prof, p_loss, p_tot, k1, k2, k3, k4 = r
         k_tot = k1 + k2 + k3 + k4
 
+        # Hindari pembagian nol saat satu grup usia tidak memiliki toko pada salah satu metrik.
         row_dict = {
             "bulan_opening": open_m.strftime("%B %Y").upper(),
             "usia_label": f"{usia} BULAN",
@@ -1505,10 +1661,17 @@ def get_resume_new_store_performance(allowed_branches: list[str] | None = None) 
     return {
         "spd_periode": spd_per,
         "pnl_periode": pnl_per,
+        "bulan_go_options": bulan_go_options,
+        "spd_periode_options": spd_periode_options,
+        "pnl_periode_options": pnl_periode_options,
+        "active_filters": {
+            "bulan_go": valid_bulan_go,
+            "periode_spd": valid_spd,
+            "periode_pnl": valid_pnl,
+        },
         "rows": rows,
         "total": tot,
     }
-
 
 def get_dashboard_drilldown_stores_data(
     user: User,
@@ -1788,7 +1951,7 @@ def get_dashboard_drilldown_stores_data(
                     "locam": h["LOCAM"],
                     "store_type": s_type,
                     "domain": dom,
-                    "tglbuka": tglbuka.strftime("%Y-%m-%d") if tgl_buka else None,
+                    "tglbuka": tgl_buka.strftime("%Y-%m-%d") if tgl_buka else None,
                     "spdrab": rab_f,
                     "spd": spd_f,
                     "achievement_pct": ach_pct,

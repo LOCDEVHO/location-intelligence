@@ -13,7 +13,8 @@ import {
   type ChartOptions,
 } from 'chart.js';
 import { Chart } from 'react-chartjs-2';
-import { Check, Filter, Lock, X } from 'lucide-react';
+import { Calendar, CalendarRange, Check, Filter, Lock, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import apiClient from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { LoadingModal } from '../../components/layout/LoadingModal';
@@ -30,6 +31,7 @@ ChartJS.register(
 );
 
 type HierarchyLevel = 'SM' | 'RLM' | 'LOCAM' | 'CABANG';
+type TrendGranularity = 'monthly' | 'weekly';
 
 interface TrendSeriesItem {
   periode: string;
@@ -52,12 +54,15 @@ interface TrendTableRow {
 }
 
 interface TrendResponse {
+  granularity: TrendGranularity;
   role: string;
   username: string;
   locked_branch: string | null;
   available_filter_levels: HierarchyLevel[];
   hierarchy_options: Record<HierarchyLevel, string[]>;
   bulan_go_options: string[];
+  weekly_month_options: string[];
+  active_periode_bulan: string[];
   target_branch_count: number;
   series: TrendSeriesItem[];
   table_rows: TrendTableRow[];
@@ -71,9 +76,11 @@ const formatMonthLabel = (isoDate: string) => {
 
 export const TrendPage: React.FC = () => {
   const { user, isLoading: authLoading } = useAuth();
+  const navigate = useNavigate();
+
+  const [activeTab, setActiveTab] = useState<TrendGranularity>('monthly');
   const [data, setData] = useState<TrendResponse | null>(null);
 
-  // Draft filter states (baru dieksekusi ke API saat tombol Filter diklik)
   const [draftHier, setDraftHier] = useState<Record<HierarchyLevel, string[]>>({
     SM: [],
     RLM: [],
@@ -81,6 +88,15 @@ export const TrendPage: React.FC = () => {
     CABANG: [],
   });
   const [draftBulanGo, setDraftBulanGo] = useState<string[]>([]);
+  const [draftPeriodeBulan, setDraftPeriodeBulan] = useState<string[]>([]);
+
+  const [appliedHier, setAppliedHier] = useState<Record<HierarchyLevel, string[]>>({
+    SM: [],
+    RLM: [],
+    LOCAM: [],
+    CABANG: [],
+  });
+  const [appliedBulanGo, setAppliedBulanGo] = useState<string[]>([]);
 
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -88,7 +104,6 @@ export const TrendPage: React.FC = () => {
 
   const filterBarRef = useRef<HTMLDivElement | null>(null);
 
-  // Tutup dropdown saat klik di luar area filter bar atau tekan Escape
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (filterBarRef.current && !filterBarRef.current.contains(e.target as Node)) {
@@ -110,22 +125,33 @@ export const TrendPage: React.FC = () => {
 
   const fetchTrend = useCallback(
     async (
+      granularityMode: TrendGranularity,
       hierFilters: Record<HierarchyLevel, string[]>,
-      bulanGoFilters: string[]
+      bulanGoFilters: string[],
+      periodeBulanFilters: string[]
     ) => {
       setLoading(true);
       setError(null);
       try {
         const params = new URLSearchParams();
+        params.set('granularity', granularityMode);
         hierFilters.SM.forEach((v) => params.append('sm', v));
         hierFilters.RLM.forEach((v) => params.append('rlm', v));
         hierFilters.LOCAM.forEach((v) => params.append('locam', v));
         hierFilters.CABANG.forEach((v) => params.append('cabang', v));
         bulanGoFilters.forEach((b) => params.append('bulan_go', b));
+        if (granularityMode === 'weekly') {
+          periodeBulanFilters.forEach((pb) => params.append('periode_bulan', pb));
+        }
 
         const qs = params.toString();
         const res = await apiClient.get<TrendResponse>(`/dashboard/trend/${qs ? `?${qs}` : ''}`);
         setData(res.data);
+        setAppliedHier(hierFilters);
+        setAppliedBulanGo(bulanGoFilters);
+        if (granularityMode === 'weekly' && res.data.active_periode_bulan) {
+          setDraftPeriodeBulan(res.data.active_periode_bulan);
+        }
       } catch (err: any) {
         if (err?.response?.status === 401) {
           setError('Sesi login tidak valid atau kedaluwarsa (401 Unauthorized). Silakan login ulang.');
@@ -139,15 +165,23 @@ export const TrendPage: React.FC = () => {
     []
   );
 
-  // Initial load saat user siap (menggunakan default kosong = semua scope)
   useEffect(() => {
     if (!authLoading && user) {
       fetchTrend(
+        'monthly',
         { SM: [], RLM: [], LOCAM: [], CABANG: [] },
+        [],
         []
       );
     }
   }, [authLoading, user, fetchTrend]);
+
+  const handleTabSwitch = (nextTab: TrendGranularity) => {
+    if (nextTab === activeTab) return;
+    setActiveTab(nextTab);
+    setOpenDropdown(null);
+    fetchTrend(nextTab, draftHier, draftBulanGo, draftPeriodeBulan);
+  };
 
   const toggleHierarchyItem = (level: HierarchyLevel, value: string) => {
     const current = draftHier[level];
@@ -155,26 +189,23 @@ export const TrendPage: React.FC = () => {
       ? current.filter((item) => item !== value)
       : [...current, value].sort();
 
-    const nextHier: Record<HierarchyLevel, string[]> = {
+    setDraftHier({
       ...draftHier,
       [level]: updatedList,
       ...(level === 'SM' ? { RLM: [], LOCAM: [], CABANG: [] } : {}),
       ...(level === 'RLM' ? { LOCAM: [], CABANG: [] } : {}),
       ...(level === 'LOCAM' ? { CABANG: [] } : {}),
-    };
-
-    setDraftHier(nextHier);
+    });
   };
 
   const clearHierarchyLevel = (level: HierarchyLevel) => {
-    const nextHier: Record<HierarchyLevel, string[]> = {
+    setDraftHier({
       ...draftHier,
       [level]: [],
       ...(level === 'SM' ? { RLM: [], LOCAM: [], CABANG: [] } : {}),
       ...(level === 'RLM' ? { LOCAM: [], CABANG: [] } : {}),
       ...(level === 'LOCAM' ? { CABANG: [] } : {}),
-    };
-    setDraftHier(nextHier);
+    });
   };
 
   const toggleBulanGo = (bulan: string) => {
@@ -183,13 +214,50 @@ export const TrendPage: React.FC = () => {
     );
   };
 
-  const clearBulanGo = () => {
-    setDraftBulanGo([]);
+  const togglePeriodeBulan = (bulan: string) => {
+    setDraftPeriodeBulan((prev) =>
+      prev.includes(bulan) ? prev.filter((b) => b !== bulan) : [...prev, bulan].sort()
+    );
   };
 
   const handleApplyFilter = () => {
     setOpenDropdown(null);
-    fetchTrend(draftHier, draftBulanGo);
+    fetchTrend(activeTab, draftHier, draftBulanGo, draftPeriodeBulan);
+  };
+
+  const openDrilldown = (
+    periodeIso: string,
+    statusFilter?: 'OVER' | 'UNDER' | 'NOT_OPENED'
+  ) => {
+    const params = new URLSearchParams();
+    params.set('source', `trend_${activeTab}`);
+    params.set('granularity', activeTab);
+    params.set('periode_spd', periodeIso);
+    params.set('return_to', '/dashboard/trend');
+
+    appliedHier.SM.forEach((v) => params.append('sm', v));
+    appliedHier.RLM.forEach((v) => params.append('rlm', v));
+    appliedHier.LOCAM.forEach((v) => params.append('locam', v));
+    appliedHier.CABANG.forEach((v) => params.append('cabang', v));
+    appliedBulanGo.forEach((b) => params.append('bulan_go', b));
+
+    if (statusFilter) params.set('status', statusFilter);
+
+    navigate(`/dashboard/drilldown?${params.toString()}`);
+  };
+
+  const renderClickableCell = (val: number, onClick: () => void) => {
+    if (!val || val <= 0) return <span>{val}</span>;
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="underline decoration-dotted underline-offset-2 hover:opacity-75 cursor-pointer font-bold"
+        title="Klik untuk melihat daftar toko"
+      >
+        {val}
+      </button>
+    );
   };
 
   const chartData: ChartData<'bar' | 'line', (number | null)[], string> = useMemo(() => {
@@ -244,6 +312,22 @@ export const TrendPage: React.FC = () => {
       interaction: {
         mode: 'index',
         intersect: false,
+      },
+      onClick: (_event, elements) => {
+        if (!elements || elements.length === 0) return;
+        const first = elements[0];
+        const idx = first.index;
+        const dsIdx = first.datasetIndex;
+        const targetPoint = data?.series?.[idx];
+        if (!targetPoint) return;
+
+        if (dsIdx === 1) {
+          openDrilldown(targetPoint.periode, 'OVER');
+        } else if (dsIdx === 2) {
+          openDrilldown(targetPoint.periode, 'UNDER');
+        } else {
+          openDrilldown(targetPoint.periode);
+        }
       },
       plugins: {
         legend: {
@@ -307,7 +391,7 @@ export const TrendPage: React.FC = () => {
         },
       },
     }),
-    []
+    [data, activeTab, appliedHier, appliedBulanGo]
   );
 
   const filterLevels = data?.available_filter_levels || [];
@@ -316,11 +400,11 @@ export const TrendPage: React.FC = () => {
     <div className="space-y-6">
       <LoadingModal
         isOpen={loading || authLoading}
-        title="Memuat Dashboard Trend"
-        subtitle="Mengolah tren pencapaian 6 periode terakhir..."
+        title={activeTab === 'monthly' ? 'Memuat Trend Monthly' : 'Memuat Trend Weekly'}
+        subtitle="Mengolah tren pencapaian new store reguler..."
       />
 
-      {/* Header & Multi-Level Filter Bar */}
+      {/* Header, Tabs & Multi-Level Filter Bar */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
@@ -328,7 +412,9 @@ export const TrendPage: React.FC = () => {
               Dashboard — Trend
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Tren Pencapaian 6 Periode SPD Terakhir ({data?.target_branch_count ?? 0} Cabang dalam Scope)
+              {activeTab === 'monthly'
+                ? `Tren Pencapaian 6 Periode SPD Bulanan Terakhir (${data?.target_branch_count ?? 0} Cabang)`
+                : `Tren Pencapaian SPD Mingguan (${data?.target_branch_count ?? 0} Cabang)`}
             </p>
           </div>
 
@@ -358,7 +444,7 @@ export const TrendPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setOpenDropdown(isOpen ? null : lvl)}
-                    className="h-9 min-w-[145px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                    className="h-9 min-w-[140px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
                   >
                     <span className="truncate">
                       {selected.length === 0 ? `ALL ${lvl}` : `${lvl} (${selected.length})`}
@@ -414,6 +500,60 @@ export const TrendPage: React.FC = () => {
               );
             })}
 
+            {/* Multi-select Periode Bulan (khusus Tab Weekly) */}
+            {activeTab === 'weekly' && (
+              <div className="relative flex flex-col">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  Periode Bulan
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenDropdown(openDropdown === 'PERIODE_BULAN' ? null : 'PERIODE_BULAN')
+                  }
+                  className="h-9 min-w-[185px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5 truncate">
+                    <CalendarRange className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    {draftPeriodeBulan.length === 0
+                      ? 'Semua Periode Bulan'
+                      : `${draftPeriodeBulan.length} Bulan SPD`}
+                  </span>
+                  {draftPeriodeBulan.length > 0 && (
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDraftPeriodeBulan([]);
+                      }}
+                      className="text-slate-400 hover:text-red-600"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                </button>
+
+                {openDropdown === 'PERIODE_BULAN' && (
+                  <div className="absolute right-0 top-full mt-1.5 z-30 w-60 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
+                    {(data?.weekly_month_options || []).map((m) => {
+                      const checked = draftPeriodeBulan.includes(m);
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => togglePeriodeBulan(m)}
+                          className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                        >
+                          <span>{formatMonthLabel(m)}</span>
+                          {checked && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Multi-select Bulan GO */}
             <div className="relative flex flex-col">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                 Bulan GO
@@ -421,7 +561,7 @@ export const TrendPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setOpenDropdown(openDropdown === 'BULAN_GO' ? null : 'BULAN_GO')}
-                className="h-9 min-w-[185px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                className="h-9 min-w-[180px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
               >
                 <span className="flex items-center gap-1.5 truncate">
                   <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -433,7 +573,7 @@ export const TrendPage: React.FC = () => {
                   <span
                     onClick={(e) => {
                       e.stopPropagation();
-                      clearBulanGo();
+                      setDraftBulanGo([]);
                     }}
                     className="text-slate-400 hover:text-red-600"
                   >
@@ -447,7 +587,7 @@ export const TrendPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      clearBulanGo();
+                      setDraftBulanGo([]);
                       setOpenDropdown(null);
                     }}
                     className="w-full text-left px-2.5 py-1.5 text-xs font-semibold text-[#0066B3] hover:bg-blue-50 rounded-lg mb-1 cursor-pointer"
@@ -482,6 +622,35 @@ export const TrendPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* 2 Tab Selector: Monthly vs Weekly */}
+        <div className="flex items-center gap-2 mt-4 pt-3 border-t border-slate-200">
+          <button
+            type="button"
+            onClick={() => handleTabSwitch('monthly')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              activeTab === 'monthly'
+                ? 'bg-[#0066B3] text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            <span>1. Monthly (6 Periode Terakhir)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleTabSwitch('weekly')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              activeTab === 'weekly'
+                ? 'bg-[#0066B3] text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <CalendarRange className="w-3.5 h-3.5" />
+            <span>2. Weekly (Per Minggu)</span>
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -494,10 +663,12 @@ export const TrendPage: React.FC = () => {
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
-            Trend KDTK-OVER vs KDTK-UNDER &amp; %OVER (6 Periode Terakhir)
+            {activeTab === 'monthly'
+              ? 'Trend KDTK-OVER vs KDTK-UNDER & %OVER (6 Periode Bulanan Terakhir)'
+              : 'Trend Mingguan KDTK-OVER vs KDTK-UNDER & %OVER'}
           </h2>
           <span className="text-xs text-slate-500">
-            *Toko belum buka (NOT OPENED YET) tidak digambar pada grafik
+            *Klik batang grafik atau angka tabel untuk drilldown daftar toko
           </span>
         </div>
 
@@ -512,7 +683,9 @@ export const TrendPage: React.FC = () => {
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80">
           <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
-            Ringkasan Data Per Periode SPD
+            {activeTab === 'monthly'
+              ? 'Ringkasan Data Per Periode SPD Bulanan'
+              : 'Ringkasan Data Per Periode SPD Mingguan'}
           </h2>
         </div>
 
@@ -550,19 +723,21 @@ export const TrendPage: React.FC = () => {
                     {row.periode_label}
                   </td>
                   <td className="px-4 py-2.5 text-right font-semibold text-emerald-700 border-r border-slate-200">
-                    {row.kdtk_over}
+                    {renderClickableCell(row.kdtk_over, () => openDrilldown(row.periode, 'OVER'))}
                   </td>
                   <td className="px-4 py-2.5 text-right font-semibold text-red-600 border-r border-slate-200">
-                    {row.kdtk_under}
+                    {renderClickableCell(row.kdtk_under, () => openDrilldown(row.periode, 'UNDER'))}
                   </td>
                   <td className="px-4 py-2.5 text-right font-semibold text-amber-600 border-r border-slate-200">
-                    {row.not_opened_yet}
+                    {renderClickableCell(row.not_opened_yet, () =>
+                      openDrilldown(row.periode, 'NOT_OPENED')
+                    )}
                   </td>
                   <td className="px-4 py-2.5 text-right font-bold text-slate-900 border-r border-slate-200">
-                    {row.total_opened}
+                    {renderClickableCell(row.total_opened, () => openDrilldown(row.periode))}
                   </td>
                   <td className="px-4 py-2.5 text-right font-medium text-slate-700 border-r border-slate-200">
-                    {row.total_toko}
+                    {renderClickableCell(row.total_toko, () => openDrilldown(row.periode))}
                   </td>
                   <td className="px-4 py-2.5 text-right font-bold text-emerald-900 bg-emerald-50/40">
                     {row.pct_over}
