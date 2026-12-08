@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Filter,
@@ -42,12 +42,33 @@ interface BreakdownSectionData {
   total: BreakdownRow | null;
 }
 
+interface HierarchyRowItem {
+  SM: string;
+  RLM: string;
+  LOCAM: string;
+  CABANG: string;
+}
+
 interface BreakdownResponse {
   active_periode_spd: string | null;
   active_bulan_go: string[];
   is_all_bulan_go?: boolean;
   periode_options: string[];
   bulan_go_options: string[];
+  levels?: string[];
+  hierarchy_rows?: HierarchyRowItem[];
+  hierarchy_options?: {
+    sm?: string[];
+    rlm?: string[];
+    locam?: string[];
+    cabang?: string[];
+  };
+  visible_filters?: {
+    sm?: boolean;
+    rlm?: boolean;
+    locam?: boolean;
+    cabang?: boolean;
+  };
   by_store_type?: BreakdownSectionData;
   by_domain?: BreakdownSectionData;
   by_investasi?: BreakdownSectionData | { tables?: BreakdownSectionData[]; rows?: BreakdownRow[]; total?: BreakdownRow | null };
@@ -113,10 +134,18 @@ export const BreakdownPage: React.FC = () => {
   const [draftPeriode, setDraftPeriode] = useState<string>('');
   const [draftBulanGo, setDraftBulanGo] = useState<string[]>([]);
   const [draftAllBulanGo, setDraftAllBulanGo] = useState<boolean>(false);
+  const [draftSm, setDraftSm] = useState<string>('');
+  const [draftRlm, setDraftRlm] = useState<string>('');
+  const [draftLocam, setDraftLocam] = useState<string>('');
+  const [draftCabang, setDraftCabang] = useState<string>('');
 
   // Applied filter states
   const [appliedBulanGo, setAppliedBulanGo] = useState<string[]>([]);
   const [appliedAllBulanGo, setAppliedAllBulanGo] = useState<boolean>(false);
+  const [appliedSm, setAppliedSm] = useState<string>('');
+  const [appliedRlm, setAppliedRlm] = useState<string>('');
+  const [appliedLocam, setAppliedLocam] = useState<string>('');
+  const [appliedCabang, setAppliedCabang] = useState<string>('');
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [loading, setLoading] = useState<boolean>(true);
@@ -144,19 +173,31 @@ export const BreakdownPage: React.FC = () => {
   }, []);
 
   const fetchBreakdown = useCallback(
-    async (periodeParam?: string, bulanGoParam?: string[], isAllBulanGo?: boolean) => {
+    async (opts?: {
+      periode?: string;
+      bulanGo?: string[];
+      isAllBulanGo?: boolean;
+      sm?: string;
+      rlm?: string;
+      locam?: string;
+      cabang?: string;
+    }) => {
       setLoading(true);
       setError(null);
       try {
         const params = new URLSearchParams();
-        if (periodeParam) {
-          params.append('periode_spd', periodeParam);
-        }
-        if (isAllBulanGo) {
+        if (opts?.periode) params.append('periode_spd', opts.periode);
+
+        if (opts?.isAllBulanGo) {
           params.append('bulan_go', 'ALL');
-        } else if (bulanGoParam && bulanGoParam.length > 0) {
-          bulanGoParam.forEach((b) => params.append('bulan_go', b));
+        } else if (opts?.bulanGo && opts.bulanGo.length > 0) {
+          opts.bulanGo.forEach((b) => params.append('bulan_go', b));
         }
+
+        if (opts?.sm) params.append('sm', opts.sm);
+        if (opts?.rlm) params.append('rlm', opts.rlm);
+        if (opts?.locam) params.append('locam', opts.locam);
+        if (opts?.cabang) params.append('cabang', opts.cabang);
 
         const qs = params.toString();
         const res = await apiClient.get<BreakdownResponse>(
@@ -164,18 +205,32 @@ export const BreakdownPage: React.FC = () => {
         );
         setData(res.data);
 
-        const resolvedPeriode = periodeParam || res.data.active_periode_spd || '';
+        const resolvedPeriode = opts?.periode || res.data.active_periode_spd || '';
         const resolvedAll =
-          typeof isAllBulanGo === 'boolean'
-            ? isAllBulanGo
+          typeof opts?.isAllBulanGo === 'boolean'
+            ? opts.isAllBulanGo
             : Boolean(res.data.is_all_bulan_go);
         const resolvedBulanGo = resolvedAll ? [] : res.data.active_bulan_go || [];
+
+        const nextSm = opts?.sm ?? '';
+        const nextRlm = opts?.rlm ?? '';
+        const nextLocam = opts?.locam ?? '';
+        const nextCabang = opts?.cabang ?? '';
 
         setDraftPeriode(resolvedPeriode);
         setDraftBulanGo(resolvedBulanGo);
         setDraftAllBulanGo(resolvedAll);
+        setDraftSm(nextSm);
+        setDraftRlm(nextRlm);
+        setDraftLocam(nextLocam);
+        setDraftCabang(nextCabang);
+
         setAppliedBulanGo(resolvedBulanGo);
         setAppliedAllBulanGo(resolvedAll);
+        setAppliedSm(nextSm);
+        setAppliedRlm(nextRlm);
+        setAppliedLocam(nextLocam);
+        setAppliedCabang(nextCabang);
       } catch (err: any) {
         if (err?.response?.status === 401) {
           setError('Sesi login tidak valid atau kedaluwarsa (401 Unauthorized). Silakan login ulang.');
@@ -195,6 +250,46 @@ export const BreakdownPage: React.FC = () => {
     }
   }, [authLoading, user, fetchBreakdown]);
 
+  const roleUpper = (user?.role || '').toUpperCase();
+  const isTopAdmin = Boolean(user?.is_superadmin) || ['SUPERADMIN', 'ADMIN', 'HO'].includes(roleUpper);
+
+  const visibleFilters = useMemo(() => {
+    if (data?.visible_filters) {
+      return {
+        sm: Boolean(data.visible_filters.sm),
+        rlm: Boolean(data.visible_filters.rlm),
+        locam: Boolean(data.visible_filters.locam),
+        cabang: Boolean(data.visible_filters.cabang),
+      };
+    }
+    return {
+      sm: isTopAdmin,
+      rlm: isTopAdmin || roleUpper === 'SM',
+      locam: isTopAdmin || roleUpper === 'SM' || roleUpper === 'RLM',
+      cabang: roleUpper !== 'CABANG',
+    };
+  }, [data?.visible_filters, isTopAdmin, roleUpper]);
+
+  const hierarchyOptions = useMemo(() => {
+    const rows = data?.hierarchy_rows || [];
+    if (rows.length > 0) {
+      const smOpts = Array.from(new Set(rows.map((r) => r.SM).filter((v) => v && v !== '-'))).sort();
+      const filteredBySm = draftSm ? rows.filter((r) => r.SM === draftSm) : rows;
+      const rlmOpts = Array.from(new Set(filteredBySm.map((r) => r.RLM).filter((v) => v && v !== '-'))).sort();
+      const filteredByRlm = draftRlm ? filteredBySm.filter((r) => r.RLM === draftRlm) : filteredBySm;
+      const locamOpts = Array.from(new Set(filteredByRlm.map((r) => r.LOCAM).filter((v) => v && v !== '-'))).sort();
+      const filteredByLocam = draftLocam ? filteredByRlm.filter((r) => r.LOCAM === draftLocam) : filteredByRlm;
+      const cabOpts = Array.from(new Set(filteredByLocam.map((r) => r.CABANG).filter((v) => v && v !== '-'))).sort();
+      return { sm: smOpts, rlm: rlmOpts, locam: locamOpts, cabang: cabOpts };
+    }
+    return {
+      sm: data?.hierarchy_options?.sm || [],
+      rlm: data?.hierarchy_options?.rlm || [],
+      locam: data?.hierarchy_options?.locam || [],
+      cabang: data?.hierarchy_options?.cabang || [],
+    };
+  }, [data?.hierarchy_rows, data?.hierarchy_options, draftSm, draftRlm, draftLocam]);
+
   const toggleDraftBulanGo = (bulan: string) => {
     setDraftAllBulanGo(false);
     setDraftBulanGo((prev) =>
@@ -210,7 +305,15 @@ export const BreakdownPage: React.FC = () => {
 
   const handleApplyFilter = () => {
     setDropdownOpen(false);
-    fetchBreakdown(draftPeriode, draftBulanGo, draftAllBulanGo);
+    fetchBreakdown({
+      periode: draftPeriode,
+      bulanGo: draftBulanGo,
+      isAllBulanGo: draftAllBulanGo,
+      sm: draftSm,
+      rlm: draftRlm,
+      locam: draftLocam,
+      cabang: draftCabang,
+    });
   };
 
   const navigateToDrilldown = (
@@ -233,6 +336,11 @@ export const BreakdownPage: React.FC = () => {
       appliedBulanGo.forEach((b) => params.append('bulan_go', b));
     }
 
+    let targetSm = appliedSm;
+    let targetRlm = appliedRlm;
+    let targetLocam = appliedLocam;
+    let targetCabang = appliedCabang;
+
     if (!isTotalRow && row) {
       if (tab === 'store_type' && row.label) {
         params.set('store_type', row.label);
@@ -241,17 +349,24 @@ export const BreakdownPage: React.FC = () => {
       } else if (tab === 'modis' && row.label) {
         params.set('modis', row.label.toUpperCase());
       } else if (tab === 'investasi') {
-        if (row.SM && row.SM !== '-') params.append('sm', row.SM);
-        if (row.RLM && row.RLM !== '-') params.append('rlm', row.RLM);
-        if (row.LOCAM && row.LOCAM !== '-') params.append('locam', row.LOCAM);
-        if (row.CABANG && row.CABANG !== '-') params.append('cabang', row.CABANG);
+        if (row.SM && row.SM !== '-') targetSm = row.SM;
+        if (row.RLM && row.RLM !== '-') targetRlm = row.RLM;
+        if (row.LOCAM && row.LOCAM !== '-') targetLocam = row.LOCAM;
+        if (row.CABANG && row.CABANG !== '-') targetCabang = row.CABANG;
 
-        // Fallback jika baris investasi berbentuk 1 kolom label + level
         if (!row.SM && !row.RLM && !row.LOCAM && !row.CABANG && row.label && row.level) {
-          params.append(row.level.toLowerCase(), row.label);
+          if (row.level === 'SM') targetSm = row.label;
+          if (row.level === 'RLM') targetRlm = row.label;
+          if (row.level === 'LOCAM') targetLocam = row.label;
+          if (row.level === 'CABANG') targetCabang = row.label;
         }
       }
     }
+
+    if (targetSm) params.append('sm', targetSm);
+    if (targetRlm) params.append('rlm', targetRlm);
+    if (targetLocam) params.append('locam', targetLocam);
+    if (targetCabang) params.append('cabang', targetCabang);
 
     if (opts?.status) {
       params.set('status', opts.status);
@@ -268,10 +383,11 @@ export const BreakdownPage: React.FC = () => {
     tab: TabKey,
     tableTitle: string,
     dimensionHeader: string,
-    section?: BreakdownSectionData
+    section?: BreakdownSectionData,
+    options?: { hideTotalRow?: boolean }
   ) => {
     const rows = section?.rows || [];
-    const total = section?.total || null;
+    const total = options?.hideTotalRow ? null : section?.total || null;
     const hierarchyCols =
       tab === 'investasi' && section?.hierarchy_cols && section.hierarchy_cols.length > 0
         ? section.hierarchy_cols
@@ -308,15 +424,8 @@ export const BreakdownPage: React.FC = () => {
                 }
               : undefined
           }
-          title={
-            isClickable
-              ? `Klik untuk drilldown ${numericVal} toko (${opts.underBucket ? `Bucket ${opts.underBucket}` : opts.status || 'TOTAL'})`
-              : undefined
-          }
           className={`${baseClassName} ${
-            isClickable
-              ? 'underline decoration-dotted underline-offset-2 hover:brightness-95 cursor-pointer'
-              : ''
+            isClickable ? 'hover:brightness-95 cursor-pointer' : ''
           }`}
         >
           {val ?? '-'}
@@ -327,14 +436,9 @@ export const BreakdownPage: React.FC = () => {
     return (
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
-              {tableTitle}
-            </h2>
-            <span className="hidden sm:inline text-[11px] text-slate-400 font-medium">
-              (Klik baris atau angka untuk drilldown daftar toko)
-            </span>
-          </div>
+          <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
+            {tableTitle}
+          </h2>
           <span className="text-xs font-semibold text-slate-500">
             {section?.row_count ?? rows.length} {tab === 'investasi' ? 'Entitas' : 'Kategori'}
           </span>
@@ -445,11 +549,6 @@ export const BreakdownPage: React.FC = () => {
                           ? () => navigateToDrilldown(tab, row, false)
                           : undefined
                       }
-                      title={
-                        clickable
-                          ? `Klik baris untuk membuka ${row.total} toko di halaman drilldown`
-                          : 'Tidak ada toko baru pada filter ini'
-                      }
                       className={`transition-colors ${
                         !clickable
                           ? 'bg-slate-50/60 text-slate-400 cursor-default'
@@ -538,11 +637,6 @@ export const BreakdownPage: React.FC = () => {
                       ? () => navigateToDrilldown(tab, total, true)
                       : undefined
                   }
-                  title={
-                    (total.total || 0) > 0
-                      ? `Klik untuk membuka seluruh ${total.total} toko di halaman drilldown`
-                      : undefined
-                  }
                   className={`bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300 ${
                     (total.total || 0) > 0 ? 'hover:bg-blue-50/70 cursor-pointer' : ''
                   }`}
@@ -622,31 +716,26 @@ export const BreakdownPage: React.FC = () => {
   const tabs: Array<{
     key: TabKey;
     label: string;
-    subtitle: string;
     icon: React.ReactNode;
   }> = [
     {
       key: 'store_type',
       label: '1. Tipe Toko',
-      subtitle: 'Breakdown berdasarkan Store Type',
       icon: <Store className="w-4 h-4 shrink-0" />,
     },
     {
       key: 'domain',
       label: '2. Domain',
-      subtitle: 'Breakdown berdasarkan Domain lokasi',
       icon: <Layers className="w-4 h-4 shrink-0" />,
     },
     {
       key: 'investasi',
       label: '3. Investasi',
-      subtitle: 'Breakdown investasi per hierarki',
       icon: <Wallet className="w-4 h-4 shrink-0" />,
     },
     {
       key: 'modis',
       label: '4. Modis',
-      subtitle: 'DRY, COFFEE & NON-COFFEE',
       icon: <Package className="w-4 h-4 shrink-0" />,
     },
   ];
@@ -680,6 +769,7 @@ export const BreakdownPage: React.FC = () => {
       {/* CARD 2: Filter & Filter Aktif dalam 1 Container */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-4">
         <div className="flex flex-wrap items-end gap-3">
+          {/* Bulan GO */}
           <div ref={dropdownRef} className="relative flex flex-col">
             <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
               Bulan GO
@@ -687,7 +777,7 @@ export const BreakdownPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setDropdownOpen((o) => !o)}
-              className="h-9 min-w-[225px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+              className="h-9 min-w-[210px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
             >
               <span className="flex items-center gap-1.5 truncate">
                 <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -741,6 +831,7 @@ export const BreakdownPage: React.FC = () => {
             )}
           </div>
 
+          {/* Periode SPD */}
           <div className="flex flex-col">
             <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
               Periode SPD
@@ -748,7 +839,7 @@ export const BreakdownPage: React.FC = () => {
             <select
               value={draftPeriode}
               onChange={(e) => setDraftPeriode(e.target.value)}
-              className="h-9 min-w-[155px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+              className="h-9 min-w-[145px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
             >
               {(data?.periode_options || []).map((p) => (
                 <option key={p} value={p}>
@@ -757,6 +848,99 @@ export const BreakdownPage: React.FC = () => {
               ))}
             </select>
           </div>
+
+          {/* Filter RBAC Cascading: SM > RLM > LOCAM > CAB */}
+          {visibleFilters.sm && (
+            <div className="flex flex-col">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                SM
+              </label>
+              <select
+                value={draftSm}
+                onChange={(e) => {
+                  setDraftSm(e.target.value);
+                  setDraftRlm('');
+                  setDraftLocam('');
+                  setDraftCabang('');
+                }}
+                className="h-9 min-w-[135px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+              >
+                <option value="">Semua SM</option>
+                {hierarchyOptions.sm.map((val) => (
+                  <option key={val} value={val}>
+                    {val}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {visibleFilters.rlm && (
+            <div className="flex flex-col">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                RLM
+              </label>
+              <select
+                value={draftRlm}
+                onChange={(e) => {
+                  setDraftRlm(e.target.value);
+                  setDraftLocam('');
+                  setDraftCabang('');
+                }}
+                className="h-9 min-w-[135px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+              >
+                <option value="">Semua RLM</option>
+                {hierarchyOptions.rlm.map((val) => (
+                  <option key={val} value={val}>
+                    {val}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {visibleFilters.locam && (
+            <div className="flex flex-col">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                LOCAM
+              </label>
+              <select
+                value={draftLocam}
+                onChange={(e) => {
+                  setDraftLocam(e.target.value);
+                  setDraftCabang('');
+                }}
+                className="h-9 min-w-[135px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+              >
+                <option value="">Semua LOCAM</option>
+                {hierarchyOptions.locam.map((val) => (
+                  <option key={val} value={val}>
+                    {val}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {visibleFilters.cabang && (
+            <div className="flex flex-col">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                CAB
+              </label>
+              <select
+                value={draftCabang}
+                onChange={(e) => setDraftCabang(e.target.value)}
+                className="h-9 min-w-[135px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+              >
+                <option value="">Semua CAB</option>
+                {hierarchyOptions.cabang.map((val) => (
+                  <option key={val} value={val}>
+                    {val}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <button
             type="button"
@@ -794,10 +978,30 @@ export const BreakdownPage: React.FC = () => {
               Bulan GO: Semua Bulan (ALL)
             </span>
           )}
+          {appliedSm && (
+            <span className="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-800">
+              SM: {appliedSm}
+            </span>
+          )}
+          {appliedRlm && (
+            <span className="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-800">
+              RLM: {appliedRlm}
+            </span>
+          )}
+          {appliedLocam && (
+            <span className="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-800">
+              LOCAM: {appliedLocam}
+            </span>
+          )}
+          {appliedCabang && (
+            <span className="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-800">
+              CAB: {appliedCabang}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* CARD 3: Tab Section Tersendiri & Responsive (grid-cols-1 lg:grid-cols-4) */}
+      {/* CARD 3: Tab Section Tersendiri & Responsive (Tanpa Subtitle) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3">
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-2.5">
           {tabs.map((tab) => {
@@ -807,14 +1011,14 @@ export const BreakdownPage: React.FC = () => {
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`w-full flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                className={`w-full flex items-center justify-center lg:justify-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
                   isSelected
                     ? 'bg-[#0066B3] border-[#0066B3] text-white shadow-xs'
                     : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-blue-50/60 hover:border-blue-200'
                 }`}
               >
                 <div
-                  className={`p-2 rounded-lg shrink-0 ${
+                  className={`p-1.5 rounded-md shrink-0 ${
                     isSelected
                       ? 'bg-white/15 text-white'
                       : 'bg-white border border-slate-200 text-[#0066B3]'
@@ -822,18 +1026,9 @@ export const BreakdownPage: React.FC = () => {
                 >
                   {tab.icon}
                 </div>
-                <div className="min-w-0">
-                  <div className="text-xs md:text-sm font-bold truncate">
-                    {tab.label}
-                  </div>
-                  <div
-                    className={`text-[11px] truncate ${
-                      isSelected ? 'text-blue-100' : 'text-slate-500'
-                    }`}
-                  >
-                    {tab.subtitle}
-                  </div>
-                </div>
+                <span className="text-xs md:text-sm font-bold truncate">
+                  {tab.label}
+                </span>
               </button>
             );
           })}
@@ -894,7 +1089,8 @@ export const BreakdownPage: React.FC = () => {
           'modis',
           'Breakdown Berdasarkan Modis',
           'MODIS',
-          data?.by_modis
+          data?.by_modis,
+          { hideTotalRow: true }
         )}
     </div>
   );

@@ -492,19 +492,43 @@ def get_dashboard_breakdown_data(
     user: User,
     periode_spd: str | None = None,
     bulan_go_list: list[str] | None = None,
+    sm_list: list[str] | None = None,
+    rlm_list: list[str] | None = None,
+    locam_list: list[str] | None = None,
+    cabang_list: list[str] | None = None,
 ) -> dict:
     """
     Agregasi performa New Store Reguler dalam 4 tab:
     1. Tipe Toko (store_profile.store_type)
     2. Domain (store_profile.domain)
-    3. Investasi (fact_lease periode terbaru per kdtk -> 4 tabel hierarki SM, RLM, LOCAM, CABANG)
+    3. Investasi (fact_lease periode terbaru per kdtk -> tabel hierarki + Proporsional Under A-F)
     4. Modis (DRY, COFFEE, NON-COFFEE dengan evaluasi spd_<modis> >= spdrab_<modis> = OVER)
     """
     scoped_rows, levels_to_show = resolve_hierarchy_rows(user)
-    branch_rows = [r for r in scoped_rows if r["CABANG"]]
-    allowed_branches = sorted({r["CABANG"] for r in branch_rows})
+    all_branch_rows = [r for r in scoped_rows if r["CABANG"]]
+    all_allowed_branches = sorted({r["CABANG"] for r in all_branch_rows})
 
-    filter_options = get_filter_period_options(allowed_branches)
+    def _norm_codes(vals: list[str] | None) -> list[str]:
+        return sorted({str(v).strip().upper() for v in (vals or []) if str(v).strip()})
+
+    sm_clean = _norm_codes(sm_list)
+    rlm_clean = _norm_codes(rlm_list)
+    locam_clean = _norm_codes(locam_list)
+    cabang_clean = _norm_codes(cabang_list)
+
+    filtered_branch_rows = all_branch_rows
+    if sm_clean:
+        filtered_branch_rows = [r for r in filtered_branch_rows if (r.get("SM") or "").upper() in sm_clean]
+    if rlm_clean:
+        filtered_branch_rows = [r for r in filtered_branch_rows if (r.get("RLM") or "").upper() in rlm_clean]
+    if locam_clean:
+        filtered_branch_rows = [r for r in filtered_branch_rows if (r.get("LOCAM") or "").upper() in locam_clean]
+    if cabang_clean:
+        filtered_branch_rows = [r for r in filtered_branch_rows if (r.get("CABANG") or "").upper() in cabang_clean]
+
+    target_branches = sorted({r["CABANG"] for r in filtered_branch_rows})
+
+    filter_options = get_filter_period_options(all_allowed_branches)
     bulan_go_12 = filter_options["bulan_go_options"][:12]
     periode_options = filter_options["periode_options"]
 
@@ -513,13 +537,32 @@ def get_dashboard_breakdown_data(
         bulan_go_list, bulan_go_12, default_last_6=True
     )
 
-    if not allowed_branches:
+    role_upper = (getattr(user, "role", "") or "").upper()
+    is_top = bool(getattr(user, "is_superadmin", False)) or role_upper in ("SUPERADMIN", "ADMIN", "HO")
+    visible_filters = {
+        "sm": is_top,
+        "rlm": is_top or role_upper == "SM",
+        "locam": is_top or role_upper in ("SM", "RLM"),
+        "cabang": role_upper != "CABANG",
+    }
+    hierarchy_options = {
+        "sm": sorted({r["SM"] for r in all_branch_rows if r.get("SM") and r["SM"] != "-"}),
+        "rlm": sorted({r["RLM"] for r in all_branch_rows if r.get("RLM") and r["RLM"] != "-"}),
+        "locam": sorted({r["LOCAM"] for r in all_branch_rows if r.get("LOCAM") and r.get("LOCAM") != "-"}),
+        "cabang": sorted({r["CABANG"] for r in all_branch_rows if r.get("CABANG") and r["CABANG"] != "-"}),
+    }
+
+    if not target_branches:
         return {
             "active_periode_spd": periode_clean or (periode_options[0] if periode_options else None),
             "active_bulan_go": bulan_go_clean,
             "is_all_bulan_go": is_all_bulan_go,
             "periode_options": periode_options,
             "bulan_go_options": bulan_go_12,
+            "levels": levels_to_show,
+            "hierarchy_rows": all_branch_rows,
+            "hierarchy_options": hierarchy_options,
+            "visible_filters": visible_filters,
             "by_store_type": {"row_count": 0, "rows": [], "total": None},
             "by_domain": {"row_count": 0, "rows": [], "total": None},
             "by_investment": {"levels": levels_to_show, "tables": []},
@@ -676,7 +719,12 @@ def get_dashboard_breakdown_data(
         SUM(is_over)::int AS over_cnt,
         SUM(is_under)::int AS under_cnt,
         COUNT(*)::int AS total_cnt,
-        0, 0, 0, 0, 0, 0,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under >= 0  AND pct_under <= 10)::int AS u_0_10,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 10  AND pct_under <= 20)::int AS u_10_20,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 20  AND pct_under <= 30)::int AS u_20_30,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 30  AND pct_under <= 40)::int AS u_30_40,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 40  AND pct_under <= 50)::int AS u_40_50,
+        COUNT(*) FILTER (WHERE is_under = 1 AND pct_under > 50)::int AS u_gt_50,
         COALESCE(SUM(nilai_investasi), 0)::double precision AS ext_1,
         COALESCE(SUM(nilai_investasi) FILTER (WHERE is_over = 1), 0)::double precision AS ext_2,
         COALESCE(SUM(nilai_investasi) FILTER (WHERE is_under = 1), 0)::double precision AS ext_3,
@@ -714,7 +762,7 @@ def get_dashboard_breakdown_data(
     with connections["master_toko_db"].cursor() as cursor:
         cursor.execute(
             query_breakdown,
-            [periode_clean, allowed_branches, bulan_go_clean, bulan_go_clean],
+            [periode_clean, target_branches, bulan_go_clean, bulan_go_clean],
         )
         for row in cursor.fetchall():
             dim = row[0]
@@ -726,6 +774,12 @@ def get_dashboard_breakdown_data(
                     "over": row[3] or 0,
                     "under": row[4] or 0,
                     "total": row[5] or 0,
+                    "u_0_10": row[6] or 0,
+                    "u_10_20": row[7] or 0,
+                    "u_20_30": row[8] or 0,
+                    "u_30_40": row[9] or 0,
+                    "u_40_50": row[10] or 0,
+                    "u_gt_50": row[11] or 0,
                     "total_investasi": round(float(row[12] or 0.0), 2),
                     "investasi_over": round(float(row[13] or 0.0), 2),
                     "investasi_under": round(float(row[14] or 0.0), 2),
@@ -793,11 +847,35 @@ def get_dashboard_breakdown_data(
         }
 
     investment_tables = _build_hierarchy_tables(
-        branch_rows=branch_rows,
+        branch_rows=filtered_branch_rows,
         levels_to_show=levels_to_show,
         branch_metrics=branch_inv_metrics,
         include_investasi=True,
     )
+
+    # Pastikan kolom bucket u_0_10..u_gt_50 pada tabel investasi teragregasi per entitas & total
+    bucket_keys = ("u_0_10", "u_10_20", "u_20_30", "u_30_40", "u_40_50", "u_gt_50")
+    for tbl in investment_tables:
+        lvl = tbl["level"]
+        tot_buckets = {bk: 0 for bk in bucket_keys}
+        for r_obj in tbl["rows"]:
+            ent_val = r_obj.get(lvl)
+            matching_cabs = [
+                br["CABANG"]
+                for br in filtered_branch_rows
+                if br.get(lvl) == ent_val
+                and all(
+                    br.get(hcol) == r_obj.get(hcol)
+                    for hcol in tbl["hierarchy_cols"]
+                )
+            ]
+            for bk in bucket_keys:
+                b_sum = sum(branch_inv_metrics.get(c, {}).get(bk, 0) for c in matching_cabs)
+                tot_buckets[bk] += b_sum
+                r_obj[bk] = "-" if b_sum == 0 else b_sum
+        if tbl.get("total"):
+            for bk in bucket_keys:
+                tbl["total"][bk] = "-" if tot_buckets[bk] == 0 else tot_buckets[bk]
 
     return {
         "active_periode_spd": resolved_periode,
@@ -805,6 +883,10 @@ def get_dashboard_breakdown_data(
         "is_all_bulan_go": is_all_bulan_go,
         "periode_options": periode_options,
         "bulan_go_options": bulan_go_12,
+        "levels": levels_to_show,
+        "hierarchy_rows": all_branch_rows,
+        "hierarchy_options": hierarchy_options,
+        "visible_filters": visible_filters,
         "by_store_type": format_dimension_table(raw_by_dim["STORE_TYPE"]),
         "by_domain": format_dimension_table(raw_by_dim["DOMAIN"]),
         "by_investment": {
@@ -813,7 +895,6 @@ def get_dashboard_breakdown_data(
         },
         "by_modis": format_dimension_table(raw_by_dim["MODIS"], preserve_order=True),
     }
-
 
 def get_dashboard_trend_data(
     user: User,

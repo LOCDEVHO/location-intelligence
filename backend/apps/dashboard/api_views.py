@@ -117,9 +117,12 @@ class DashboardBreakdownAPIView(APIView):
             user=request.user,
             periode_spd=request.query_params.get("periode_spd"),
             bulan_go_list=request.query_params.getlist("bulan_go"),
+            sm_list=request.query_params.getlist("sm"),
+            rlm_list=request.query_params.getlist("rlm"),
+            locam_list=request.query_params.getlist("locam"),
+            cabang_list=request.query_params.getlist("cabang"),
         )
         return Response(data)
-
 
 class DashboardDrilldownStoresAPIView(APIView):
     permission_classes = [permissions.IsAuthenticated]
