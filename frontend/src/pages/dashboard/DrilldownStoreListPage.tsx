@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ExternalLink, Filter, Store } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Filter, Search, Store } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import apiClient from '../../api/client';
 import { LoadingModal } from '../../components/layout/LoadingModal';
@@ -20,7 +20,6 @@ interface DrilldownStoreRow {
   spd: number;
   achievement_pct: number;
   pct_under: number;
-  under_bucket?: string | null;
   status: 'OVER' | 'UNDER' | 'NOT OPENED';
   investasi: number | null;
 }
@@ -43,15 +42,6 @@ interface DrilldownResponse {
   rows: DrilldownStoreRow[];
 }
 
-const UNDER_BUCKET_STYLES = {
-  A: { backgroundColor: '#E1E100', color: '#000000' },
-  B: { backgroundColor: '#FFDD9C', color: '#000000' },
-  C: { backgroundColor: '#F9B637', color: '#000000' },
-  D: { backgroundColor: '#FB6C00', color: '#000000' },
-  E: { backgroundColor: '#E73F1E', color: '#FFFFFF' },
-  F: { backgroundColor: '#000000', color: '#FFFFFF' },
-} as const;
-
 const formatNumberId = (val: number | null | undefined) => {
   if (val === null || val === undefined) return '-';
   return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(val);
@@ -66,13 +56,16 @@ const formatPeriodLabel = (isoDate: string | null, granularity: 'monthly' | 'wee
   return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }).toUpperCase();
 };
 
-const getUnderBucketLabel = (pctUnder: number): 'A' | 'B' | 'C' | 'D' | 'E' | 'F' => {
-  if (pctUnder <= 10) return 'A';
-  if (pctUnder <= 20) return 'B';
-  if (pctUnder <= 30) return 'C';
-  if (pctUnder <= 40) return 'D';
-  if (pctUnder <= 50) return 'E';
-  return 'F';
+const getUnderCategory = (row: DrilldownStoreRow): string => {
+  if (row.status === 'OVER') return 'OVER';
+  if (row.status === 'NOT OPENED') return 'NOT OPENED';
+  const u = row.pct_under ?? 0;
+  if (u <= 10) return 'A (1-10%)';
+  if (u <= 20) return 'B (11-20%)';
+  if (u <= 30) return 'C (21-30%)';
+  if (u <= 40) return 'D (31-40%)';
+  if (u <= 50) return 'E (41-50%)';
+  return 'F (>50%)';
 };
 
 export const DrilldownStoreListPage: React.FC = () => {
@@ -82,6 +75,7 @@ export const DrilldownStoreListPage: React.FC = () => {
 
   const [data, setData] = useState<DrilldownResponse | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'OVER' | 'UNDER' | 'NOT OPENED'>('ALL');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -114,12 +108,29 @@ export const DrilldownStoreListPage: React.FC = () => {
     };
   }, [authLoading, user, queryString]);
 
+  const selectedEntityTitle = useMemo(() => {
+    const cab = searchParams.getAll('cabang');
+    const locam = searchParams.getAll('locam');
+    const rlm = searchParams.getAll('rlm');
+    const sm = searchParams.getAll('sm');
+    const sType = searchParams.get('store_type');
+    const dom = searchParams.get('domain');
+    const modis = searchParams.get('modis');
+
+    if (cab.length) return `Cabang ${cab.join(', ')}`;
+    if (locam.length) return `LOCAM ${locam.join(', ')}`;
+    if (rlm.length) return `RLM ${rlm.join(', ')}`;
+    if (sm.length) return `SM ${sm.join(', ')}`;
+    if (sType) return `Tipe Toko ${sType}`;
+    if (dom) return `Domain ${dom}`;
+    if (modis) return `Kategori Modis ${modis}`;
+    return 'Seluruh Entitas Terfilter';
+  }, [searchParams]);
+
   const contextBadges = useMemo(() => {
     const badges: string[] = [];
-    const src = searchParams.get('source');
-    if (src) badges.push(`Sumber: ${src.toUpperCase()}`);
     if (data?.active_periode_spd) {
-      badges.push(`Periode: ${formatPeriodLabel(data.active_periode_spd, data.granularity)}`);
+      badges.push(`Periode SPD: ${formatPeriodLabel(data.active_periode_spd, data.granularity)}`);
     }
     const sm = searchParams.getAll('sm');
     const rlm = searchParams.getAll('rlm');
@@ -140,23 +151,29 @@ export const DrilldownStoreListPage: React.FC = () => {
     if (dom) badges.push(`Domain: ${dom}`);
     if (modis) badges.push(`Modis: ${modis}`);
     if (st) badges.push(`Status: ${st}`);
-    if (bucket) badges.push(`Bucket Under: ${bucket}`);
-    if (bGo.length) badges.push(`Bulan GO: ${bGo.length} bulan`);
+    if (bucket) badges.push(`Kategori Under: ${bucket}`);
+    if (bGo.length) {
+      badges.push(bGo.includes('ALL') ? 'Bulan GO: ALL' : `Bulan GO: ${bGo.length} bulan`);
+    }
     return badges;
   }, [searchParams, data]);
 
   const filteredRows = useMemo(() => {
     const rows = data?.rows || [];
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (r) =>
+    return rows.filter((r) => {
+      if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
         r.kdtk.toLowerCase().includes(q) ||
         r.store_name.toLowerCase().includes(q) ||
         r.branch_id.toLowerCase().includes(q) ||
-        (r.domain || '').toLowerCase().includes(q)
-    );
-  }, [data, searchTerm]);
+        r.sm.toLowerCase().includes(q) ||
+        r.rlm.toLowerCase().includes(q) ||
+        r.locam.toLowerCase().includes(q)
+      );
+    });
+  }, [data, searchTerm, statusFilter]);
 
   const handleBack = () => {
     const returnTo = searchParams.get('return_to');
@@ -172,85 +189,98 @@ export const DrilldownStoreListPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <LoadingModal
         isOpen={loading || authLoading}
-        title="Memuat Daftar Toko Drilldown"
-        subtitle="Menarik rincian toko sesuai konteks filter..."
+        title="Memuat Daftar Toko"
+        subtitle="Menarik rincian toko sesuai baris entitas yang dipilih..."
       />
 
-      {/* Card 1: Header + Tombol Kembali */}
+      {/* Card 1: Header (Selaras dengan Overview) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <button
-              type="button"
-              onClick={handleBack}
-              className="mt-0.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Kembali
-            </button>
-            <div>
-              <h1 className="text-lg md:text-xl font-bold text-slate-900">
-                Drilldown Daftar Toko
-              </h1>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Rincian performa toko baru reguler berdasarkan entitas dan filter aktif
-              </p>
-            </div>
+          <div>
+            <h1 className="text-lg md:text-xl font-bold text-slate-900">
+              Detail Daftar Toko — {selectedEntityTitle}
+            </h1>
+            <p className="text-xs md:text-sm text-slate-500 mt-0.5">
+              Rincian performa New Store Reguler (klik tombol DETAIL untuk membuka Store Overview per toko)
+            </p>
           </div>
 
-          <div className="w-full sm:w-64">
+          <button
+            type="button"
+            onClick={handleBack}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer self-start sm:self-auto shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Kembali
+          </button>
+        </div>
+      </div>
+
+      {/* Card 2: Pencarian & Quick Filter Status */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div className="relative w-full md:w-80">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari KDTK / Nama Toko / Cabang..."
-              className="w-full h-9 rounded-lg border border-slate-300 px-3 text-xs font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none"
+              placeholder="Cari KDTK / Nama Toko / Cabang / SM..."
+              className="w-full h-9 rounded-lg border border-slate-300 pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none"
             />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['ALL', 'OVER', 'UNDER', 'NOT OPENED'] as const).map((st) => {
+              const count =
+                st === 'ALL'
+                  ? data?.summary.total ?? 0
+                  : st === 'OVER'
+                  ? data?.summary.over ?? 0
+                  : st === 'UNDER'
+                  ? data?.summary.under ?? 0
+                  : data?.summary.not_opened ?? 0;
+              const active = statusFilter === st;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    active
+                      ? 'bg-[#0066B3] text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {st} ({count})
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Context Filter Chips */}
-        {contextBadges.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-slate-100">
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 mr-1">
-              <Filter className="w-3 h-3" /> Filter Aktif:
-            </span>
-            {contextBadges.map((b) => (
+        {/* Filter Aktif dalam satu card container */}
+        <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-slate-100">
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 mr-1">
+            <Filter className="w-3 h-3" /> Filter Aktif:
+          </span>
+          {contextBadges.length === 0 ? (
+            <span className="text-xs text-slate-500">Semua Data</span>
+          ) : (
+            contextBadges.map((b) => (
               <span
                 key={b}
-                className="inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[11px] font-semibold text-blue-800"
+                className="inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-semibold text-blue-800"
               >
                 {b}
               </span>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Summary KPI Cards */}
-      {data && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-2xs">
-            <div className="text-[11px] font-bold uppercase text-slate-500">Total Toko</div>
-            <div className="text-xl font-extrabold text-slate-900 mt-1">{data.summary.total}</div>
-          </div>
-          <div className="bg-white rounded-xl border border-emerald-200 p-3.5 shadow-2xs">
-            <div className="text-[11px] font-bold uppercase text-emerald-700">OVER</div>
-            <div className="text-xl font-extrabold text-emerald-700 mt-1">{data.summary.over}</div>
-          </div>
-          <div className="bg-white rounded-xl border border-red-200 p-3.5 shadow-2xs">
-            <div className="text-[11px] font-bold uppercase text-red-700">UNDER</div>
-            <div className="text-xl font-extrabold text-red-600 mt-1">{data.summary.under}</div>
-          </div>
-          <div className="bg-white rounded-xl border border-amber-200 p-3.5 shadow-2xs">
-            <div className="text-[11px] font-bold uppercase text-amber-700">Not Opened</div>
-            <div className="text-xl font-extrabold text-amber-600 mt-1">{data.summary.not_opened}</div>
-          </div>
+            ))
+          )}
         </div>
-      )}
+      </div>
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -258,20 +288,18 @@ export const DrilldownStoreListPage: React.FC = () => {
         </div>
       )}
 
-      {/* Tabel Daftar Toko (8 Kolom Wajib) */}
+      {/* Card 4: Tabel 8 Kolom */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Store className="w-4 h-4 text-[#0066B3]" />
             <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
-              Daftar Toko ({filteredRows.length})
+              Daftar Toko — {selectedEntityTitle}
             </h2>
           </div>
-          {data?.modis && (
-            <span className="text-xs font-bold text-[#0066B3]">
-              Metrik Modis: {data.modis}
-            </span>
-          )}
+          <span className="text-xs font-semibold text-slate-500">
+            {filteredRows.length} Toko
+          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -313,18 +341,9 @@ export const DrilldownStoreListPage: React.FC = () => {
                 </tr>
               ) : (
                 filteredRows.map((row) => {
-                  const diff = (row.spd || 0) - (row.spdrab || 0);
-                  const bucket =
-                    row.status === 'UNDER'
-                      ? row.under_bucket || getUnderBucketLabel(row.pct_under || 0)
-                      : null;
-                  const catLabel =
-                    row.status === 'OVER'
-                      ? 'OVER'
-                      : row.status === 'UNDER'
-                      ? `UNDER (${bucket})`
-                      : 'NOT OPENED';
-
+                  const categoryLabel = getUnderCategory(row);
+                  const isOver = row.status === 'OVER';
+                  const isNotOpened = row.status === 'NOT OPENED';
                   return (
                     <tr key={row.kdtk} className="hover:bg-blue-50/40 transition-colors">
                       {/* 1. KDTK */}
@@ -333,21 +352,24 @@ export const DrilldownStoreListPage: React.FC = () => {
                       </td>
 
                       {/* 2. NAMA TOKO */}
-                      <td className="px-3 py-2.5 font-semibold text-slate-800 border-r border-slate-200 max-w-[230px] truncate">
+                      <td className="px-3 py-2.5 font-semibold text-slate-800 border-r border-slate-200 max-w-[240px] truncate">
                         {row.store_name}
                       </td>
 
                       {/* 3. CAB(SM/RLM/LOCAM) */}
-                      <td className="px-3 py-2.5 text-slate-700 border-r border-slate-200">
-                        <span className="font-bold text-slate-900">{row.branch_id}</span>{' '}
-                        <span className="text-slate-500">
-                          ({row.sm || '-'} / {row.rlm || '-'} / {row.locam || '-'})
-                        </span>
+                      <td className="px-3 py-2.5 border-r border-slate-200">
+                        <div className="font-bold text-slate-800">{row.branch_id}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {row.sm} / {row.rlm} / {row.locam}
+                        </div>
                       </td>
 
                       {/* 4. FORMAT/TIPE/DOMAIN */}
-                      <td className="px-3 py-2.5 text-slate-700 border-r border-slate-200">
-                        {row.store_format || 'REG'} / {row.store_type || '-'} / {row.domain || '-'}
+                      <td className="px-3 py-2.5 border-r border-slate-200">
+                        <div className="font-semibold text-slate-800">
+                          {row.store_format || 'REG'} • {row.store_type}
+                        </div>
+                        <div className="text-[11px] text-slate-500">{row.domain}</div>
                       </td>
 
                       {/* 5. TGLGO */}
@@ -362,33 +384,23 @@ export const DrilldownStoreListPage: React.FC = () => {
 
                       {/* 7. SPDTERAKHIR/RANGE/CAT */}
                       <td className="px-3 py-2.5 text-right border-r border-slate-200">
-                        <div className="inline-flex items-center justify-end gap-2">
-                          <span className="font-mono font-bold text-slate-900">
-                            {formatNumberId(row.spd)}
+                        <div className="font-mono font-bold text-slate-900">
+                          {formatNumberId(row.spd)}
+                        </div>
+                        <div className="mt-0.5 flex items-center justify-end gap-1.5">
+                          <span className="font-mono text-[11px] text-slate-500">
+                            {row.achievement_pct.toFixed(1)}%
                           </span>
                           <span
-                            className={`font-mono text-[11px] font-semibold ${
-                              diff > 0 ? 'text-emerald-700' : 'text-red-600'
-                            }`}
-                          >
-                            ({diff > 0 ? '+' : ''}
-                            {formatNumberId(diff)} | {row.achievement_pct.toFixed(1)}%)
-                          </span>
-                          <span
-                            style={
-                              bucket
-                                ? UNDER_BUCKET_STYLES[bucket as keyof typeof UNDER_BUCKET_STYLES]
-                                : undefined
-                            }
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                              row.status === 'OVER'
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold ${
+                              isOver
                                 ? 'bg-emerald-100 text-emerald-800'
-                                : row.status === 'NOT OPENED'
+                                : isNotOpened
                                 ? 'bg-amber-100 text-amber-800'
-                                : ''
+                                : 'bg-red-100 text-red-800'
                             }`}
                           >
-                            {catLabel}
+                            {categoryLabel}
                           </span>
                         </div>
                       </td>

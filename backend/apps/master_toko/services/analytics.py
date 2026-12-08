@@ -1803,6 +1803,14 @@ def get_dashboard_drilldown_stores_data(
     WITH params AS (
         SELECT COALESCE(%s::date, (SELECT MAX(periode) FROM {spd_table})) AS target_periode
     ),
+    latest_lease AS (
+        SELECT DISTINCT ON (TRIM(kdtk))
+            TRIM(kdtk) AS kdtk,
+            investasi
+        FROM fact_lease
+        WHERE investasi IS NOT NULL
+        ORDER BY TRIM(kdtk), periode DESC
+    ),
     evaluated AS (
         SELECT
             TRIM(sp.kdtk) AS kdtk,
@@ -1814,7 +1822,7 @@ def get_dashboard_drilldown_stores_data(
             p.target_periode,
             {rab_expr}::float8 AS spdrab_val,
             {spd_expr}::float8 AS spd_val,
-            COALESCE(sp.nilai_investasi, 0)::float8 AS investasi_val,
+            COALESCE(ll.investasi, 0)::float8 AS investasi_val,
             CASE
                 WHEN sp.tglbuka > p.target_periode THEN 0
                 ELSE 1
@@ -1835,6 +1843,8 @@ def get_dashboard_drilldown_stores_data(
         CROSS JOIN params p
         LEFT JOIN {spd_table} spd
             ON TRIM(sp.kdtk) = TRIM(spd.kdtk) AND spd.periode = p.target_periode
+        LEFT JOIN latest_lease ll
+            ON TRIM(sp.kdtk) = ll.kdtk
         WHERE sl.status = 'ACTIVE'
           AND sp.is_current = TRUE
           AND sp.store_format = 'REG'
