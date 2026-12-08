@@ -80,6 +80,7 @@ export function App() {
               <Route path="/dashboard/breakdown" element={<BreakdownPage />} />
               <Route path="/dashboard/trend" element={<TrendPage />} />
               <Route path="/dashboard/drilldown" element={<DrilldownStoreListPage />} />
+              <Route path="/dashboard/drilldown-stores" element={<DrilldownStoreListPage />} />
 
               {/* Menu / Buka Toko (Visibility: All — Scope Hierarki) */}
               <Route path="/buka-toko" element={<Navigate to="/buka-toko/ebt" replace />} />

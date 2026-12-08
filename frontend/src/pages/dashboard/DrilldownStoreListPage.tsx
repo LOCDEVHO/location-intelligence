@@ -12,6 +12,7 @@ interface DrilldownStoreRow {
   sm: string;
   rlm: string;
   locam: string;
+  store_format?: string;
   store_type: string;
   domain: string;
   tglbuka: string | null;
@@ -19,6 +20,7 @@ interface DrilldownStoreRow {
   spd: number;
   achievement_pct: number;
   pct_under: number;
+  under_bucket?: string | null;
   status: 'OVER' | 'UNDER' | 'NOT OPENED';
   investasi: number | null;
 }
@@ -41,14 +43,14 @@ interface DrilldownResponse {
   rows: DrilldownStoreRow[];
 }
 
-const formatCurrencyId = (val: number | null | undefined) => {
-  if (val === null || val === undefined) return '-';
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0,
-  }).format(val);
-};
+const UNDER_BUCKET_STYLES = {
+  A: { backgroundColor: '#E1E100', color: '#000000' },
+  B: { backgroundColor: '#FFDD9C', color: '#000000' },
+  C: { backgroundColor: '#F9B637', color: '#000000' },
+  D: { backgroundColor: '#FB6C00', color: '#000000' },
+  E: { backgroundColor: '#E73F1E', color: '#FFFFFF' },
+  F: { backgroundColor: '#000000', color: '#FFFFFF' },
+} as const;
 
 const formatNumberId = (val: number | null | undefined) => {
   if (val === null || val === undefined) return '-';
@@ -62,6 +64,15 @@ const formatPeriodLabel = (isoDate: string | null, granularity: 'monthly' | 'wee
     return d.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
   }
   return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }).toUpperCase();
+};
+
+const getUnderBucketLabel = (pctUnder: number): 'A' | 'B' | 'C' | 'D' | 'E' | 'F' => {
+  if (pctUnder <= 10) return 'A';
+  if (pctUnder <= 20) return 'B';
+  if (pctUnder <= 30) return 'C';
+  if (pctUnder <= 40) return 'D';
+  if (pctUnder <= 50) return 'E';
+  return 'F';
 };
 
 export const DrilldownStoreListPage: React.FC = () => {
@@ -142,7 +153,8 @@ export const DrilldownStoreListPage: React.FC = () => {
       (r) =>
         r.kdtk.toLowerCase().includes(q) ||
         r.store_name.toLowerCase().includes(q) ||
-        r.branch_id.toLowerCase().includes(q)
+        r.branch_id.toLowerCase().includes(q) ||
+        (r.domain || '').toLowerCase().includes(q)
     );
   }, [data, searchTerm]);
 
@@ -160,14 +172,14 @@ export const DrilldownStoreListPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <LoadingModal
         isOpen={loading || authLoading}
         title="Memuat Daftar Toko Drilldown"
         subtitle="Menarik rincian toko sesuai konteks filter..."
       />
 
-      {/* Header + Tombol Kembali */}
+      {/* Card 1: Header + Tombol Kembali */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -184,7 +196,7 @@ export const DrilldownStoreListPage: React.FC = () => {
                 Drilldown Daftar Toko
               </h1>
               <p className="text-xs text-slate-500 mt-0.5">
-                Rincian performa toko reguler berdasarkan konteks metrik yang diklik
+                Rincian performa toko baru reguler berdasarkan entitas dan filter aktif
               </p>
             </div>
           </div>
@@ -204,7 +216,7 @@ export const DrilldownStoreListPage: React.FC = () => {
         {contextBadges.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-slate-100">
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 mr-1">
-              <Filter className="w-3 h-3" /> Konteks:
+              <Filter className="w-3 h-3" /> Filter Aktif:
             </span>
             {contextBadges.map((b) => (
               <span
@@ -220,7 +232,7 @@ export const DrilldownStoreListPage: React.FC = () => {
 
       {/* Summary KPI Cards */}
       {data && (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-2xs">
             <div className="text-[11px] font-bold uppercase text-slate-500">Total Toko</div>
             <div className="text-xl font-extrabold text-slate-900 mt-1">{data.summary.total}</div>
@@ -237,12 +249,6 @@ export const DrilldownStoreListPage: React.FC = () => {
             <div className="text-[11px] font-bold uppercase text-amber-700">Not Opened</div>
             <div className="text-xl font-extrabold text-amber-600 mt-1">{data.summary.not_opened}</div>
           </div>
-          <div className="col-span-2 lg:col-span-1 bg-white rounded-xl border border-blue-200 p-3.5 shadow-2xs">
-            <div className="text-[11px] font-bold uppercase text-[#0066B3]">Total Investasi</div>
-            <div className="text-base font-extrabold text-slate-900 mt-1 truncate">
-              {formatCurrencyId(data.summary.total_investasi)}
-            </div>
-          </div>
         </div>
       )}
 
@@ -252,7 +258,7 @@ export const DrilldownStoreListPage: React.FC = () => {
         </div>
       )}
 
-      {/* Tabel Daftar Toko */}
+      {/* Tabel Daftar Toko (8 Kolom Wajib) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -278,103 +284,131 @@ export const DrilldownStoreListPage: React.FC = () => {
                 <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
                   NAMA TOKO
                 </th>
-                <th className="px-2.5 py-2.5 text-left font-bold border-r border-slate-200">
-                  CABANG
+                <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
+                  CAB(SM/RLM/LOCAM)
                 </th>
-                <th className="px-2.5 py-2.5 text-left font-bold border-r border-slate-200">
-                  SM / RLM / LOCAM
+                <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
+                  FORMAT/TIPE/DOMAIN
                 </th>
-                <th className="px-2.5 py-2.5 text-left font-bold border-r border-slate-200">
-                  TIPE / DOMAIN
-                </th>
-                <th className="px-2.5 py-2.5 text-center font-bold border-r border-slate-200">
-                  TGL GO
-                </th>
-                <th className="px-3 py-2.5 text-right font-bold border-r border-slate-200">
-                  INVESTASI
+                <th className="px-3 py-2.5 text-center font-bold border-r border-slate-200">
+                  TGLGO
                 </th>
                 <th className="px-3 py-2.5 text-right font-bold border-r border-slate-200">
                   {data?.modis ? `SPDRAB ${data.modis}` : 'SPDRAB'}
                 </th>
                 <th className="px-3 py-2.5 text-right font-bold border-r border-slate-200">
-                  {data?.modis ? `SPD ${data.modis}` : 'SPD'}
-                </th>
-                <th className="px-2.5 py-2.5 text-right font-bold border-r border-slate-200">
-                  % ACH
-                </th>
-                <th className="px-2.5 py-2.5 text-center font-bold border-r border-slate-200">
-                  STATUS
+                  SPDTERAKHIR/RANGE/CAT
                 </th>
                 <th className="px-3 py-2.5 text-center font-bold">
-                  AKSI
+                  DETAIL
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="px-4 py-8 text-center text-slate-400">
+                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
                     Tidak ada data toko yang sesuai filter.
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row) => (
-                  <tr key={row.kdtk} className="hover:bg-blue-50/40 transition-colors">
-                    <td className="sticky left-0 z-10 bg-white px-3 py-2 font-mono font-bold text-[#0066B3] border-r border-slate-200">
-                      {row.kdtk}
-                    </td>
-                    <td className="px-3 py-2 font-semibold text-slate-800 border-r border-slate-200 max-w-[220px] truncate">
-                      {row.store_name}
-                    </td>
-                    <td className="px-2.5 py-2 font-bold text-slate-700 border-r border-slate-200">
-                      {row.branch_id}
-                    </td>
-                    <td className="px-2.5 py-2 text-slate-600 border-r border-slate-200">
-                      {row.sm} / {row.rlm} / {row.locam}
-                    </td>
-                    <td className="px-2.5 py-2 text-slate-600 border-r border-slate-200">
-                      {row.store_type} • {row.domain}
-                    </td>
-                    <td className="px-2.5 py-2 text-center font-mono text-slate-700 border-r border-slate-200">
-                      {row.tglbuka || '-'}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono text-slate-800 border-r border-slate-200">
-                      {formatCurrencyId(row.investasi)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono text-slate-700 border-r border-slate-200">
-                      {formatNumberId(row.spdrab)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono font-bold text-slate-900 border-r border-slate-200">
-                      {formatNumberId(row.spd)}
-                    </td>
-                    <td className="px-2.5 py-2 text-right font-mono font-semibold text-slate-700 border-r border-slate-200">
-                      {row.achievement_pct.toFixed(1)}%
-                    </td>
-                    <td className="px-2.5 py-2 text-center border-r border-slate-200">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                          row.status === 'OVER'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : row.status === 'UNDER'
-                            ? 'bg-red-100 text-red-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {row.status}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-center">
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/store-analysis/overview/${encodeURIComponent(row.kdtk)}`)}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#0066B3] hover:bg-[#005291] px-2.5 py-1 text-[11px] font-bold text-white transition cursor-pointer"
-                      >
-                        <span>DETAIL</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                filteredRows.map((row) => {
+                  const diff = (row.spd || 0) - (row.spdrab || 0);
+                  const bucket =
+                    row.status === 'UNDER'
+                      ? row.under_bucket || getUnderBucketLabel(row.pct_under || 0)
+                      : null;
+                  const catLabel =
+                    row.status === 'OVER'
+                      ? 'OVER'
+                      : row.status === 'UNDER'
+                      ? `UNDER (${bucket})`
+                      : 'NOT OPENED';
+
+                  return (
+                    <tr key={row.kdtk} className="hover:bg-blue-50/40 transition-colors">
+                      {/* 1. KDTK */}
+                      <td className="sticky left-0 z-10 bg-white px-3 py-2.5 font-mono font-bold text-[#0066B3] border-r border-slate-200">
+                        {row.kdtk}
+                      </td>
+
+                      {/* 2. NAMA TOKO */}
+                      <td className="px-3 py-2.5 font-semibold text-slate-800 border-r border-slate-200 max-w-[230px] truncate">
+                        {row.store_name}
+                      </td>
+
+                      {/* 3. CAB(SM/RLM/LOCAM) */}
+                      <td className="px-3 py-2.5 text-slate-700 border-r border-slate-200">
+                        <span className="font-bold text-slate-900">{row.branch_id}</span>{' '}
+                        <span className="text-slate-500">
+                          ({row.sm || '-'} / {row.rlm || '-'} / {row.locam || '-'})
+                        </span>
+                      </td>
+
+                      {/* 4. FORMAT/TIPE/DOMAIN */}
+                      <td className="px-3 py-2.5 text-slate-700 border-r border-slate-200">
+                        {row.store_format || 'REG'} / {row.store_type || '-'} / {row.domain || '-'}
+                      </td>
+
+                      {/* 5. TGLGO */}
+                      <td className="px-3 py-2.5 text-center font-mono text-slate-700 border-r border-slate-200">
+                        {row.tglbuka || '-'}
+                      </td>
+
+                      {/* 6. SPDRAB */}
+                      <td className="px-3 py-2.5 text-right font-mono text-slate-700 border-r border-slate-200">
+                        {formatNumberId(row.spdrab)}
+                      </td>
+
+                      {/* 7. SPDTERAKHIR/RANGE/CAT */}
+                      <td className="px-3 py-2.5 text-right border-r border-slate-200">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <span className="font-mono font-bold text-slate-900">
+                            {formatNumberId(row.spd)}
+                          </span>
+                          <span
+                            className={`font-mono text-[11px] font-semibold ${
+                              diff > 0 ? 'text-emerald-700' : 'text-red-600'
+                            }`}
+                          >
+                            ({diff > 0 ? '+' : ''}
+                            {formatNumberId(diff)} | {row.achievement_pct.toFixed(1)}%)
+                          </span>
+                          <span
+                            style={
+                              bucket
+                                ? UNDER_BUCKET_STYLES[bucket as keyof typeof UNDER_BUCKET_STYLES]
+                                : undefined
+                            }
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                              row.status === 'OVER'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : row.status === 'NOT OPENED'
+                                ? 'bg-amber-100 text-amber-800'
+                                : ''
+                            }`}
+                          >
+                            {catLabel}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* 8. DETAIL */}
+                      <td className="px-3 py-2.5 text-center">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(`/store-analysis/overview/${encodeURIComponent(row.kdtk)}`)
+                          }
+                          className="inline-flex items-center gap-1 rounded-md bg-[#0066B3] hover:bg-[#005291] px-2.5 py-1 text-[11px] font-bold text-white transition cursor-pointer"
+                        >
+                          <span>DETAIL</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
