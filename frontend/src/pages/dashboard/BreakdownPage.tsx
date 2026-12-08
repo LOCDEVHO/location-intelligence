@@ -463,7 +463,7 @@ export const BreakdownPage: React.FC = () => {
                 ) : (
                   <th
                     rowSpan={2}
-                    className="sticky left-0 z-10 bg-slate-100 px-3.5 py-2 text-left font-bold border-r border-slate-200 min-w-[165px]"
+                    className="sticky left-0 z-10 bg-slate-100 px-3.5 py-2 text-left font-bold border-r border-slate-200 min-w-41.25"
                   >
                     {dimensionHeader}
                   </th>
@@ -777,7 +777,7 @@ export const BreakdownPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setDropdownOpen((o) => !o)}
-              className="h-9 min-w-[210px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+              className="h-9 min-w-52.5 flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
             >
               <span className="flex items-center gap-1.5 truncate">
                 <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -805,12 +805,12 @@ export const BreakdownPage: React.FC = () => {
                   onClick={selectAllDraftBulanGo}
                   className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold rounded-lg mb-1 cursor-pointer ${
                     draftAllBulanGo
-                      ? 'bg-blue-50 text-[#0066B3]'
-                      : 'text-[#0066B3] hover:bg-blue-50'
+                      ? 'bg-blue-50 text-brand-blue'
+                      : 'text-brand-blue hover:bg-blue-50'
                   }`}
                 >
                   <span>Tampilkan Semua (ALL)</span>
-                  {draftAllBulanGo && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
+                  {draftAllBulanGo && <Check className="w-3.5 h-3.5 text-brand-blue" />}
                 </button>
                 <div className="border-t border-slate-100 my-1" />
                 {(data?.bulan_go_options || []).map((b) => {
@@ -823,7 +823,7 @@ export const BreakdownPage: React.FC = () => {
                       className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
                     >
                       <span>{formatMonthLabel(b)}</span>
-                      {checked && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
+                      {checked && <Check className="w-3.5 h-3.5 text-brand-blue" />}
                     </button>
                   );
                 })}
@@ -839,7 +839,7 @@ export const BreakdownPage: React.FC = () => {
             <select
               value={draftPeriode}
               onChange={(e) => setDraftPeriode(e.target.value)}
-              className="h-9 min-w-[145px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+              className="h-9 min-w-36.25 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
             >
               {(data?.periode_options || []).map((p) => (
                 <option key={p} value={p}>
@@ -863,7 +863,7 @@ export const BreakdownPage: React.FC = () => {
                   setDraftLocam('');
                   setDraftCabang('');
                 }}
-                className="h-9 min-w-[135px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+                className="h-9 min-w-33.75 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
               >
                 <option value="">Semua SM</option>
                 {hierarchyOptions.sm.map((val) => (
@@ -887,7 +887,7 @@ export const BreakdownPage: React.FC = () => {
                   setDraftLocam('');
                   setDraftCabang('');
                 }}
-                className="h-9 min-w-[135px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+                className="h-9 min-w-33.75 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
               >
                 <option value="">Semua RLM</option>
                 {hierarchyOptions.rlm.map((val) => (
@@ -910,7 +910,7 @@ export const BreakdownPage: React.FC = () => {
                   setDraftLocam(e.target.value);
                   setDraftCabang('');
                 }}
-                className="h-9 min-w-[135px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+                className="h-9 min-w-33.75 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
               >
                 <option value="">Semua LOCAM</option>
                 {hierarchyOptions.locam.map((val) => (
@@ -930,7 +930,7 @@ export const BreakdownPage: React.FC = () => {
               <select
                 value={draftCabang}
                 onChange={(e) => setDraftCabang(e.target.value)}
-                className="h-9 min-w-[135px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+                className="h-9 min-w-33.75 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
               >
                 <option value="">Semua CAB</option>
                 {hierarchyOptions.cabang.map((val) => (
@@ -945,7 +945,7 @@ export const BreakdownPage: React.FC = () => {
           <button
             type="button"
             onClick={handleApplyFilter}
-            className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-[#0066B3] px-4 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
+            className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-brand-blue px-4 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
           >
             <Filter className="w-3.5 h-3.5" />
             Filter
@@ -1013,7 +1013,7 @@ export const BreakdownPage: React.FC = () => {
                 onClick={() => setActiveTab(tab.key)}
                 className={`w-full flex items-center justify-center lg:justify-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
                   isSelected
-                    ? 'bg-[#0066B3] border-[#0066B3] text-white shadow-xs'
+                    ? 'bg-brand-blue border-brand-blue text-white shadow-xs'
                     : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-blue-50/60 hover:border-blue-200'
                 }`}
               >
@@ -1021,7 +1021,7 @@ export const BreakdownPage: React.FC = () => {
                   className={`p-1.5 rounded-md shrink-0 ${
                     isSelected
                       ? 'bg-white/15 text-white'
-                      : 'bg-white border border-slate-200 text-[#0066B3]'
+                      : 'bg-white border border-slate-200 text-brand-blue'
                   }`}
                 >
                   {tab.icon}

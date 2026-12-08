@@ -896,6 +896,11 @@ def get_dashboard_breakdown_data(
         "by_modis": format_dimension_table(raw_by_dim["MODIS"], preserve_order=True),
     }
 
+def _subtract_months(year: int, month: int, delta: int) -> tuple[int, int]:
+    total_months = year * 12 + (month - 1) - delta
+    return total_months // 12, (total_months % 12) + 1
+
+
 def get_dashboard_trend_data(
     user: User,
     sm_list: list[str] | None = None,
@@ -910,7 +915,8 @@ def get_dashboard_trend_data(
     """
     Mendukung 2 tab pada Dashboard Trend:
     - granularity='monthly': 6 periode bulanan terakhir dari fact_spd_monthly + filter multi-select Bulan GO
-    - granularity='weekly': periode mingguan dari fact_spd_weekly + filter multi-select Periode Bulan
+      (Default initial load tanpa query bulan_go: terkunci pada 1 bulan GO yang berusia genap 6 bulan dari max_spd_periode)
+    - granularity='weekly': periode mingguan dari fact_spd_weekly + filter multi-select Periode Bulan & Bulan GO
     """
     mode = (granularity or "monthly").strip().lower()
     if mode not in ("monthly", "weekly"):
@@ -926,7 +932,10 @@ def get_dashboard_trend_data(
     rlm_clean = normalize_str_list(rlm_list)
     locam_clean = normalize_str_list(locam_list)
     cabang_clean = normalize_str_list(cabang_list)
-    bulan_go_clean = normalize_month_list(bulan_go_list)
+
+    raw_go = [str(v).strip().upper() for v in (bulan_go_list or []) if str(v).strip()]
+    is_all_bulan_go = "ALL" in raw_go
+    explicit_bulan_go = [] if is_all_bulan_go else normalize_month_list(bulan_go_list)
     periode_bulan_clean = normalize_month_list(periode_bulan_list)
 
     filtered_rows = scoped_rows
@@ -951,6 +960,39 @@ def get_dashboard_trend_data(
 
     period_opts = get_filter_period_options(allowed_branches)
     weekly_month_opts = period_opts["weekly_month_options"]
+    periode_opts = period_opts["periode_options"]
+    bulan_go_opts = list(period_opts["bulan_go_options"])
+
+    # Resolusi filter Bulan GO
+    if is_all_bulan_go:
+        bulan_go_clean = []
+    elif explicit_bulan_go:
+        bulan_go_clean = explicit_bulan_go
+    elif mode == "monthly":
+        # Default Monthly: 1 titik bulan GO genap berusia 6 bulan dari max_spd_periode
+        max_spd_str = periode_opts[0] if periode_opts else None
+        if not max_spd_str:
+            with connections["master_toko_db"].cursor() as cursor:
+                cursor.execute("SELECT MAX(periode) FROM fact_spd_monthly")
+                row_max = cursor.fetchone()
+                if row_max and row_max[0]:
+                    max_spd_str = row_max[0].strftime("%Y-%m-%d")
+
+        if max_spd_str:
+            max_dt = datetime.strptime(max_spd_str[:10], "%Y-%m-%d").date()
+            y6, m6 = _subtract_months(max_dt.year, max_dt.month, 6)
+            default_go_iso = f"{y6:04d}-{m6:02d}-01"
+            bulan_go_clean = [default_go_iso]
+            if default_go_iso not in bulan_go_opts:
+                bulan_go_opts = sorted(set(bulan_go_opts + [default_go_iso]), reverse=True)
+        elif bulan_go_opts:
+            bulan_go_clean = [bulan_go_opts[min(5, len(bulan_go_opts) - 1)]]
+        else:
+            bulan_go_clean = []
+            is_all_bulan_go = True
+    else:
+        bulan_go_clean = []
+        is_all_bulan_go = True
 
     # Default weekly: jika periode_bulan kosong, ambil 2 bulan terakhir yang tersedia di fact_spd_weekly
     if mode == "weekly" and not periode_bulan_clean and weekly_month_opts:
@@ -968,7 +1010,9 @@ def get_dashboard_trend_data(
             "LOCAM": locam_options,
             "CABANG": cabang_options,
         },
-        "bulan_go_options": period_opts["bulan_go_options"],
+        "bulan_go_options": bulan_go_opts,
+        "active_bulan_go": bulan_go_clean,
+        "is_all_bulan_go": is_all_bulan_go,
         "weekly_month_options": weekly_month_opts,
         "active_periode_bulan": periode_bulan_clean,
         "target_branch_count": len(target_branches),

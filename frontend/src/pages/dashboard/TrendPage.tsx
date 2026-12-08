@@ -61,6 +61,8 @@ interface TrendResponse {
   available_filter_levels: HierarchyLevel[];
   hierarchy_options: Record<HierarchyLevel, string[]>;
   bulan_go_options: string[];
+  active_bulan_go?: string[];
+  is_all_bulan_go?: boolean;
   weekly_month_options: string[];
   active_periode_bulan: string[];
   target_branch_count: number;
@@ -81,6 +83,7 @@ export const TrendPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TrendGranularity>('monthly');
   const [data, setData] = useState<TrendResponse | null>(null);
 
+  // Draft filter states
   const [draftHier, setDraftHier] = useState<Record<HierarchyLevel, string[]>>({
     SM: [],
     RLM: [],
@@ -88,8 +91,10 @@ export const TrendPage: React.FC = () => {
     CABANG: [],
   });
   const [draftBulanGo, setDraftBulanGo] = useState<string[]>([]);
+  const [draftAllBulanGo, setDraftAllBulanGo] = useState<boolean>(false);
   const [draftPeriodeBulan, setDraftPeriodeBulan] = useState<string[]>([]);
 
+  // Applied filter states
   const [appliedHier, setAppliedHier] = useState<Record<HierarchyLevel, string[]>>({
     SM: [],
     RLM: [],
@@ -97,6 +102,8 @@ export const TrendPage: React.FC = () => {
     CABANG: [],
   });
   const [appliedBulanGo, setAppliedBulanGo] = useState<string[]>([]);
+  const [appliedAllBulanGo, setAppliedAllBulanGo] = useState<boolean>(false);
+  const [appliedPeriodeBulan, setAppliedPeriodeBulan] = useState<string[]>([]);
 
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -124,12 +131,21 @@ export const TrendPage: React.FC = () => {
   }, []);
 
   const fetchTrend = useCallback(
-    async (
-      granularityMode: TrendGranularity,
-      hierFilters: Record<HierarchyLevel, string[]>,
-      bulanGoFilters: string[],
-      periodeBulanFilters: string[]
-    ) => {
+    async (opts: {
+      granularityMode: TrendGranularity;
+      hierFilters: Record<HierarchyLevel, string[]>;
+      bulanGoFilters?: string[];
+      isAllBulanGo?: boolean;
+      periodeBulanFilters?: string[];
+    }) => {
+      const {
+        granularityMode,
+        hierFilters,
+        bulanGoFilters = [],
+        isAllBulanGo = false,
+        periodeBulanFilters = [],
+      } = opts;
+
       setLoading(true);
       setError(null);
       try {
@@ -139,18 +155,40 @@ export const TrendPage: React.FC = () => {
         hierFilters.RLM.forEach((v) => params.append('rlm', v));
         hierFilters.LOCAM.forEach((v) => params.append('locam', v));
         hierFilters.CABANG.forEach((v) => params.append('cabang', v));
-        bulanGoFilters.forEach((b) => params.append('bulan_go', b));
-        if (granularityMode === 'weekly') {
+
+        if (isAllBulanGo) {
+          params.append('bulan_go', 'ALL');
+        } else if (bulanGoFilters.length > 0) {
+          bulanGoFilters.forEach((b) => params.append('bulan_go', b));
+        }
+
+        if (granularityMode === 'weekly' && periodeBulanFilters.length > 0) {
           periodeBulanFilters.forEach((pb) => params.append('periode_bulan', pb));
         }
 
         const qs = params.toString();
         const res = await apiClient.get<TrendResponse>(`/dashboard/trend/${qs ? `?${qs}` : ''}`);
         setData(res.data);
+
+        const resolvedAll =
+          typeof res.data.is_all_bulan_go === 'boolean'
+            ? res.data.is_all_bulan_go
+            : isAllBulanGo;
+        const resolvedBulanGo = resolvedAll ? [] : res.data.active_bulan_go || bulanGoFilters;
+        const resolvedPeriodeBulan =
+          granularityMode === 'weekly'
+            ? res.data.active_periode_bulan || periodeBulanFilters
+            : periodeBulanFilters;
+
+        setDraftBulanGo(resolvedBulanGo);
+        setDraftAllBulanGo(resolvedAll);
         setAppliedHier(hierFilters);
-        setAppliedBulanGo(bulanGoFilters);
-        if (granularityMode === 'weekly' && res.data.active_periode_bulan) {
-          setDraftPeriodeBulan(res.data.active_periode_bulan);
+        setAppliedBulanGo(resolvedBulanGo);
+        setAppliedAllBulanGo(resolvedAll);
+
+        if (granularityMode === 'weekly') {
+          setDraftPeriodeBulan(resolvedPeriodeBulan);
+          setAppliedPeriodeBulan(resolvedPeriodeBulan);
         }
       } catch (err: any) {
         if (err?.response?.status === 401) {
@@ -167,12 +205,10 @@ export const TrendPage: React.FC = () => {
 
   useEffect(() => {
     if (!authLoading && user) {
-      fetchTrend(
-        'monthly',
-        { SM: [], RLM: [], LOCAM: [], CABANG: [] },
-        [],
-        []
-      );
+      fetchTrend({
+        granularityMode: 'monthly',
+        hierFilters: { SM: [], RLM: [], LOCAM: [], CABANG: [] },
+      });
     }
   }, [authLoading, user, fetchTrend]);
 
@@ -180,7 +216,27 @@ export const TrendPage: React.FC = () => {
     if (nextTab === activeTab) return;
     setActiveTab(nextTab);
     setOpenDropdown(null);
-    fetchTrend(nextTab, draftHier, draftBulanGo, draftPeriodeBulan);
+
+    if (nextTab === 'weekly') {
+      // Pada Weekly, jika belum ada filter Bulan GO yang dikunci dari weekly, tampilkan ALL kecuali user sudah pilih manual
+      const keepExplicitGo = !draftAllBulanGo && draftBulanGo.length > 0;
+      fetchTrend({
+        granularityMode: 'weekly',
+        hierFilters: draftHier,
+        bulanGoFilters: keepExplicitGo ? draftBulanGo : [],
+        isAllBulanGo: !keepExplicitGo,
+        periodeBulanFilters: draftPeriodeBulan,
+      });
+    } else {
+      // Kembali ke Monthly: jika sebelumnya ALL dari Weekly, reset ke default bulan ke-6 dari backend
+      const hasExplicitGo = !draftAllBulanGo && draftBulanGo.length > 0;
+      fetchTrend({
+        granularityMode: 'monthly',
+        hierFilters: draftHier,
+        bulanGoFilters: hasExplicitGo ? draftBulanGo : [],
+        isAllBulanGo: false,
+      });
+    }
   };
 
   const toggleHierarchyItem = (level: HierarchyLevel, value: string) => {
@@ -209,9 +265,16 @@ export const TrendPage: React.FC = () => {
   };
 
   const toggleBulanGo = (bulan: string) => {
+    setDraftAllBulanGo(false);
     setDraftBulanGo((prev) =>
       prev.includes(bulan) ? prev.filter((b) => b !== bulan) : [...prev, bulan].sort()
     );
+  };
+
+  const selectAllBulanGo = () => {
+    setDraftAllBulanGo(true);
+    setDraftBulanGo([]);
+    setOpenDropdown(null);
   };
 
   const togglePeriodeBulan = (bulan: string) => {
@@ -222,7 +285,14 @@ export const TrendPage: React.FC = () => {
 
   const handleApplyFilter = () => {
     setOpenDropdown(null);
-    fetchTrend(activeTab, draftHier, draftBulanGo, draftPeriodeBulan);
+    const effectiveAll = draftAllBulanGo || draftBulanGo.length === 0;
+    fetchTrend({
+      granularityMode: activeTab,
+      hierFilters: draftHier,
+      bulanGoFilters: effectiveAll ? [] : draftBulanGo,
+      isAllBulanGo: effectiveAll,
+      periodeBulanFilters: draftPeriodeBulan,
+    });
   };
 
   const openDrilldown = (
@@ -239,7 +309,12 @@ export const TrendPage: React.FC = () => {
     appliedHier.RLM.forEach((v) => params.append('rlm', v));
     appliedHier.LOCAM.forEach((v) => params.append('locam', v));
     appliedHier.CABANG.forEach((v) => params.append('cabang', v));
-    appliedBulanGo.forEach((b) => params.append('bulan_go', b));
+
+    if (appliedAllBulanGo) {
+      params.append('bulan_go', 'ALL');
+    } else {
+      appliedBulanGo.forEach((b) => params.append('bulan_go', b));
+    }
 
     if (statusFilter) params.set('status', statusFilter);
 
@@ -252,8 +327,7 @@ export const TrendPage: React.FC = () => {
       <button
         type="button"
         onClick={onClick}
-        className="underline decoration-dotted underline-offset-2 hover:opacity-75 cursor-pointer font-bold"
-        title="Klik untuk melihat daftar toko"
+        className="hover:opacity-75 cursor-pointer font-bold"
       >
         {val}
       </button>
@@ -391,265 +465,373 @@ export const TrendPage: React.FC = () => {
         },
       },
     }),
-    [data, activeTab, appliedHier, appliedBulanGo]
+    [data, activeTab, appliedHier, appliedBulanGo, appliedAllBulanGo]
   );
 
   const filterLevels = data?.available_filter_levels || [];
 
+  const bulanGoButtonLabel = draftAllBulanGo
+    ? 'Semua Bulan GO (ALL)'
+    : draftBulanGo.length === 0
+    ? 'Semua Bulan GO (ALL)'
+    : draftBulanGo.length === 1
+    ? formatMonthLabel(draftBulanGo[0])
+    : `${draftBulanGo.length} Bulan GO`;
+
+  const tabs: Array<{
+    key: TrendGranularity;
+    label: string;
+    icon: React.ReactNode;
+  }> = [
+    {
+      key: 'monthly',
+      label: 'Monthly',
+      icon: <Calendar className="w-4 h-4 shrink-0" />,
+    },
+    {
+      key: 'weekly',
+      label: 'Weekly',
+      icon: <CalendarRange className="w-4 h-4 shrink-0" />,
+    },
+  ];
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <LoadingModal
         isOpen={loading || authLoading}
         title={activeTab === 'monthly' ? 'Memuat Trend Monthly' : 'Memuat Trend Weekly'}
         subtitle="Mengolah tren pencapaian new store reguler..."
       />
 
-      {/* Header, Tabs & Multi-Level Filter Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <h1 className="text-lg md:text-xl font-bold text-slate-900">
-              Dashboard — Trend
-            </h1>
-            <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              {activeTab === 'monthly'
-                ? `Tren Pencapaian 6 Periode SPD Bulanan Terakhir (${data?.target_branch_count ?? 0} Cabang)`
-                : `Tren Pencapaian SPD Mingguan (${data?.target_branch_count ?? 0} Cabang)`}
-            </p>
-          </div>
+      {/* CARD 1: Header Card Terpisah */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-4">
+        <h1 className="text-lg md:text-xl font-bold text-slate-900">
+          Dashboard — Trend
+        </h1>
+        <p className="text-xs md:text-sm text-slate-500 mt-1">
+          {activeTab === 'monthly'
+            ? `Tren pencapaian 6 periode SPD bulanan terakhir New Store Reguler (${data?.target_branch_count ?? 0} Cabang).`
+            : `Tren pencapaian SPD mingguan New Store Reguler (${data?.target_branch_count ?? 0} Cabang).`}
+        </p>
+      </div>
 
-          <div ref={filterBarRef} className="flex flex-wrap items-end gap-2.5">
-            {data?.role === 'CABANG' && data?.locked_branch && (
-              <div className="flex flex-col">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                  Cabang
+      {/* CARD 2: Filter & Filter Aktif dalam 1 Container */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-4">
+        <div ref={filterBarRef} className="flex flex-wrap items-end gap-3">
+          {/* Multi-select Bulan GO */}
+          <div className="relative flex flex-col">
+            <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+              Bulan GO
+            </label>
+            <button
+              type="button"
+              onClick={() => setOpenDropdown(openDropdown === 'BULAN_GO' ? null : 'BULAN_GO')}
+              className="h-9 min-w-48.75 flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                {bulanGoButtonLabel}
+              </span>
+              {!draftAllBulanGo && draftBulanGo.length > 0 && (
+                <span
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDraftBulanGo([]);
+                    setDraftAllBulanGo(true);
+                  }}
+                  className="text-slate-400 hover:text-red-600 p-0.5"
+                  title="Reset ke Semua Bulan GO"
+                >
+                  <X className="w-3.5 h-3.5" />
                 </span>
-                <div className="h-9 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 text-xs font-bold text-slate-700">
-                  <Lock className="w-3.5 h-3.5 text-slate-500" />
-                  {data.locked_branch}
-                </div>
-              </div>
-            )}
+              )}
+            </button>
 
-            {filterLevels.map((lvl) => {
-              const options = data?.hierarchy_options?.[lvl] || [];
-              const selected = draftHier[lvl];
-              const isOpen = openDropdown === lvl;
-
-              return (
-                <div key={lvl} className="relative flex flex-col">
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                    {lvl}
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setOpenDropdown(isOpen ? null : lvl)}
-                    className="h-9 min-w-[140px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
-                  >
-                    <span className="truncate">
-                      {selected.length === 0 ? `ALL ${lvl}` : `${lvl} (${selected.length})`}
-                    </span>
-                    {selected.length > 0 && (
-                      <span
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          clearHierarchyLevel(lvl);
-                        }}
-                        className="text-slate-400 hover:text-red-600"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                  </button>
-
-                  {isOpen && (
-                    <div className="absolute left-0 top-full mt-1.5 z-30 w-56 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          clearHierarchyLevel(lvl);
-                          setOpenDropdown(null);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 text-xs font-semibold text-[#0066B3] hover:bg-blue-50 rounded-lg mb-1 cursor-pointer"
-                      >
-                        Semua {lvl} (ALL)
-                      </button>
-                      {options.length === 0 ? (
-                        <div className="px-2.5 py-2 text-xs text-slate-400">
-                          Tidak ada data {lvl}
-                        </div>
-                      ) : (
-                        options.map((opt) => {
-                          const checked = selected.includes(opt);
-                          return (
-                            <button
-                              key={opt}
-                              type="button"
-                              onClick={() => toggleHierarchyItem(lvl, opt)}
-                              className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
-                            >
-                              <span>{opt}</span>
-                              {checked && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-
-            {/* Multi-select Periode Bulan (khusus Tab Weekly) */}
-            {activeTab === 'weekly' && (
-              <div className="relative flex flex-col">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                  Periode Bulan
-                </label>
+            {openDropdown === 'BULAN_GO' && (
+              <div className="absolute left-0 top-full mt-1.5 z-30 w-64 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    setOpenDropdown(openDropdown === 'PERIODE_BULAN' ? null : 'PERIODE_BULAN')
-                  }
-                  className="h-9 min-w-[185px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  onClick={selectAllBulanGo}
+                  className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold rounded-lg mb-1 cursor-pointer ${
+                    draftAllBulanGo
+                      ? 'bg-blue-50 text-brand-blue'
+                      : 'text-brand-blue hover:bg-blue-50'
+                  }`}
                 >
-                  <span className="flex items-center gap-1.5 truncate">
-                    <CalendarRange className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                    {draftPeriodeBulan.length === 0
-                      ? 'Semua Periode Bulan'
-                      : `${draftPeriodeBulan.length} Bulan SPD`}
-                  </span>
-                  {draftPeriodeBulan.length > 0 && (
-                    <span
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDraftPeriodeBulan([]);
-                      }}
-                      className="text-slate-400 hover:text-red-600"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </span>
-                  )}
+                  <span>Tampilkan Semua (ALL)</span>
+                  {draftAllBulanGo && <Check className="w-3.5 h-3.5 text-brand-blue" />}
                 </button>
-
-                {openDropdown === 'PERIODE_BULAN' && (
-                  <div className="absolute right-0 top-full mt-1.5 z-30 w-60 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
-                    {(data?.weekly_month_options || []).map((m) => {
-                      const checked = draftPeriodeBulan.includes(m);
-                      return (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => togglePeriodeBulan(m)}
-                          className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
-                        >
-                          <span>{formatMonthLabel(m)}</span>
-                          {checked && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                <div className="border-t border-slate-100 my-1" />
+                {(data?.bulan_go_options || []).map((b) => {
+                  const checked = !draftAllBulanGo && draftBulanGo.includes(b);
+                  return (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => toggleBulanGo(b)}
+                      className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                    >
+                      <span>{formatMonthLabel(b)}</span>
+                      {checked && <Check className="w-3.5 h-3.5 text-brand-blue" />}
+                    </button>
+                  );
+                })}
               </div>
             )}
+          </div>
 
-            {/* Multi-select Bulan GO */}
+          {/* Multi-select Periode Bulan (khusus Tab Weekly) */}
+          {activeTab === 'weekly' && (
             <div className="relative flex flex-col">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                Bulan GO
+                Periode Bulan
               </label>
               <button
                 type="button"
-                onClick={() => setOpenDropdown(openDropdown === 'BULAN_GO' ? null : 'BULAN_GO')}
-                className="h-9 min-w-[180px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                onClick={() =>
+                  setOpenDropdown(openDropdown === 'PERIODE_BULAN' ? null : 'PERIODE_BULAN')
+                }
+                className="h-9 min-w-47.5 flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
               >
                 <span className="flex items-center gap-1.5 truncate">
-                  <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  {draftBulanGo.length === 0
-                    ? 'Semua Bulan GO'
-                    : `${draftBulanGo.length} Bulan GO`}
+                  <CalendarRange className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  {draftPeriodeBulan.length === 0
+                    ? 'Semua Periode Bulan'
+                    : draftPeriodeBulan.length === 1
+                    ? formatMonthLabel(draftPeriodeBulan[0])
+                    : `${draftPeriodeBulan.length} Bulan SPD`}
                 </span>
-                {draftBulanGo.length > 0 && (
+                {draftPeriodeBulan.length > 0 && (
                   <span
                     onClick={(e) => {
                       e.stopPropagation();
-                      setDraftBulanGo([]);
+                      setDraftPeriodeBulan([]);
                     }}
-                    className="text-slate-400 hover:text-red-600"
+                    className="text-slate-400 hover:text-red-600 p-0.5"
                   >
                     <X className="w-3.5 h-3.5" />
                   </span>
                 )}
               </button>
 
-              {openDropdown === 'BULAN_GO' && (
-                <div className="absolute right-0 top-full mt-1.5 z-30 w-60 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDraftBulanGo([]);
-                      setOpenDropdown(null);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 text-xs font-semibold text-[#0066B3] hover:bg-blue-50 rounded-lg mb-1 cursor-pointer"
-                  >
-                    Semua Bulan GO (ALL)
-                  </button>
-                  {(data?.bulan_go_options || []).map((b) => {
-                    const checked = draftBulanGo.includes(b);
+              {openDropdown === 'PERIODE_BULAN' && (
+                <div className="absolute left-0 top-full mt-1.5 z-30 w-60 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
+                  {(data?.weekly_month_options || []).map((m) => {
+                    const checked = draftPeriodeBulan.includes(m);
                     return (
                       <button
-                        key={b}
+                        key={m}
                         type="button"
-                        onClick={() => toggleBulanGo(b)}
-                        className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                        onClick={() => togglePeriodeBulan(m)}
+                        className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
                       >
-                        <span>{formatMonthLabel(b)}</span>
-                        {checked && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
+                        <span>{formatMonthLabel(m)}</span>
+                        {checked && <Check className="w-3.5 h-3.5 text-brand-blue" />}
                       </button>
                     );
                   })}
                 </div>
               )}
             </div>
+          )}
 
-            <button
-              type="button"
-              onClick={handleApplyFilter}
-              className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-[#0066B3] px-4 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
-            >
-              <Filter className="w-3.5 h-3.5" />
-              Filter
-            </button>
-          </div>
+          {/* Locked Cabang Badge untuk role CABANG */}
+          {data?.role === 'CABANG' && data?.locked_branch && (
+            <div className="flex flex-col">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                CAB
+              </span>
+              <div className="h-9 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 text-sm font-bold text-slate-700">
+                <Lock className="w-3.5 h-3.5 text-slate-500" />
+                {data.locked_branch}
+              </div>
+            </div>
+          )}
+
+          {/* Filter RBAC Cascading: SM > RLM > LOCAM > CAB */}
+          {filterLevels.map((lvl) => {
+            const options = data?.hierarchy_options?.[lvl] || [];
+            const selected = draftHier[lvl];
+            const isOpen = openDropdown === lvl;
+            const displayLabel = lvl === 'CABANG' ? 'CAB' : lvl;
+
+            return (
+              <div key={lvl} className="relative flex flex-col">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                  {displayLabel}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setOpenDropdown(isOpen ? null : lvl)}
+                  className="h-9 min-w-33.75 flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                >
+                  <span className="truncate">
+                    {selected.length === 0
+                      ? `Semua ${displayLabel}`
+                      : selected.length === 1
+                      ? selected[0]
+                      : `${displayLabel} (${selected.length})`}
+                  </span>
+                  {selected.length > 0 && (
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        clearHierarchyLevel(lvl);
+                      }}
+                      className="text-slate-400 hover:text-red-600 p-0.5"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                </button>
+
+                {isOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 z-30 w-56 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearHierarchyLevel(lvl);
+                        setOpenDropdown(null);
+                      }}
+                      className="w-full text-left px-3 py-1.5 text-xs font-semibold text-brand-blue hover:bg-blue-50 rounded-lg mb-1 cursor-pointer"
+                    >
+                      Semua {displayLabel} (ALL)
+                    </button>
+                    <div className="border-t border-slate-100 my-1" />
+                    {options.length === 0 ? (
+                      <div className="px-3 py-2 text-xs text-slate-400">
+                        Tidak ada data {displayLabel}
+                      </div>
+                    ) : (
+                      options.map((opt) => {
+                        const checked = selected.includes(opt);
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => toggleHierarchyItem(lvl, opt)}
+                            className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                          >
+                            <span>{opt}</span>
+                            {checked && <Check className="w-3.5 h-3.5 text-brand-blue" />}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={handleApplyFilter}
+            className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-brand-blue px-4 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
+          >
+            <Filter className="w-3.5 h-3.5" />
+            Filter
+          </button>
         </div>
 
-        {/* 2 Tab Selector: Monthly vs Weekly */}
-        <div className="flex items-center gap-2 mt-4 pt-3 border-t border-slate-200">
-          <button
-            type="button"
-            onClick={() => handleTabSwitch('monthly')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
-              activeTab === 'monthly'
-                ? 'bg-[#0066B3] text-white shadow-xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>1. Monthly (6 Periode Terakhir)</span>
-          </button>
+        {/* Filter Aktif Chips di dalam Card Container yang sama */}
+        <div className="flex flex-wrap items-center gap-1.5 mt-3.5 pt-3 border-t border-slate-100">
+          <span className="text-xs font-semibold text-slate-500 mr-1">Filter Aktif:</span>
+          {appliedAllBulanGo ? (
+            <span className="inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
+              Bulan GO: Semua Bulan (ALL)
+            </span>
+          ) : appliedBulanGo.length > 0 ? (
+            appliedBulanGo.map((b) => (
+              <span
+                key={b}
+                className="inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-semibold text-blue-800"
+              >
+                Bulan GO: {formatMonthLabel(b)}
+              </span>
+            ))
+          ) : (
+            <span className="inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
+              Bulan GO: Semua Bulan (ALL)
+            </span>
+          )}
 
-          <button
-            type="button"
-            onClick={() => handleTabSwitch('weekly')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
-              activeTab === 'weekly'
-                ? 'bg-[#0066B3] text-white shadow-xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <CalendarRange className="w-3.5 h-3.5" />
-            <span>2. Weekly (Per Minggu)</span>
-          </button>
+          {activeTab === 'weekly' &&
+            appliedPeriodeBulan.map((pb) => (
+              <span
+                key={pb}
+                className="inline-flex items-center rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700"
+              >
+                Periode: {formatMonthLabel(pb)}
+              </span>
+            ))}
+
+          {appliedHier.SM.map((v) => (
+            <span
+              key={`sm-${v}`}
+              className="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-800"
+            >
+              SM: {v}
+            </span>
+          ))}
+          {appliedHier.RLM.map((v) => (
+            <span
+              key={`rlm-${v}`}
+              className="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-800"
+            >
+              RLM: {v}
+            </span>
+          ))}
+          {appliedHier.LOCAM.map((v) => (
+            <span
+              key={`locam-${v}`}
+              className="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-800"
+            >
+              LOCAM: {v}
+            </span>
+          ))}
+          {appliedHier.CABANG.map((v) => (
+            <span
+              key={`cab-${v}`}
+              className="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-800"
+            >
+              CAB: {v}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* CARD 3: Tab Section Tersendiri & Responsive (50% L, 100% M ke bawah, tanpa subtitle) */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+          {tabs.map((tab) => {
+            const isSelected = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => handleTabSwitch(tab.key)}
+                className={`w-full flex items-center justify-center lg:justify-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                  isSelected
+                    ? 'bg-brand-blue border-brand-blue text-white shadow-xs'
+                    : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-blue-50/60 hover:border-blue-200'
+                }`}
+              >
+                <div
+                  className={`p-1.5 rounded-md shrink-0 ${
+                    isSelected
+                      ? 'bg-white/15 text-white'
+                      : 'bg-white border border-slate-200 text-brand-blue'
+                  }`}
+                >
+                  {tab.icon}
+                </div>
+                <span className="text-xs md:text-sm font-bold truncate">
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -667,13 +849,10 @@ export const TrendPage: React.FC = () => {
               ? 'Trend KDTK-OVER vs KDTK-UNDER & %OVER (6 Periode Bulanan Terakhir)'
               : 'Trend Mingguan KDTK-OVER vs KDTK-UNDER & %OVER'}
           </h2>
-          <span className="text-xs text-slate-500">
-            *Klik batang grafik atau angka tabel untuk drilldown daftar toko
-          </span>
         </div>
 
         <div className="overflow-x-auto">
-          <div className="min-w-[640px] h-[360px]">
+          <div className="min-w-160 h-90">
             <Chart type="bar" data={chartData} options={chartOptions} />
           </div>
         </div>
