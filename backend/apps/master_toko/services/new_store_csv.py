@@ -100,7 +100,7 @@ def process_new_store_csv(
             cursor.execute("SELECT TRIM(kdtk) FROM store_profile")
             existing_kdtks = {str(r[0]).strip().upper() for r in cursor.fetchall() if r[0]}
 
-            cursor.execute("SELECT TRIM(branch_id), branch_name FROM branch")
+            cursor.execute("SELECT TRIM(branch_id), name FROM branch")
             branch_lookup = {
                 str(r[0]).strip().upper(): (r[1] or str(r[0]).strip().upper())
                 for r in cursor.fetchall()
