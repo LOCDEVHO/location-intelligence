@@ -1635,7 +1635,11 @@ def get_resume_new_store_performance(
             JOIN public.store_location sl ON sp.loc_id = sl.loc_id
             WHERE sl.status = 'ACTIVE'
               AND sp.is_current = TRUE
-              AND sp.store_format = 'REG'
+              AND (
+              UPPER(TRIM(COALESCE(sp.store_format, ''))) = 'REG'
+              OR sp.store_format IS NULL
+              OR TRIM(sp.store_format) = ''
+          )
               AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
               AND sp.tglbuka IS NOT NULL
               {branch_filter_sql}
@@ -1698,7 +1702,11 @@ def get_resume_new_store_performance(
         LEFT JOIN public.fact_pnl pnl ON sp.kdtk = pnl.kdtk AND pnl.periode = r.pnl_per
         WHERE sl.status = 'ACTIVE'
           AND sp.is_current = TRUE
-          AND sp.store_format = 'REG'
+          AND (
+          UPPER(TRIM(COALESCE(sp.store_format, ''))) = 'REG'
+          OR sp.store_format IS NULL
+          OR TRIM(sp.store_format) = ''
+      )
           AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
           AND sp.tglbuka IS NOT NULL
           {branch_filter_sql}
