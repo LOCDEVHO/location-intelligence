@@ -405,7 +405,14 @@ class AdminUploadNewStoreCsvAPIView(APIView):
             )
             return Response(
                 {
-                    "detail": f"Berhasil menambahkan {result['inserted_count']} toko baru.",
+                    "detail": (
+                    f"Berhasil menambahkan {result['inserted_count']} toko baru"
+                    + (
+                        f" dan memperbarui {result['updated_existing_count']} toko eksisting."
+                        if result.get("updated_existing_count")
+                        else "."
+                    )
+                ),
                     **result,
                 },
                 status=status.HTTP_200_OK,

@@ -91,6 +91,7 @@ def process_new_store_csv(
     }
 
     inserted_stores: list[dict] = []
+    updated_existing_kdtk: list[str] = []
     skipped_existing_kdtk: list[str] = []
     skipped_invalid_rows = 0
     actor_nik = getattr(user, "nik", None)
@@ -119,7 +120,59 @@ def process_new_store_csv(
                     continue
 
                 if kdtk in existing_kdtks:
-                    skipped_existing_kdtk.append(kdtk)
+                    cursor.execute(
+                        "SELECT TRIM(loc_id) FROM store_profile WHERE TRIM(UPPER(kdtk)) = %s LIMIT 1",
+                        [kdtk],
+                    )
+                    loc_row = cursor.fetchone()
+                    existing_loc_id = str(loc_row[0]).strip() if (loc_row and loc_row[0]) else None
+
+                    if existing_loc_id:
+                        loc_updates = ["branch_id = %s", "updated_by_id = %s", "updated_at = NOW()"]
+                        loc_params: list[Any] = [branch_id, actor_nik]
+                        province = clean_str(loc_series["province"][i], uppercase=True)
+                        regency = clean_str(loc_series["regency"][i], uppercase=True)
+                        district = clean_str(loc_series["district"][i], uppercase=True)
+                        village = clean_str(loc_series["village"][i], uppercase=True)
+                        lat, lon = _parse_lat_lon(lat_series[i], lon_series[i])
+                        if province is not None:
+                            loc_updates.append("province = %s")
+                            loc_params.append(province)
+                        if regency is not None:
+                            loc_updates.append("regency = %s")
+                            loc_params.append(regency)
+                        if district is not None:
+                            loc_updates.append("district = %s")
+                            loc_params.append(district)
+                        if village is not None:
+                            loc_updates.append("village = %s")
+                            loc_params.append(village)
+                        if lat is not None and lon is not None:
+                            loc_updates.append("coordinate = ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography")
+                            loc_params.extend([lon, lat])
+                        loc_params.append(existing_loc_id)
+                        cursor.execute(
+                            f"UPDATE store_location SET {', '.join(loc_updates)} WHERE TRIM(loc_id) = %s",
+                            loc_params,
+                        )
+
+                    prof_updates: dict[str, Any] = {
+                        "store_name": store_name,
+                        "updated_by_id": actor_nik,
+                    }
+                    for col, vals in prof_series.items():
+                        coerced = coerce_profile_field(col, vals[i])
+                        if coerced is not None:
+                            prof_updates[col] = coerced
+                    if not prof_updates.get("branch_name"):
+                        prof_updates["branch_name"] = branch_lookup.get(branch_id, branch_id)
+
+                    set_clause = ", ".join(f'"{c}" = %s' for c in prof_updates.keys()) + ", updated_at = NOW()"
+                    cursor.execute(
+                        f"UPDATE store_profile SET {set_clause} WHERE TRIM(UPPER(kdtk)) = %s",
+                        list(prof_updates.values()) + [kdtk],
+                    )
+                    updated_existing_kdtk.append(kdtk)
                     continue
 
                 loc_id = generate_loc_id()
@@ -188,6 +241,8 @@ def process_new_store_csv(
     return {
         "rows_in_csv": len(df),
         "inserted_count": len(inserted_stores),
+        "updated_existing_count": len(updated_existing_kdtk),
+        "updated_existing_kdtk": updated_existing_kdtk[:30],
         "skipped_existing_count": len(skipped_existing_kdtk),
         "skipped_existing_kdtk": skipped_existing_kdtk[:30],
         "skipped_invalid_rows": skipped_invalid_rows,
