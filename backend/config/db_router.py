@@ -9,7 +9,7 @@ class HybridDatabaseRouter:
     system_apps = {"admin", "auth", "contenttypes", "sessions"}
 
     def _get_target_db(self, app_label: str, model_name: str | None = None) -> str:
-        if app_label in {"accounts", "master_toko"}:
+        if app_label in {"accounts", "master_toko", "reports"}:
             return "master_toko_db"
         if app_label == "master_buka_toko":
             return "master_buka_toko_db"

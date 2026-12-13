@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.dashboard",
     "apps.master_toko",
     "apps.master_buka_toko",
+    "apps.reports",
 ]
 
 MIDDLEWARE = [

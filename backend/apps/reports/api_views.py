@@ -1,0 +1,241 @@
+from django.db.models import Count
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
+from rest_framework import permissions, status
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounts.permissions import IsAdminOrSuperadmin
+from apps.reports.models import NsaPublishSession, NsaUnderCategory
+from apps.reports.serializers import (
+    NsaPublishRequestSerializer,
+    NsaUnderCategorySerializer,
+    NsaUnderStoreBulkUpdateSerializer,
+)
+from apps.reports.services.nsa_exports import (
+    export_nsa_session_pdf,
+    export_nsa_session_xlsx,
+)
+from apps.reports.services.nsa_publisher import (
+    bulk_update_under_stores,
+    delete_nsa_session,
+    export_nsa_session_csv,
+    get_latest_under_stores_for_user,
+    get_nsa_category_recap,
+    get_nsa_setup_options,
+    list_nsa_sessions_with_progress,
+    publish_nsa_session,
+)
+
+
+class NsaUnderCategoryListCreateAPIView(APIView):
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [permissions.IsAuthenticated()]
+        return [IsAdminOrSuperadmin()]
+
+    def get(self, request):
+        include_inactive = request.query_params.get("include_inactive") in {"1", "true", "True"}
+        is_admin = bool(
+            request.user
+            and request.user.is_authenticated
+            and (request.user.is_superadmin or request.user.is_admin)
+        )
+
+        qs = NsaUnderCategory.objects.annotate(usage_count=Count("under_stores")).order_by(
+            "sort_order", "name"
+        )
+        if not (include_inactive and is_admin):
+            qs = qs.filter(is_active=True)
+
+        serializer = NsaUnderCategorySerializer(qs, many=True)
+        return Response({"results": serializer.data})
+
+    def post(self, request):
+        serializer = NsaUnderCategorySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        instance.usage_count = 0
+        return Response(NsaUnderCategorySerializer(instance).data, status=status.HTTP_201_CREATED)
+
+
+class NsaUnderCategoryDetailAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+
+    def _get_object(self, pk: int) -> NsaUnderCategory:
+        return get_object_or_404(
+            NsaUnderCategory.objects.annotate(usage_count=Count("under_stores")),
+            pk=pk,
+        )
+
+    def patch(self, request, pk: int):
+        instance = self._get_object(pk)
+        serializer = NsaUnderCategorySerializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save()
+        updated.usage_count = instance.usage_count
+        return Response(NsaUnderCategorySerializer(updated).data)
+
+    def delete(self, request, pk: int):
+        instance = self._get_object(pk)
+        if instance.usage_count > 0:
+            if instance.is_active:
+                instance.is_active = False
+                instance.save(update_fields=["is_active", "updated_at"])
+            return Response(
+                {
+                    "detail": "Kategori sudah dipakai pada histori laporan sehingga dinonaktifkan (is_active=False).",
+                    "soft_deleted": True,
+                    "category": NsaUnderCategorySerializer(instance).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        deleted_id = instance.id
+        instance.delete()
+        return Response(
+            {
+                "detail": "Kategori berhasil dihapus permanen.",
+                "soft_deleted": False,
+                "deleted_id": deleted_id,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class NsaSetupOptionsAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+
+    def get(self, request):
+        return Response(get_nsa_setup_options())
+
+
+class NsaSessionListPublishAPIView(APIView):
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [permissions.IsAuthenticated()]
+        return [IsAdminOrSuperadmin()]
+
+    def get(self, request):
+        sessions = list_nsa_sessions_with_progress(user=request.user)
+        return Response({"count": len(sessions), "results": sessions})
+
+    def post(self, request):
+        serializer = NsaPublishRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        cd = serializer.validated_data
+
+        try:
+            session = publish_nsa_session(
+                published_by_nik=request.user.nik,
+                bulan_go_list=cd["bulan_go_list"],
+                periode_spd_monthly=cd["periode_spd_monthly"],
+                periode_spd_weekly_list=cd.get("periode_spd_weekly_list") or [],
+                periode_pnl=cd["periode_pnl"],
+                periode_evaluasi=cd.get("periode_evaluasi"),
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        total_under = session.under_stores.count()
+        return Response(
+            {
+                "detail": f"Publish berhasil! Ditemukan {total_under} toko UNDER untuk diisi cabang.",
+                "session_id": session.id,
+                "total_under": total_under,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class NsaSessionCategoryRecapAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+
+    def get(self, request, session_id: int):
+        get_object_or_404(NsaPublishSession.objects.using("master_toko_db"), pk=session_id)
+        return Response(get_nsa_category_recap(session_id=session_id))
+
+
+class NsaSessionExportCsvAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+
+    def get(self, request, session_id: int):
+        get_object_or_404(NsaPublishSession.objects.using("master_toko_db"), pk=session_id)
+        filename, csv_bytes = export_nsa_session_csv(session_id=session_id)
+        response = HttpResponse(csv_bytes, content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+
+class NsaUnderStoreListUpdateAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        return Response(get_latest_under_stores_for_user(request.user))
+
+    def patch(self, request):
+        serializer = NsaUnderStoreBulkUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            updated_count = bulk_update_under_stores(
+                user=request.user,
+                updates=serializer.validated_data["items"],
+            )
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        refreshed = get_latest_under_stores_for_user(request.user)
+        return Response(
+            {
+                "detail": f"Berhasil menyimpan {updated_count} evaluasi toko.",
+                "updated_count": updated_count,
+                **refreshed,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class NsaSessionDetailAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+
+    def delete(self, request, session_id: int):
+        try:
+            result = delete_nsa_session(session_id=session_id)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+
+        return Response(
+            {
+                "detail": f"Sesi publish #{session_id} ({result['deleted_stores_count']} toko) berhasil dihapus.",
+                **result,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class NsaSessionExportXlsxAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, session_id: int):
+        get_object_or_404(NsaPublishSession.objects.using("master_toko_db"), pk=session_id)
+        filename, xlsx_bytes = export_nsa_session_xlsx(session_id=session_id, user=request.user)
+        response = HttpResponse(
+            xlsx_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+
+class NsaSessionExportPdfAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, session_id: int):
+        get_object_or_404(NsaPublishSession.objects.using("master_toko_db"), pk=session_id)
+        filename, pdf_bytes = export_nsa_session_pdf(session_id=session_id)
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        disposition = "inline" if request.query_params.get("inline") == "1" else "attachment"
+        response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+        return response

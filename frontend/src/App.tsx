@@ -23,6 +23,9 @@ import { GrandMapPage } from './pages/master_buka_toko/GrandMapPage';
 import { AdminMasterTokoPage } from './pages/master_toko/AdminMasterTokoPage';
 import { StoreDetailPage } from './pages/master_toko/StoreDetailPage';
 import { StoreOverviewPage } from './pages/master_toko/StoreOverviewPage';
+import { ControlNewStorePage } from './pages/reports/ControlNewStorePage';
+import { NewStoreReportPage } from './pages/reports/NewStoreReportPage';
+import { UnderPerformanceStoreListPage } from './pages/reports/UnderPerformanceStoreListPage';
 
 function AxiosNavigationBridge() {
   const navigate = useNavigate();
@@ -59,6 +62,15 @@ function ServerErrorRoute() {
       <ErrorPage code={500} />
     </div>
   );
+}
+
+function NewStoreAchievementDefaultRedirect() {
+  const { user } = useAuth();
+  const target =
+    user?.is_superadmin || user?.is_admin
+      ? '/reports/new-store-achievement/control'
+      : '/reports/new-store-achievement/under-stores';
+  return <Navigate to={target} replace />;
 }
 
 export function App() {
@@ -173,10 +185,26 @@ export function App() {
               {/* Section 4: REPORT */}
               <Route
                 path="/reports/new-store-achievement"
+                element={<NewStoreAchievementDefaultRedirect />}
+              />
+              <Route
+                path="/reports/new-store-achievement/control"
+                element={<ControlNewStorePage />}
+              />
+              <Route
+                path="/reports/new-store-achievement/under-stores"
+                element={<UnderPerformanceStoreListPage />}
+              />
+              <Route
+                path="/reports/new-store-achievement/report"
+                element={<NewStoreReportPage />}
+              />
+              <Route
+                path="/reports/new-store-achievement/ppt-builder"
                 element={
                   <UnderMaintenancePage
-                    section="REPORT"
-                    title="Report — New Store Achievement"
+                    section="REPORT — NEW STORE ACHIEVEMENT"
+                    title="PPT Builder"
                   />
                 }
               />
@@ -186,6 +214,15 @@ export function App() {
                   <UnderMaintenancePage
                     section="REPORT"
                     title="Report — War Room Executive"
+                  />
+                }
+              />
+              <Route
+                path="/reports/kpi"
+                element={
+                  <UnderMaintenancePage
+                    section="REPORT"
+                    title="Report — Key Performance Indicator (KPI)"
                   />
                 }
               />

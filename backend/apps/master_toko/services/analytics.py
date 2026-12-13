@@ -1517,10 +1517,14 @@ def get_resume_trend_pivot() -> dict:
 
     for yr in years:
         row_values = []
+        non_null_raw = []
         for m_idx in range(1, 13):
             val = data_map.get((yr, m_idx))
+            if val is not None:
+                non_null_raw.append(val)
             row_values.append(round(val) if val is not None else None)
-        table_rows.append({"year": yr, "values": row_values})
+        avg_val = round(sum(non_null_raw) / len(non_null_raw)) if non_null_raw else None
+        table_rows.append({"year": yr, "values": row_values, "avg": avg_val})
         chart_series.append({"year": yr, "data": [data_map.get((yr, m)) for m in range(1, 13)]})
 
     return {
@@ -1729,7 +1733,7 @@ def get_resume_new_store_performance(
         COUNT(*) FILTER (WHERE pnl_val IS NOT NULL AND spd <= spdrab AND pnl_val < 0)::int AS k4
     FROM base_stores
     GROUP BY open_month, usia_bulan
-    ORDER BY open_month ASC;
+    ORDER BY usia_bulan DESC, open_month ASC;
     """
 
     with connections["master_toko_db"].cursor() as cursor:
@@ -1771,6 +1775,7 @@ def get_resume_new_store_performance(
 
         # Hindari pembagian nol saat satu grup usia tidak memiliki toko pada salah satu metrik.
         row_dict = {
+            "usia_bulan": usia,
             "bulan_opening": open_m.strftime("%B %Y").upper(),
             "usia_label": f"{usia} BULAN" if usia >= 1 else "BELUM BUKA",
             "spd_over": s_over,

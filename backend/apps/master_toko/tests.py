@@ -288,6 +288,7 @@ class StoreLifecycleCsvTests(TestCase):
         mock_cursor.fetchone.side_effect = [
             (28089,),
             ("LOC_28089",),
+            ("LOC_00001",),
         ]
         mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
 
@@ -315,8 +316,8 @@ class StoreLifecycleCsvTests(TestCase):
         )
 
         self.assertEqual(res["inserted_count"], 2)
-        self.assertEqual(res["skipped_existing_count"], 1)
-        self.assertEqual(res["skipped_existing_kdtk"], ["OLD1"])
+        self.assertEqual(res["updated_existing_count"], 1)
+        self.assertEqual(res["updated_existing_kdtk"], ["OLD1"])
         self.assertEqual(res["sample_inserted"][0]["loc_id"], "LOC_28090")
         self.assertEqual(res["sample_inserted"][1]["loc_id"], "LOC_28091")
 

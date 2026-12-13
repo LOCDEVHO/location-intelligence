@@ -15,6 +15,7 @@ urlpatterns = [
     path("api/v1/", include("apps.dashboard.api_urls")),
     path("api/v1/", include("apps.master_toko.api_urls")),
     path("api/v1/", include("apps.master_buka_toko.api_urls")),
+    path("api/v1/reports/", include("apps.reports.api_urls")),
     path("accounts/", include("apps.accounts.urls")),
     path("dashboard/", include("apps.dashboard.urls")),
     path("master-toko/", include("apps.master_toko.urls")),
