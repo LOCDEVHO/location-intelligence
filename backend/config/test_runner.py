@@ -50,6 +50,48 @@ UNMANAGED_TABLES_STATEMENTS = [
         UNIQUE (user_id, permission_id)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS nsa_under_category (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name VARCHAR(120) NOT NULL UNIQUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS nsa_publish_session (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        published_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        published_by_nik BIGINT NOT NULL,
+        bulan_go_list TEXT NOT NULL DEFAULT '[]',
+        periode_spd_monthly DATE NOT NULL,
+        periode_spd_weekly DATE NOT NULL,
+        periode_pnl DATE NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS nsa_under_store (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id BIGINT NOT NULL REFERENCES nsa_publish_session(id) ON DELETE CASCADE,
+        cabang VARCHAR(30) NOT NULL,
+        kdtk VARCHAR(30) NOT NULL,
+        nama_toko VARCHAR(200) NOT NULL,
+        tgl_go DATE NULL,
+        spdrab NUMERIC(18, 2) NOT NULL DEFAULT 0,
+        spd NUMERIC(18, 2) NOT NULL DEFAULT 0,
+        perf_pct NUMERIC(8, 2) NOT NULL DEFAULT 0,
+        range_bucket VARCHAR(5) NOT NULL,
+        cat VARCHAR(10) NOT NULL DEFAULT 'UNDER',
+        pnl NUMERIC(18, 2) NULL,
+        category_id BIGINT NULL REFERENCES nsa_under_category(id) ON DELETE SET NULL,
+        penjelasan_action_plan TEXT NOT NULL DEFAULT '',
+        updated_by_nik BIGINT NULL,
+        updated_at TIMESTAMP NULL,
+        UNIQUE (session_id, kdtk)
+    )
+    """,
 ]
 
 

@@ -7,10 +7,12 @@ import {
   CalendarClock,
   Car,
   ChevronRight,
+  ClipboardList,
   Compass,
   FileEdit,
   FileSpreadsheet,
   FilePlus2,
+  FolderKanban,
   FolderSync,
   Gauge,
   Home,
@@ -20,6 +22,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PieChart,
+  Presentation,
   Radar,
   Settings,
   ShieldAlert,
@@ -65,6 +68,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     pathname.startsWith('/dashboard/trend');
 
   const isBukaTokoActive = pathname.startsWith('/buka-toko');
+  const isNewStoreAchievementActive = pathname.startsWith('/reports/new-store-achievement');
   const isMasterTokoGroupActive = MASTER_TOKO_SUB_PATHS.some((p) => pathname.startsWith(p));
   const isMasterBukaTokoActive = pathname.startsWith('/master-buka-toko');
   const isMasterSpdActive = MASTER_SPD_SUB_PATHS.some(
@@ -78,6 +82,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     tokoBaru: isTokoBaruActive,
     bukaToko: isBukaTokoActive,
+    newStoreAchievement: isNewStoreAchievementActive,
     masterToko: isMasterTokoGroupActive,
     masterBukaToko: isMasterBukaTokoActive,
     masterSpd: isMasterSpdActive,
@@ -88,6 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       ...prev,
       tokoBaru: prev.tokoBaru || isTokoBaruActive,
       bukaToko: prev.bukaToko || isBukaTokoActive,
+      newStoreAchievement: prev.newStoreAchievement || isNewStoreAchievementActive,
       masterToko: prev.masterToko || isMasterTokoGroupActive,
       masterBukaToko: prev.masterBukaToko || isMasterBukaTokoActive,
       masterSpd: prev.masterSpd || isMasterSpdActive,
@@ -254,7 +260,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <StoreIcon className="w-4 h-4 shrink-0 text-[#FFCC00]" />
+                  <StoreIcon className="w-4 h-4 shrink-0 text-brand-yellow" />
                   {!isCollapsed && <span className="truncate">Buka Toko</span>}
                 </span>
                 {!isCollapsed && (
@@ -517,47 +523,104 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           )}
 
           {/* =============================================================== */}
-          {/* SECTION 4: REPORT (VISIBILITY: SUPERADMIN & ADMIN)              */}
+          {/* SECTION 4: REPORT (NSA: ALL ROLE | WAR ROOM & KPI: ADMIN+)      */}
           {/* =============================================================== */}
-          {canManageAdmin && (
-            <div className="pt-3 border-t border-slate-100 space-y-1">
-              {!isCollapsed && (
-                <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
-                  REPORT
-                </p>
-              )}
+          <div className="pt-3 border-t border-slate-100 space-y-1">
+            {!isCollapsed && (
+              <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
+                REPORT
+              </p>
+            )}
 
-              <NavLink
-                to="/reports/new-store-achievement"
-                onClick={onCloseMobile}
+            {/* New Store Achievement (Dropdown: Control, Under Store List, Progress, PPT Builder) */}
+            <div>
+              <button
+                type="button"
+                onClick={() => toggleGroup('newStoreAchievement')}
                 title="New Store Achievement"
-                className={directLinkClass}
+                className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  isNewStoreAchievementActive
+                    ? 'bg-brand-blue/10 text-brand-blue font-bold'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
               >
-                <Award className="w-4 h-4 shrink-0 text-slate-500" />
-                {!isCollapsed && <span className="truncate">New Store Achievement</span>}
-              </NavLink>
+                <span className="flex items-center gap-3 min-w-0">
+                  <Award className="w-4 h-4 shrink-0 text-brand-blue" />
+                  {!isCollapsed && <span className="truncate">New Store Achievement</span>}
+                </span>
+                {!isCollapsed && (
+                  <ChevronRight
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                      openGroups.newStoreAchievement ? 'rotate-90' : ''
+                    }`}
+                  />
+                )}
+              </button>
 
-              <NavLink
-                to="/reports/war-room"
-                onClick={onCloseMobile}
-                title="War Room"
-                className={directLinkClass}
-              >
-                <ShieldAlert className="w-4 h-4 shrink-0 text-slate-500" />
-                {!isCollapsed && <span className="truncate">War Room</span>}
-              </NavLink>
-
-              <NavLink
-                to="/reports/kpi"
-                onClick={onCloseMobile}
-                title="KPI"
-                className={directLinkClass}
-              >
-                <Gauge className="w-4 h-4 shrink-0 text-slate-500" />
-                {!isCollapsed && <span className="truncate">KPI</span>}
-              </NavLink>
+              {!isCollapsed && openGroups.newStoreAchievement && (
+                <div className="pl-8 pr-2 pt-1 space-y-1">
+                  {canManageAdmin && (
+                    <NavLink
+                      to="/reports/new-store-achievement/control"
+                      onClick={onCloseMobile}
+                      className={subLinkClass}
+                    >
+                      <FolderKanban className="w-3.5 h-3.5 shrink-0" />
+                      <span>Control New Store Performance</span>
+                    </NavLink>
+                  )}
+                  <NavLink
+                    to="/reports/new-store-achievement/under-stores"
+                    onClick={onCloseMobile}
+                    className={subLinkClass}
+                  >
+                    <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                    <span>Under Performance Store List</span>
+                  </NavLink>
+                  <NavLink
+                    to="/reports/new-store-achievement/ppt-builder"
+                    onClick={onCloseMobile}
+                    className={subLinkClass}
+                  >
+                    <Presentation className="w-3.5 h-3.5 shrink-0" />
+                    <span>PPT Builder</span>
+                  </NavLink>
+                  <NavLink
+                    to="/reports/new-store-achievement/report"
+                    onClick={onCloseMobile}
+                    className={subLinkClass}
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                    <span>Report</span>
+                  </NavLink>
+                </div>
+              )}
             </div>
-          )}
+
+            {canManageAdmin && (
+              <>
+                <NavLink
+                  to="/reports/war-room"
+                  onClick={onCloseMobile}
+                  title="War Room"
+                  className={directLinkClass}
+                >
+                  <ShieldAlert className="w-4 h-4 shrink-0 text-slate-500" />
+                  {!isCollapsed && <span className="truncate">War Room</span>}
+                </NavLink>
+
+                <NavLink
+                  to="/reports/kpi"
+                  onClick={onCloseMobile}
+                  title="KPI"
+                  className={directLinkClass}
+                >
+                  <Gauge className="w-4 h-4 shrink-0 text-slate-500" />
+                  {!isCollapsed && <span className="truncate">KPI</span>}
+                </NavLink>
+              </>
+            )}
+          </div>
 
           {/* =============================================================== */}
           {/* SECTION 5: SETTINGS & PRIVACY                                   */}

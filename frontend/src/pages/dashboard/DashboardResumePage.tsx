@@ -20,6 +20,7 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, T
 interface TrendTableRow {
   year: number;
   values: (number | null)[];
+  avg?: number | null;
 }
 
 interface TrendChartSeries {
@@ -35,6 +36,7 @@ interface TrendData {
 }
 
 interface NewStoreRow {
+  usia_bulan?: number;
   bulan_opening: string;
   usia_label: string;
   spd_over: number;
@@ -378,9 +380,9 @@ export const DashboardResumePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Pivot Table (Jan - Dec) */}
+          {/* Pivot Table (Jan - Dec + AVG) */}
           <div className="w-full overflow-x-auto border border-slate-300 rounded-lg">
-            <table className="w-full min-w-[680px] text-center border-collapse text-xs">
+            <table className="w-full min-w-[720px] text-center border-collapse text-xs">
               <thead>
                 <tr className="text-white font-bold uppercase tracking-wider bg-[#0079C2]">
                   <th className="py-2.5 px-3 border border-sky-700 text-left w-24 bg-[#0079C2] sticky left-0 z-10">
@@ -391,36 +393,52 @@ export const DashboardResumePage: React.FC = () => {
                       {m}
                     </th>
                   ))}
+                  <th className="py-2.5 px-2.5 border border-sky-700 bg-slate-900">
+                    AVG
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {loading ? (
                   <tr>
-                    <td colSpan={13} className="py-6 text-center text-slate-400">
+                    <td colSpan={14} className="py-6 text-center text-slate-400">
                       Memuat tabel pivot...
                     </td>
                   </tr>
                 ) : tableRows.length > 0 ? (
-                  tableRows.map((row) => (
-                    <tr key={row.year} className="hover:bg-sky-50/60 transition">
-                      <td className="py-2 px-3 border border-slate-300 font-extrabold text-slate-800 bg-slate-50 text-left sticky left-0 z-10">
-                        {row.year}
-                      </td>
-                      {(row.values ?? []).map((val, idx) => (
-                        <td
-                          key={idx}
-                          className={`py-2 px-2 border border-slate-300 font-semibold whitespace-nowrap ${
-                            val !== null ? 'text-slate-800' : 'text-slate-300'
-                          }`}
-                        >
-                          {val !== null ? `${val}%` : '-'}
+                  tableRows.map((row) => {
+                    const vals = row.values ?? [];
+                    const nonNull = vals.filter((v): v is number => v !== null);
+                    const avgVal =
+                      row.avg != null
+                        ? row.avg
+                        : nonNull.length > 0
+                        ? Math.round(nonNull.reduce((a, b) => a + b, 0) / nonNull.length)
+                        : null;
+                    return (
+                      <tr key={row.year} className="hover:bg-sky-50/60 transition">
+                        <td className="py-2 px-3 border border-slate-300 font-extrabold text-slate-800 bg-slate-50 text-left sticky left-0 z-10">
+                          {row.year}
                         </td>
-                      ))}
-                    </tr>
-                  ))
+                        {vals.map((val, idx) => (
+                          <td
+                            key={idx}
+                            className={`py-2 px-2 border border-slate-300 font-semibold whitespace-nowrap ${
+                              val !== null ? 'text-slate-800' : 'text-slate-300'
+                            }`}
+                          >
+                            {val !== null ? `${val}%` : '-'}
+                          </td>
+                        ))}
+                        <td className="py-2 px-2.5 border border-slate-300 font-extrabold text-slate-900 bg-slate-100 whitespace-nowrap">
+                          {avgVal !== null ? `${avgVal}%` : '-'}
+                        </td>
+                      </tr>
+                    );
+                  })
                 ) : (
                   <tr>
-                    <td colSpan={13} className="py-6 text-center text-slate-400">
+                    <td colSpan={14} className="py-6 text-center text-slate-400">
                       Belum ada data Resume Performance.
                     </td>
                   </tr>
@@ -565,123 +583,176 @@ export const DashboardResumePage: React.FC = () => {
           ) : newStoreRows.length > 0 ? (
             <>
               <div className="w-full overflow-x-auto border border-slate-400 rounded-lg">
-                <table className="w-full min-w-[920px] text-center border-collapse text-xs leading-tight">
+                <table className="w-full min-w-[960px] text-center border-collapse text-xs leading-tight">
                   <thead>
-                    <tr className="font-extrabold uppercase text-white bg-[#0079C2]">
+                    <tr className="font-extrabold uppercase">
                       <th
                         rowSpan={2}
-                        className="py-2.5 px-3 border border-sky-800 bg-[#0079C2] sticky left-0 z-20 text-left"
+                        className="py-2.5 px-3 border border-slate-400 bg-slate-300 text-slate-900 sticky left-0 z-20"
+                      >
+                        Usia Toko
+                      </th>
+                      <th
+                        rowSpan={2}
+                        className="py-2.5 px-3 border border-slate-400 bg-slate-300 text-slate-900"
                       >
                         Bulan Opening
                       </th>
-                      <th rowSpan={2} className="py-2.5 px-2.5 border border-sky-800 bg-[#0079C2]">
-                        Usia Toko
+                      <th colSpan={4} className="py-2 px-2 border border-slate-400 bg-slate-900 text-white">
+                        SPD {spdCutOffLabel}
                       </th>
-                      <th colSpan={4} className="py-2 px-2 border border-sky-800 bg-[#0079C2]">
-                        SPD ({spdCutOffLabel})
+                      <th colSpan={4} className="py-2 px-2 border border-slate-400 bg-slate-900 text-white">
+                        PNL {pnlCutOffLabel}
                       </th>
-                      <th colSpan={4} className="py-2 px-2 border border-sky-800 bg-[#0066A4]">
-                        P&amp;L Cut Off ({pnlCutOffLabel})
-                      </th>
-                      <th colSpan={5} className="py-2 px-2 border border-sky-800 bg-[#005487]">
+                      <th colSpan={4} className="py-2 px-2 border border-slate-400 bg-slate-900 text-white">
                         Kuadran Performance
                       </th>
                     </tr>
-                    <tr className="font-bold uppercase text-slate-900">
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#D9EDF8]">Over</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#D9EDF8]">Under</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#B8DFF5]">Total</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#B8DFF5]">% Over</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#E2EFDA]">Profit</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#E2EFDA]">Loss</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#C6E0B4]">Total</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#C6E0B4]">% Profit</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#FFF2CC]">K I</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#FFF2CC]">K II</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#FFF2CC]">K III</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#FFF2CC]">K IV</th>
-                      <th className="py-2 px-2.5 border border-slate-300 bg-[#FFE699]">Total</th>
+                    <tr className="font-bold uppercase">
+                      <th className="py-2 px-2 border border-slate-400 bg-slate-200 text-slate-900">CAT</th>
+                      <th className="py-2 px-2 border border-slate-400 bg-slate-200 text-slate-900">Jumlah Toko</th>
+                      <th className="py-2 px-2 border border-slate-400 bg-slate-200 text-slate-900">Total</th>
+                      <th className="py-2 px-2 border border-slate-400 bg-slate-200 text-slate-900">%</th>
+                      <th className="py-2 px-2 border border-slate-400 bg-slate-200 text-slate-900">CAT</th>
+                      <th className="py-2 px-2 border border-slate-400 bg-slate-200 text-slate-900">Jumlah Toko</th>
+                      <th className="py-2 px-2 border border-slate-400 bg-slate-200 text-slate-900">Total</th>
+                      <th className="py-2 px-2 border border-slate-400 bg-slate-200 text-slate-900">%</th>
+                      <th className="py-2 px-2.5 border border-slate-400 bg-[#276F27] text-white">K I</th>
+                      <th className="py-2 px-2.5 border border-slate-400 bg-[#FBC02D] text-slate-900">K II</th>
+                      <th className="py-2 px-2.5 border border-slate-400 bg-[#95271D] text-white">K III</th>
+                      <th className="py-2 px-2.5 border border-slate-400 bg-black text-white">K IV</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {newStoreRows.map((r) => (
-                      <tr key={r.bulan_opening} className="hover:bg-sky-50/50 transition">
-                        <td className="py-2 px-3 border border-slate-300 font-bold text-slate-800 text-left whitespace-nowrap bg-white sticky left-0 z-10">
-                          {r.bulan_opening}
-                        </td>
-                        <td className="py-2 px-2.5 border border-slate-300 font-semibold text-slate-700 whitespace-nowrap">
-                          {r.usia_label}
-                        </td>
-                        <td className="py-2 px-2.5 border border-slate-300 text-emerald-700 font-semibold">
-                          {r.spd_over}
-                        </td>
-                        <td className="py-2 px-2.5 border border-slate-300 text-red-600 font-semibold">
-                          {r.spd_under}
-                        </td>
-                        <td className="py-2 px-2.5 border border-slate-300 font-bold bg-slate-50">{r.spd_total}</td>
-                        <td className="py-2 px-2.5 border border-slate-300 font-extrabold text-[#0079C2] bg-[#EDF6FC]">
-                          {r.spd_pct_over}%
-                        </td>
-                        <td className="py-2 px-2.5 border border-slate-300 text-emerald-700 font-semibold">
-                          {r.pnl_profit}
-                        </td>
-                        <td className="py-2 px-2.5 border border-slate-300 text-red-600 font-semibold">
-                          {r.pnl_loss}
-                        </td>
-                        <td className="py-2 px-2.5 border border-slate-300 font-bold bg-slate-50">{r.pnl_total}</td>
-                        <td className="py-2 px-2.5 border border-slate-300 font-extrabold text-emerald-800 bg-[#EEF5E9]">
-                          {r.pnl_pct_profit}%
-                        </td>
-                        <td className="py-2 px-2.5 border border-slate-300 font-semibold text-emerald-700">{r.k1}</td>
-                        <td className="py-2 px-2.5 border border-slate-300 font-semibold text-sky-700">{r.k2}</td>
-                        <td className="py-2 px-2.5 border border-slate-300 font-semibold text-amber-700">{r.k3}</td>
-                        <td className="py-2 px-2.5 border border-slate-300 font-semibold text-red-600">{r.k4}</td>
-                        <td className="py-2 px-2.5 border border-slate-300 font-bold bg-slate-50">{r.k_total}</td>
-                      </tr>
-                    ))}
+                    {[...newStoreRows]
+                      .sort((a, b) => (b.usia_bulan ?? 0) - (a.usia_bulan ?? 0))
+                      .map((r) => (
+                        <React.Fragment key={r.bulan_opening}>
+                          <tr className="bg-white">
+                            <td
+                              rowSpan={2}
+                              className="py-2 px-3 border border-slate-400 font-bold text-slate-900 whitespace-nowrap bg-white sticky left-0 z-10"
+                            >
+                              {r.usia_label}
+                            </td>
+                            <td
+                              rowSpan={2}
+                              className="py-2 px-3 border border-slate-400 font-bold text-slate-900 whitespace-nowrap"
+                            >
+                              {r.bulan_opening}
+                            </td>
+                            <td className="py-1.5 px-2.5 border border-slate-400 bg-[#266210] text-white font-bold">
+                              OVER
+                            </td>
+                            <td className="py-1.5 px-2.5 border border-slate-400 font-semibold text-slate-800">
+                              {r.spd_over}
+                            </td>
+                            <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-bold text-slate-900">
+                              {r.spd_total}
+                            </td>
+                            <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-extrabold text-slate-900">
+                              {r.spd_pct_over}%
+                            </td>
+                            <td className="py-1.5 px-2.5 border border-slate-400 bg-[#266210] text-white font-bold">
+                              PROFIT
+                            </td>
+                            <td className="py-1.5 px-2.5 border border-slate-400 font-semibold text-slate-800">
+                              {r.pnl_profit}
+                            </td>
+                            <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-bold text-slate-900">
+                              {r.pnl_total}
+                            </td>
+                            <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-extrabold text-slate-900">
+                              {r.pnl_pct_profit}%
+                            </td>
+                            <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-semibold text-slate-900">
+                              {r.k1}
+                            </td>
+                            <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-semibold text-slate-900">
+                              {r.k2}
+                            </td>
+                            <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-semibold text-slate-900">
+                              {r.k3}
+                            </td>
+                            <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-semibold text-slate-900">
+                              {r.k4}
+                            </td>
+                          </tr>
+                          <tr className="bg-white">
+                            <td className="py-1.5 px-2.5 border border-slate-400 bg-[#8E1523] text-white font-bold">
+                              UNDER
+                            </td>
+                            <td className="py-1.5 px-2.5 border border-slate-400 font-semibold text-slate-800">
+                              {r.spd_under}
+                            </td>
+                            <td className="py-1.5 px-2.5 border border-slate-400 bg-[#8E1523] text-white font-bold">
+                              LOSS
+                            </td>
+                            <td className="py-1.5 px-2.5 border border-slate-400 font-semibold text-slate-800">
+                              {r.pnl_loss}
+                            </td>
+                          </tr>
+                        </React.Fragment>
+                      ))}
                   </tbody>
                   {newStoreTotal && (
                     <tfoot>
-                      <tr className="font-extrabold text-slate-900 border-t-2 border-slate-500 bg-[#FFF2CC]">
+                      <tr className="font-extrabold text-slate-900 bg-slate-200 border-t-2 border-slate-500">
+                        <td colSpan={2} className="py-2 px-3 border border-slate-400 uppercase bg-slate-200 sticky left-0 z-10">
+                          TOTAL
+                        </td>
+                        <td colSpan={4} className="py-2 px-2.5 border border-slate-400">
+                          {newStoreTotal.spd_total}
+                        </td>
+                        <td colSpan={4} className="py-2 px-2.5 border border-slate-400">
+                          {newStoreTotal.pnl_total}
+                        </td>
+                        <td colSpan={4} className="py-2 px-2.5 border border-slate-400">
+                          {newStoreTotal.k_total}
+                        </td>
+                      </tr>
+                      <tr className="font-bold text-slate-900 bg-white">
                         <td
                           colSpan={2}
-                          className="py-2.5 px-3 border border-slate-400 text-left uppercase bg-[#FFF2CC] sticky left-0 z-10"
+                          rowSpan={2}
+                          className="py-2 px-3 border border-slate-400 font-extrabold uppercase bg-white sticky left-0 z-10"
                         >
-                          Total Usia 1–6 Bulan
+                          TOTAL USIA 1-{newStoreRows.length || 6} BULAN
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400 text-emerald-800">
-                          {newStoreTotal.spd_over}
+                        <td className="py-1.5 px-2.5 border border-slate-400 bg-[#266210] text-white font-bold">
+                          OVER
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400 text-red-700">
-                          {newStoreTotal.spd_under}
+                        <td className="py-1.5 px-2.5 border border-slate-400">{newStoreTotal.spd_over}</td>
+                        <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-extrabold">
+                          {newStoreTotal.spd_total}
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400">{newStoreTotal.spd_total}</td>
-                        <td className="py-2.5 px-2.5 border border-slate-400 text-[#0079C2]">
+                        <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-extrabold">
                           {newStoreTotal.spd_pct_over}%
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400 text-emerald-800">
-                          {newStoreTotal.pnl_profit}
+                        <td className="py-1.5 px-2.5 border border-slate-400 bg-[#266210] text-white font-bold">
+                          PROFIT
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400 text-red-700">
-                          {newStoreTotal.pnl_loss}
+                        <td className="py-1.5 px-2.5 border border-slate-400">{newStoreTotal.pnl_profit}</td>
+                        <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-extrabold">
+                          {newStoreTotal.pnl_total}
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400">{newStoreTotal.pnl_total}</td>
-                        <td className="py-2.5 px-2.5 border border-slate-400 text-emerald-800">
+                        <td rowSpan={2} className="py-2 px-2.5 border border-slate-400 font-extrabold">
                           {newStoreTotal.pnl_pct_profit}%
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400 text-emerald-800">
-                          {newStoreTotal.k1}
+                        <td rowSpan={2} className="py-2 px-2.5 border border-slate-400">{newStoreTotal.k1}</td>
+                        <td rowSpan={2} className="py-2 px-2.5 border border-slate-400">{newStoreTotal.k2}</td>
+                        <td rowSpan={2} className="py-2 px-2.5 border border-slate-400">{newStoreTotal.k3}</td>
+                        <td rowSpan={2} className="py-2 px-2.5 border border-slate-400">{newStoreTotal.k4}</td>
+                      </tr>
+                      <tr className="font-bold text-slate-900 bg-white">
+                        <td className="py-1.5 px-2.5 border border-slate-400 bg-[#8E1523] text-white font-bold">
+                          UNDER
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400 text-sky-800">
-                          {newStoreTotal.k2}
+                        <td className="py-1.5 px-2.5 border border-slate-400">{newStoreTotal.spd_under}</td>
+                        <td className="py-1.5 px-2.5 border border-slate-400 bg-[#8E1523] text-white font-bold">
+                          LOSS
                         </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400 text-amber-800">
-                          {newStoreTotal.k3}
-                        </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400 text-red-700">
-                          {newStoreTotal.k4}
-                        </td>
-                        <td className="py-2.5 px-2.5 border border-slate-400">{newStoreTotal.k_total}</td>
+                        <td className="py-1.5 px-2.5 border border-slate-400">{newStoreTotal.pnl_loss}</td>
                       </tr>
                     </tfoot>
                   )}
