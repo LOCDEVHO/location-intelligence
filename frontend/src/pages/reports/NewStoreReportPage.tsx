@@ -144,7 +144,7 @@ export const NewStoreReportPage: React.FC = () => {
       const res = await apiClient.get(`/reports/nsa/sessions/${session.id}/export-pdf/`, {
         params: { inline: '1' },
         responseType: 'blob',
-        timeout: 120000,
+        timeout: 250000,
       });
       const blob: Blob = res.data;
       if (!blob || blob.size === 0) {

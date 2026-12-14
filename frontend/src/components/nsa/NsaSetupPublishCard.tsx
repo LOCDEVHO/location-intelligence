@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, X } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, X } from 'lucide-react';
 import apiClient from '../../api/client';
 
 export interface EvalPeriodOption {
@@ -23,6 +23,14 @@ interface MultiSelectDropdownProps {
   selected: string[];
   onChange: (next: string[]) => void;
   formatLabel?: (val: string) => string;
+}
+
+interface PublishSuccessModalData {
+  bulanGoLabels: string[];
+  evalLabel: string;
+  spdMonthlyLabel: string;
+  pnlLabel: string;
+  weeklyList: string[];
 }
 
 const formatMonthShort = (isoDate: string) => {
@@ -161,6 +169,7 @@ export const NsaSetupPublishCard: React.FC<Props> = ({
 
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [successModal, setSuccessModal] = useState<PublishSuccessModalData | null>(null);
 
   const mergedEvalList = useMemo<EvalPeriodOption[]>(() => {
     if (evaluationOptions.length > 0) {
@@ -241,17 +250,28 @@ export const NsaSetupPublishCard: React.FC<Props> = ({
 
     setSubmitting(true);
     try {
-      await apiClient.post('/reports/nsa/sessions/', {
-        bulan_go_list: bulanGoList,
-        periode_spd_monthly: spdMonthly,
-        periode_spd_weekly: sortedWeekly[0] || null,
-        periode_spd_weekly_list: sortedWeekly,
-        periode_pnl: periodePnl,
-        periode_evaluasi: periodeEvaluasi,
-      });
+      await apiClient.post(
+        '/reports/nsa/sessions/',
+        {
+          bulan_go_list: bulanGoList,
+          periode_spd_monthly: spdMonthly,
+          periode_spd_weekly: sortedWeekly[0] || null,
+          periode_spd_weekly_list: sortedWeekly,
+          periode_pnl: periodePnl,
+          periode_evaluasi: periodeEvaluasi,
+        },
+        { timeout: 250000 }
+      );
       setFeedback({
         type: 'ok',
         msg: `Sesi dipublikasikan (${bulanGoList.length} Bulan GO) dengan Periode Evaluasi ${selectedEvalLabel}.`,
+      });
+      setSuccessModal({
+        bulanGoLabels: bulanGoList.map(formatMonthShort),
+        evalLabel: selectedEvalLabel,
+        spdMonthlyLabel: `${formatMonthShort(spdMonthly)} (${spdMonthly})`,
+        pnlLabel: `${formatMonthShort(periodePnl)} (${periodePnl})`,
+        weeklyList: sortedWeekly,
       });
       onPublished?.();
     } catch (err: any) {
@@ -265,203 +285,282 @@ export const NsaSetupPublishCard: React.FC<Props> = ({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 p-4 md:p-5 space-y-4">
-      <div>
-        <h2 className="text-sm md:text-base font-extrabold text-slate-900">
-          Setup &amp; Publish Periode Evaluasi
-        </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Bulan GO dan Periode SPD Weekly dapat dipilih lebih dari satu; Periode SPD Monthly, PNL, dan Evaluasi dipilih tunggal.
-        </p>
-      </div>
+    <>
+      <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 p-4 md:p-5 space-y-4">
+        <div>
+          <h2 className="text-sm md:text-base font-extrabold text-slate-900">
+            Setup &amp; Publish Periode Evaluasi
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Bulan GO dan Periode SPD Weekly dapat dipilih lebih dari satu; Periode SPD Monthly, PNL, dan Evaluasi dipilih tunggal.
+          </p>
+        </div>
 
-      {feedback && (
+        {feedback && (
+          <div
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border ${
+              feedback.type === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            {feedback.msg}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
+          <MultiSelectDropdown
+            label="Bulan GO"
+            placeholder="-- Pilih Bulan GO --"
+            options={bulanGoOptions}
+            selected={bulanGoList}
+            onChange={setBulanGoList}
+            formatLabel={formatMonthShort}
+          />
+
+          <div className="w-full space-y-1">
+            <label htmlFor="eval-select" className="block text-xs font-bold text-slate-700">
+              Periode Evaluasi
+            </label>
+            <select
+              id="eval-select"
+              value={periodeEvaluasi}
+              onChange={(e) => setPeriodeEvaluasi(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+            >
+              <option value="">-- Pilih --</option>
+              {mergedEvalList.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="w-full space-y-1">
+            <label htmlFor="spd-m-select" className="block text-xs font-bold text-slate-700">
+              Periode SPD Monthly
+            </label>
+            <select
+              id="spd-m-select"
+              value={spdMonthly}
+              onChange={(e) => setSpdMonthly(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+            >
+              <option value="">-- Pilih --</option>
+              {spdMonthlyOptions.map((m) => (
+                <option key={m} value={m}>
+                  {formatMonthShort(m)} ({m})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="w-full space-y-1">
+            <label htmlFor="pnl-select" className="block text-xs font-bold text-slate-700">
+              Periode PNL
+            </label>
+            <select
+              id="pnl-select"
+              value={periodePnl}
+              onChange={(e) => setPeriodePnl(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+            >
+              <option value="">-- Pilih --</option>
+              {pnlOptions.map((p) => (
+                <option key={p} value={p}>
+                  {formatMonthShort(p)} ({p})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <MultiSelectDropdown
+            label="Periode SPD Weekly"
+            placeholder="-- Pilih Tanggal Weekly --"
+            options={spdWeeklyOptions}
+            selected={spdWeeklyList}
+            onChange={setSpdWeeklyList}
+          />
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="px-5 py-2 rounded-lg text-xs font-extrabold tracking-wider bg-brand-blue text-white hover:opacity-95 disabled:opacity-50 cursor-pointer"
+          >
+            {submitting ? 'PROSES...' : 'PUBLISH'}
+          </button>
+        </div>
+
+        <div className="border-t border-slate-200 pt-3.5 space-y-2 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+            <span className="w-44 shrink-0 font-bold text-slate-600 uppercase tracking-wide text-[11px]">
+              Bulan GO
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {bulanGoList.length === 0 ? (
+                <span className="text-slate-400">-</span>
+              ) : (
+                bulanGoList.map((val) => (
+                  <span
+                    key={val}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-brand-blue border border-sky-200 text-[11px] font-bold"
+                  >
+                    <span>{formatMonthShort(val)}</span>
+                    <button
+                      type="button"
+                      onClick={() => setBulanGoList((prev) => prev.filter((item) => item !== val))}
+                      aria-label={`Hapus ${formatMonthShort(val)}`}
+                      className="hover:text-red-600 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+            <span className="w-44 shrink-0 font-bold text-slate-600 uppercase tracking-wide text-[11px]">
+              Periode Evaluasi
+            </span>
+            <span className="font-mono font-semibold text-slate-800">{selectedEvalLabel}</span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+            <span className="w-44 shrink-0 font-bold text-slate-600 uppercase tracking-wide text-[11px]">
+              Periode SPD Monthly
+            </span>
+            <span className="font-mono font-semibold text-slate-800">
+              {spdMonthly ? `${formatMonthShort(spdMonthly)} (${spdMonthly})` : '-'}
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+            <span className="w-44 shrink-0 font-bold text-slate-600 uppercase tracking-wide text-[11px]">
+              Periode PNL
+            </span>
+            <span className="font-mono font-semibold text-slate-800">
+              {periodePnl ? `${formatMonthShort(periodePnl)} (${periodePnl})` : '-'}
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+            <span className="w-44 shrink-0 font-bold text-slate-600 uppercase tracking-wide text-[11px]">
+              Periode SPD Weekly
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {spdWeeklyList.length === 0 ? (
+                <span className="text-slate-400">-</span>
+              ) : (
+                spdWeeklyList.map((val) => (
+                  <span
+                    key={val}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-brand-blue border border-sky-200 text-[11px] font-bold font-mono"
+                  >
+                    <span>{val}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSpdWeeklyList((prev) => prev.filter((item) => item !== val))}
+                      aria-label={`Hapus ${val}`}
+                      className="hover:text-red-600 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </form>
+
+      {successModal && (
         <div
-          className={`px-3.5 py-2 rounded-lg text-xs font-semibold border ${
-            feedback.type === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-red-50 border-red-200 text-red-700'
-          }`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+          onClick={() => setSuccessModal(null)}
         >
-          {feedback.msg}
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-1.5 w-full bg-emerald-500" />
+            <div className="p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0">
+                    <CheckCircle2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      Berhasil Publish Periode Evaluasi
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Data sesi New Store Achievement telah dipublikasikan dan siap diakses cabang.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSuccessModal(null)}
+                  aria-label="Tutup modal"
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2 text-xs">
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold text-slate-500">Bulan GO</span>
+                  <span className="font-bold text-slate-800 text-right">
+                    {successModal.bulanGoLabels.join(', ')}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold text-slate-500">Periode Evaluasi</span>
+                  <span className="font-mono font-bold text-brand-blue text-right">
+                    {successModal.evalLabel}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold text-slate-500">Periode SPD Monthly</span>
+                  <span className="font-mono font-semibold text-slate-800 text-right">
+                    {successModal.spdMonthlyLabel}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold text-slate-500">Periode PNL</span>
+                  <span className="font-mono font-semibold text-slate-800 text-right">
+                    {successModal.pnlLabel}
+                  </span>
+                </div>
+                {successModal.weeklyList.length > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <span className="font-semibold text-slate-500">Periode SPD Weekly</span>
+                    <span className="font-mono font-semibold text-slate-800 text-right">
+                      {successModal.weeklyList.join(', ')}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSuccessModal(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-extrabold bg-brand-blue text-white hover:opacity-95 cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
-
-      {/* S-M: 1 kolom (100% width) | L+: 3 baris x 2 kolom */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
-        {/* Baris 1 Col 1: BULAN GO */}
-        <MultiSelectDropdown
-          label="Bulan GO"
-          placeholder="-- Pilih Bulan GO --"
-          options={bulanGoOptions}
-          selected={bulanGoList}
-          onChange={setBulanGoList}
-          formatLabel={formatMonthShort}
-        />
-
-        {/* Baris 1 Col 2: PERIODE EVALUASI */}
-        <div className="w-full space-y-1">
-          <label htmlFor="eval-select" className="block text-xs font-bold text-slate-700">
-            Periode Evaluasi
-          </label>
-          <select
-            id="eval-select"
-            value={periodeEvaluasi}
-            onChange={(e) => setPeriodeEvaluasi(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
-          >
-            <option value="">-- Pilih --</option>
-            {mergedEvalList.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Baris 2 Col 1: PERIODE SPD MONTHLY */}
-        <div className="w-full space-y-1">
-          <label htmlFor="spd-m-select" className="block text-xs font-bold text-slate-700">
-            Periode SPD Monthly
-          </label>
-          <select
-            id="spd-m-select"
-            value={spdMonthly}
-            onChange={(e) => setSpdMonthly(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-          >
-            <option value="">-- Pilih --</option>
-            {spdMonthlyOptions.map((m) => (
-              <option key={m} value={m}>
-                {formatMonthShort(m)} ({m})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Baris 2 Col 2: PERIODE PNL */}
-        <div className="w-full space-y-1">
-          <label htmlFor="pnl-select" className="block text-xs font-bold text-slate-700">
-            Periode PNL
-          </label>
-          <select
-            id="pnl-select"
-            value={periodePnl}
-            onChange={(e) => setPeriodePnl(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-          >
-            <option value="">-- Pilih --</option>
-            {pnlOptions.map((p) => (
-              <option key={p} value={p}>
-                {formatMonthShort(p)} ({p})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Baris 3 Col 1: PERIODE SPD WEEKLY */}
-        <MultiSelectDropdown
-          label="Periode SPD Weekly"
-          placeholder="-- Pilih Tanggal Weekly --"
-          options={spdWeeklyOptions}
-          selected={spdWeeklyList}
-          onChange={setSpdWeeklyList}
-        />
-      </div>
-
-      <div className="flex justify-end">
-        <button
-          type="submit"
-          disabled={submitting}
-          className="px-5 py-2 rounded-lg text-xs font-extrabold tracking-wider bg-brand-blue text-white hover:opacity-95 disabled:opacity-50 cursor-pointer"
-        >
-          {submitting ? 'PROSES...' : 'PUBLISH'}
-        </button>
-      </div>
-
-      {/* Garis pemisah + 5 Row Ringkasan Pilihan */}
-      <div className="border-t border-slate-200 pt-3.5 space-y-2 text-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-          <span className="w-44 shrink-0 font-bold text-slate-600 uppercase tracking-wide text-[11px]">
-            Bulan GO
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {bulanGoList.length === 0 ? (
-              <span className="text-slate-400">-</span>
-            ) : (
-              bulanGoList.map((val) => (
-                <span
-                  key={val}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-brand-blue border border-sky-200 text-[11px] font-bold"
-                >
-                  <span>{formatMonthShort(val)}</span>
-                  <button
-                    type="button"
-                    onClick={() => setBulanGoList((prev) => prev.filter((item) => item !== val))}
-                    aria-label={`Hapus ${formatMonthShort(val)}`}
-                    className="hover:text-red-600 cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-          <span className="w-44 shrink-0 font-bold text-slate-600 uppercase tracking-wide text-[11px]">
-            Periode Evaluasi
-          </span>
-          <span className="font-mono font-semibold text-slate-800">{selectedEvalLabel}</span>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-          <span className="w-44 shrink-0 font-bold text-slate-600 uppercase tracking-wide text-[11px]">
-            Periode SPD Monthly
-          </span>
-          <span className="font-mono font-semibold text-slate-800">
-            {spdMonthly ? `${formatMonthShort(spdMonthly)} (${spdMonthly})` : '-'}
-          </span>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-          <span className="w-44 shrink-0 font-bold text-slate-600 uppercase tracking-wide text-[11px]">
-            Periode PNL
-          </span>
-          <span className="font-mono font-semibold text-slate-800">
-            {periodePnl ? `${formatMonthShort(periodePnl)} (${periodePnl})` : '-'}
-          </span>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-          <span className="w-44 shrink-0 font-bold text-slate-600 uppercase tracking-wide text-[11px]">
-            Periode SPD Weekly
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {spdWeeklyList.length === 0 ? (
-              <span className="text-slate-400">-</span>
-            ) : (
-              spdWeeklyList.map((val) => (
-                <span
-                  key={val}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-brand-blue border border-sky-200 text-[11px] font-bold font-mono"
-                >
-                  <span>{val}</span>
-                  <button
-                    type="button"
-                    onClick={() => setSpdWeeklyList((prev) => prev.filter((item) => item !== val))}
-                    aria-label={`Hapus ${val}`}
-                    className="hover:text-red-600 cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-    </form>
+    </>
   );
 };
