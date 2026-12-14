@@ -15,7 +15,10 @@ from apps.reports.serializers import (
 from apps.reports.services.nsa_exports import (
     export_nsa_session_pdf,
     export_nsa_session_xlsx,
+    filter_xlsx_base_for_user,
+    generate_and_store_nsa_artifacts,
 )
+from apps.reports.services.supabase_storage import download_nsa_artifact
 from apps.reports.services.nsa_publisher import (
     bulk_update_under_stores,
     delete_nsa_session,
@@ -170,23 +173,37 @@ class NsaSessionExportCsvAPIView(APIView):
 class NsaUnderStoreListUpdateAPIView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    def _parse_session_id(self, request) -> int | None:
+        raw = request.query_params.get("session_id") or (
+            request.data.get("session_id") if isinstance(request.data, dict) else None
+        )
+        if raw in (None, ""):
+            return None
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return None
+
     def get(self, request):
-        return Response(get_latest_under_stores_for_user(request.user))
+        sid = self._parse_session_id(request)
+        return Response(get_latest_under_stores_for_user(request.user, session_id=sid))
 
     def patch(self, request):
+        sid = self._parse_session_id(request)
         serializer = NsaUnderStoreBulkUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
             updated_count = bulk_update_under_stores(
                 user=request.user,
                 updates=serializer.validated_data["items"],
+                session_id=sid,
             )
         except PermissionError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        refreshed = get_latest_under_stores_for_user(request.user)
+        refreshed = get_latest_under_stores_for_user(request.user, session_id=sid)
         return Response(
             {
                 "detail": f"Berhasil menyimpan {updated_count} evaluasi toko.",
@@ -219,8 +236,26 @@ class NsaSessionExportXlsxAPIView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, session_id: int):
-        get_object_or_404(NsaPublishSession.objects.using("master_toko_db"), pk=session_id)
-        filename, xlsx_bytes = export_nsa_session_xlsx(session_id=session_id, user=request.user)
+        session = get_object_or_404(NsaPublishSession.objects.using("master_toko_db"), pk=session_id)
+        filename = f"Report_New_Store_Achievement_Session_{session.id}_{session.published_at:%Y%m%d}.xlsx"
+        xlsx_bytes: bytes | None = None
+
+        if session.artifact_status == "READY" and session.xlsx_storage_path:
+            try:
+                base_bytes = download_nsa_artifact(session.xlsx_storage_path)
+                xlsx_bytes = filter_xlsx_base_for_user(base_bytes, request.user)
+            except Exception:
+                xlsx_bytes = None
+
+        if xlsx_bytes is None:
+            # Lazy backfill ke Supabase Storage jika sesi lama atau upload sebelumnya sempat gagal
+            try:
+                _, xlsx_path = generate_and_store_nsa_artifacts(session.id)
+                base_bytes = download_nsa_artifact(xlsx_path)
+                xlsx_bytes = filter_xlsx_base_for_user(base_bytes, request.user)
+            except Exception:
+                filename, xlsx_bytes = export_nsa_session_xlsx(session_id=session.id, user=request.user)
+
         response = HttpResponse(
             xlsx_bytes,
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -233,8 +268,24 @@ class NsaSessionExportPdfAPIView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, session_id: int):
-        get_object_or_404(NsaPublishSession.objects.using("master_toko_db"), pk=session_id)
-        filename, pdf_bytes = export_nsa_session_pdf(session_id=session_id)
+        session = get_object_or_404(NsaPublishSession.objects.using("master_toko_db"), pk=session_id)
+        filename = f"Report_New_Store_Achievement_Session_{session.id}_{session.published_at:%Y%m%d}.pdf"
+        pdf_bytes: bytes | None = None
+
+        if session.artifact_status == "READY" and session.pdf_storage_path:
+            try:
+                pdf_bytes = download_nsa_artifact(session.pdf_storage_path)
+            except Exception:
+                pdf_bytes = None
+
+        if pdf_bytes is None:
+            # Lazy backfill ke Supabase Storage jika sesi lama atau upload sebelumnya sempat gagal
+            try:
+                pdf_path, _ = generate_and_store_nsa_artifacts(session.id)
+                pdf_bytes = download_nsa_artifact(pdf_path)
+            except Exception:
+                filename, pdf_bytes = export_nsa_session_pdf(session_id=session.id)
+
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         disposition = "inline" if request.query_params.get("inline") == "1" else "attachment"
         response["Content-Disposition"] = f'{disposition}; filename="{filename}"'

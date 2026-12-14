@@ -198,3 +198,7 @@ STORAGES = {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
 }
+# Supabase Object Storage (NSA Report Artifacts)
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+SUPABASE_NSA_BUCKET = os.getenv("SUPABASE_NSA_BUCKET", "nsa-reports-artifacts")

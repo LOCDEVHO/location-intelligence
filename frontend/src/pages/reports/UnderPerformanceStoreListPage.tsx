@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Calendar, Filter, RefreshCw } from 'lucide-react';
 import apiClient from '../../api/client';
 import {
   NsaUnderStoreTable,
@@ -8,6 +9,13 @@ import {
 interface CategoryDto {
   id: number;
   name: string;
+}
+
+interface SessionOptionDto {
+  id: number;
+  periode_evaluasi: string;
+  published_at: string;
+  bulan_go_list?: string[];
 }
 
 interface StoreDto {
@@ -34,11 +42,32 @@ interface UnderStoresApiResponse {
     periode_evaluasi?: string;
     periode_spd_monthly: string;
   } | null;
+  available_sessions?: SessionOptionDto[];
   categories: CategoryDto[];
   stores: StoreDto[];
+  summary?: {
+    total: number;
+    filled: number;
+    progress_pct: number;
+  };
 }
 
+const fmtShortDateTime = (iso?: string) => {
+  if (!iso) return '-';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso.slice(0, 10);
+  return dt.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
 export const UnderPerformanceStoreListPage: React.FC = () => {
+  const [availableSessions, setAvailableSessions] = useState<SessionOptionDto[]>([]);
+  const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [rows, setRows] = useState<UnderStoreRow[]>([]);
   const [dirtyIds, setDirtyIds] = useState<Set<number>>(new Set());
@@ -46,12 +75,28 @@ export const UnderPerformanceStoreListPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (targetSessionId?: number | null) => {
     setLoading(true);
     setStatusMsg(null);
     try {
-      const res = await apiClient.get<UnderStoresApiResponse>('/reports/nsa/under-stores/');
+      const params: Record<string, number> = {};
+      if (targetSessionId) {
+        params.session_id = targetSessionId;
+      }
+
+      const res = await apiClient.get<UnderStoresApiResponse>('/reports/nsa/under-stores/', {
+        params,
+      });
       const sess = res.data.session;
+      const sessionsList = res.data.available_sessions || [];
+      setAvailableSessions(sessionsList);
+
+      if (sess?.id) {
+        setSelectedSessionId(sess.id);
+      } else if (sessionsList.length > 0 && !targetSessionId) {
+        setSelectedSessionId(sessionsList[0].id);
+      }
+
       const defaultPub = sess?.published_at ? sess.published_at.slice(0, 10) : '-';
       const defaultEval = sess?.periode_evaluasi || sess?.periode_spd_monthly || '-';
 
@@ -85,8 +130,15 @@ export const UnderPerformanceStoreListPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void loadData();
+    void loadData(null);
   }, [loadData]);
+
+  const handleSessionChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value;
+    const nextId = val ? Number(val) : null;
+    setSelectedSessionId(nextId);
+    void loadData(nextId);
+  };
 
   const categoryOptions = useMemo(() => categories.map((c) => c.name), [categories]);
   const categoryIdByName = useMemo(() => {
@@ -122,12 +174,15 @@ export const UnderPerformanceStoreListPage: React.FC = () => {
           penjelasan_action_plan: r.penjelasan_action_plan,
         }));
 
-      const res = await apiClient.patch('/reports/nsa/under-stores/', { items });
+      const res = await apiClient.patch('/reports/nsa/under-stores/', {
+        session_id: selectedSessionId,
+        items,
+      });
       setStatusMsg({
         type: 'ok',
         text: res.data?.detail || 'Perubahan berhasil disimpan.',
       });
-      await loadData();
+      await loadData(selectedSessionId);
     } catch (err: any) {
       setStatusMsg({
         type: 'err',
@@ -138,15 +193,73 @@ export const UnderPerformanceStoreListPage: React.FC = () => {
     }
   };
 
+  const filledCount = useMemo(
+    () =>
+      rows.filter(
+        (r) => r.kategori_under.trim() !== '' && r.penjelasan_action_plan.trim() !== ''
+      ).length,
+    [rows]
+  );
+
   return (
     <div className="space-y-4">
+      {/* Header */}
       <div className="bg-white rounded-xl border border-slate-200 px-5 py-4">
         <h1 className="text-lg font-extrabold text-slate-900">
           Under Performance Store List
         </h1>
         <p className="text-xs text-slate-500">
-          Isi Kategori Under serta Penjelasan dan Action Plan untuk setiap toko pada sesi aktif.
+          Isi Kategori Under serta Penjelasan dan Action Plan untuk setiap toko pada periode evaluasi terpilih.
         </p>
+      </div>
+
+      {/* Filter Section: Periode Evaluasi + Tgl Publish */}
+      <div className="bg-white rounded-xl border border-slate-200 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
+            <Filter className="w-3.5 h-3.5 text-brand-blue" />
+            <span>Periode Evaluasi:</span>
+          </div>
+
+          <div className="relative min-w-[260px]">
+            <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={selectedSessionId ?? ''}
+              onChange={handleSessionChange}
+              disabled={loading || availableSessions.length === 0}
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue disabled:opacity-60"
+            >
+              {availableSessions.length === 0 ? (
+                <option value="">Belum ada periode evaluasi</option>
+              ) : (
+                availableSessions.map((sess, idx) => (
+                  <option key={sess.id} value={sess.id}>
+                    {sess.periode_evaluasi} — Publish {fmtShortDateTime(sess.published_at)}
+                    {idx === 0 ? ' (Terbaru)' : ''}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadData(selectedSessionId)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        <div className="text-xs text-slate-600">
+          Progress Pengisian:{' '}
+          <span className="font-extrabold text-slate-900">
+            {filledCount} / {rows.length}
+          </span>{' '}
+          toko
+        </div>
       </div>
 
       {statusMsg && (
