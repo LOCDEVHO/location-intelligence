@@ -1580,6 +1580,7 @@ def get_resume_new_store_performance(
     bulan_go_list: list[str] | None = None,
     periode_spd: str | None = None,
     periode_pnl: str | None = None,
+    eval_mode: str = "monthly",
 ) -> dict:
     # Gatekeeper RBAC cabang: list kosong berarti user tidak punya akses cabang sama sekali.
     if allowed_branches is not None and not allowed_branches:
@@ -1623,8 +1624,11 @@ def get_resume_new_store_performance(
         ) AS all_periodes,
         ARRAY(
             SELECT DISTINCT periode
-            FROM public.fact_spd_monthly
-            WHERE periode IS NOT NULL
+            FROM (
+                SELECT periode FROM public.fact_spd_monthly WHERE periode IS NOT NULL
+                UNION
+                SELECT periode FROM public.fact_spd_weekly WHERE periode IS NOT NULL
+            ) spd_all
             ORDER BY periode DESC
         ) AS spd_periodes,
         ARRAY(
@@ -1680,10 +1684,11 @@ def get_resume_new_store_performance(
         bulan_go_filter_sql = "AND DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])"
         query_params.append(effective_bulan_go)
 
+    spd_table = "fact_spd_weekly" if eval_mode == "weekly" else "fact_spd_monthly"
     sql = f"""
     WITH ref AS (
         SELECT
-            COALESCE(%s::date, (SELECT MAX(periode) FROM public.fact_spd_monthly)) AS spd_per,
+            COALESCE(%s::date, (SELECT MAX(periode) FROM public.{spd_table})) AS spd_per,
             COALESCE(%s::date, (SELECT MAX(periode) FROM public.fact_pnl)) AS pnl_per
     ),
     base_stores AS (
@@ -1696,13 +1701,13 @@ def get_resume_new_store_performance(
             r.spd_per,
             r.pnl_per,
             (
-                (EXTRACT(YEAR FROM (r.spd_per + INTERVAL '1 month')) - EXTRACT(YEAR FROM DATE_TRUNC('month', sp.tglbuka))) * 12
-                + (EXTRACT(MONTH FROM (r.spd_per + INTERVAL '1 month')) - EXTRACT(MONTH FROM DATE_TRUNC('month', sp.tglbuka)))
+                (EXTRACT(YEAR FROM (DATE_TRUNC('month', r.spd_per) + INTERVAL '1 month')) - EXTRACT(YEAR FROM DATE_TRUNC('month', sp.tglbuka))) * 12
+                + (EXTRACT(MONTH FROM (DATE_TRUNC('month', r.spd_per) + INTERVAL '1 month')) - EXTRACT(MONTH FROM DATE_TRUNC('month', sp.tglbuka)))
             )::int AS usia_bulan
         FROM public.store_profile sp
         JOIN public.store_location sl ON sp.loc_id = sl.loc_id
         CROSS JOIN ref r
-        LEFT JOIN public.fact_spd_monthly spd ON sp.kdtk = spd.kdtk AND spd.periode = r.spd_per
+        LEFT JOIN public.{spd_table} spd ON sp.kdtk = spd.kdtk AND spd.periode = r.spd_per
         LEFT JOIN public.fact_pnl pnl ON sp.kdtk = pnl.kdtk AND pnl.periode = r.pnl_per
         WHERE sl.status = 'ACTIVE'
           AND sp.is_current = TRUE

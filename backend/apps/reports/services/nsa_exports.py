@@ -1155,8 +1155,9 @@ def _collect_all_report_data(session_id: int, user: User | None = None) -> dict:
     resume_ns = get_resume_new_store_performance(
         allowed_branches=None,
         bulan_go_list=bulan_go_list,
-        periode_spd=periode_spd_iso,
+        periode_spd=eval_date_iso,
         periode_pnl=periode_pnl_iso,
+        eval_mode=eval_mode,
     )
 
     w_dates, weekly_rows, weekly_total = _build_weekly_trend_block(bulan_go_list, weekly_dates)
@@ -1647,7 +1648,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
 
     cur_r = h2_r + 1
     ns_rows_sorted = sorted(
-        data["resume_ns"]["rows"],
+        sorted(data["resume_ns"]["rows"], key=lambda x: (-x.get("usia_bulan", 0), x.get("bulan_opening", ""))),
         key=lambda x: x.get("usia_bulan", 0),
         reverse=True,
     )
@@ -2636,7 +2637,7 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
     ]
 
     ns_rows_sorted = sorted(
-        data["resume_ns"]["rows"],
+        sorted(data["resume_ns"]["rows"], key=lambda x: (-x.get("usia_bulan", 0), x.get("bulan_opening", ""))),
         key=lambda x: x.get("usia_bulan", 0),
         reverse=True,
     )
