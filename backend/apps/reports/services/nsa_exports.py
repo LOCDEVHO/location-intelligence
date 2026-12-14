@@ -9,7 +9,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from reportlab.graphics.charts.legends import Legend
 from reportlab.graphics.charts.lineplots import LinePlot
-from reportlab.graphics.shapes import Drawing, String
+from reportlab.graphics.shapes import Circle, Drawing, Line, String
 from reportlab.graphics.widgets.markers import makeMarker
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape, portrait
@@ -17,6 +17,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     BaseDocTemplate,
+    Flowable,
     Frame,
     NextPageTemplate,
     PageBreak,
@@ -36,6 +37,7 @@ from apps.master_toko.services.analytics import (
     resolve_hierarchy_rows,
 )
 from apps.reports.models import NsaPublishSession
+from apps.reports.services.supabase_storage import upload_nsa_artifact
 
 # Palet Bucket Proporsional Under (A - F)
 BUCKET_HEX = {
@@ -83,6 +85,9 @@ INVESTASI_CATEGORIES = [
     ("E", "E. Investasi < 2M"),
 ]
 
+# Format angka Excel (raw string agar tidak memicu SyntaxWarning '\(')
+ACCT_INT_FMT = r'_(* #,##0_);_(* \(#,##0\);_(* "-"_);_(@_)'
+
 
 def _fmt_month_short(d) -> str:
     if not d:
@@ -113,7 +118,7 @@ def _fmt_wib(dt) -> str:
 
 
 def _get_published_by_username(session: NsaPublishSession) -> str:
-    if getattr(session, "published_by", None) and getattr(session.published_by, "username", None):
+    if getattr(session, "published_by", None) and getattr(session, "published_by", None).username:
         return session.published_by.username
     nik = getattr(session, "published_by_nik", None)
     if nik:
@@ -154,16 +159,20 @@ def _fmt_num(val) -> str:
     if val is None or val == "-":
         return "-"
     num = int(round(float(val)))
+    if num == 0:
+        return "-"
     if num < 0:
         return f"({abs(num):,})".replace(",", ".")
     return f"{num:,}".replace(",", ".")
 
 
 def _fmt_acct_comma(val) -> str:
-    """Format accounting dengan pemisah koma & kurung merah untuk negatif: -123,321,321 -> (123,321,321)"""
+    """Format accounting dengan pemisah koma & kurung untuk negatif; 0 -> '-'"""
     if val is None or val == "-":
         return "-"
     num = int(round(float(val)))
+    if num == 0:
+        return "-"
     if num < 0:
         return f"({abs(num):,})"
     return f"{num:,}"
@@ -173,6 +182,8 @@ def _fmt_dec(val, digits: int = 1) -> str:
     if val is None or val == "-":
         return "-"
     fval = float(val)
+    if round(fval, digits) == 0:
+        return "-"
     if fval < 0:
         s = f"{abs(fval):,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
         return f"({s})"
@@ -339,16 +350,21 @@ def _get_national_hierarchy() -> tuple[list[dict], dict[str, dict], dict[str, st
     return branch_rows, hier_by_cabang, region_by_cabang
 
 
-def _aggregate_overview_for_month(
-    bulan_go_iso: str,
+def _aggregate_overview_all_months(
+    bulan_go_list: list[str],
     eval_date_iso: str,
     eval_mode: str,
     branch_rows: list[dict],
     hier_by_cabang: dict[str, dict],
-) -> dict:
+) -> dict[str, dict]:
+    if not bulan_go_list:
+        return {}
+    min_b = min(bulan_go_list)
+    max_b = max(bulan_go_list)
     spd_table = "fact_spd_weekly" if eval_mode == "weekly" else "fact_spd_monthly"
     sql = f"""
     SELECT
+        DATE_TRUNC('month', sp.tglbuka)::date AS b_go,
         TRIM(sl.branch_id) AS cabang,
         COUNT(*) FILTER (WHERE COALESCE(spd.spd, 0) > COALESCE(sp.spdrab, 0))::int AS over_cnt,
         COUNT(*) FILTER (WHERE COALESCE(spd.spd, 0) <= COALESCE(sp.spdrab, 0))::int AS under_cnt,
@@ -384,34 +400,31 @@ def _aggregate_overview_for_month(
     FROM store_profile sp
     JOIN store_location sl ON sp.loc_id = sl.loc_id
     LEFT JOIN {spd_table} spd
-        ON TRIM(sp.kdtk) = TRIM(spd.kdtk) AND spd.periode = %s::date
+        ON sp.kdtk = spd.kdtk AND spd.periode = %s::date
     WHERE sl.status = 'ACTIVE'
       AND sp.is_current = TRUE
       AND sp.store_format = 'REG'
       AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
-      AND sp.tglbuka IS NOT NULL
-      AND DATE_TRUNC('month', sp.tglbuka)::date = %s::date
-    GROUP BY TRIM(sl.branch_id);
+      AND sp.tglbuka >= %s::date
+      AND sp.tglbuka < (%s::date + INTERVAL '1 month')::date
+      AND DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
+    GROUP BY DATE_TRUNC('month', sp.tglbuka)::date, TRIM(sl.branch_id);
     """
 
-    metrics_by_cab: dict[str, dict] = {}
+    metrics_by_month_cab: dict[str, dict[str, dict]] = {b: {} for b in bulan_go_list}
     with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(sql, [eval_date_iso, bulan_go_iso])
+        cursor.execute(sql, [eval_date_iso, min_b, max_b, bulan_go_list])
         for r in cursor.fetchall():
-            cab = (r[0] or "").strip().upper()
-            metrics_by_cab[cab] = {
-                "over": r[1] or 0,
-                "under": r[2] or 0,
-                "total": r[3] or 0,
-                "A": r[4] or 0,
-                "B": r[5] or 0,
-                "C": r[6] or 0,
-                "D": r[7] or 0,
-                "E": r[8] or 0,
-                "F": r[9] or 0,
-            }
+            b_iso = r[0].strftime("%Y-%m-%d")
+            cab = (r[1] or "").strip().upper()
+            if b_iso in metrics_by_month_cab:
+                metrics_by_month_cab[b_iso][cab] = {
+                    "over": r[2] or 0, "under": r[3] or 0, "total": r[4] or 0,
+                    "A": r[5] or 0, "B": r[6] or 0, "C": r[7] or 0,
+                    "D": r[8] or 0, "E": r[9] or 0, "F": r[10] or 0,
+                }
 
-    def _build_group(keys: list[str]) -> tuple[list[dict], dict]:
+    def _build_group(metrics_by_cab: dict[str, dict], keys: list[str]) -> tuple[list[dict], dict]:
         agg: dict[tuple, dict] = {}
         for br in branch_rows:
             k = tuple(br[c] for c in keys)
@@ -436,34 +449,36 @@ def _aggregate_overview_for_month(
         rows = []
         tot = {"over": 0, "under": 0, "total": 0, "A": 0, "B": 0, "C": 0, "D": 0, "E": 0, "F": 0}
         for item in agg.values():
-            pct = round(item["over"] * 100.0 / item["total"], 2) if item["total"] > 0 else 0.0
-            item["pct_over"] = pct
+            item["pct_over"] = round(item["over"] * 100.0 / item["total"], 2) if item["total"] > 0 else None
             rows.append(item)
             for f in tot:
                 tot[f] += item[f]
 
         rows.sort(
             key=lambda x: (
-                1 if x["total"] == 0 else 0,
-                x["pct_over"],
+                1 if x["pct_over"] is None else 0,
+                x["pct_over"] if x["pct_over"] is not None else 999999.0,
                 -x["total"],
                 tuple(x[c] for c in keys),
             )
         )
-        tot["pct_over"] = round(tot["over"] * 100.0 / tot["total"], 2) if tot["total"] > 0 else 0.0
+        tot["pct_over"] = round(tot["over"] * 100.0 / tot["total"], 2) if tot["total"] > 0 else None
         return rows, tot
 
-    sm_rows, sm_tot = _build_group(["SM"])
-    rlm_rows, rlm_tot = _build_group(["SM", "RLM"])
-    locam_rows, locam_tot = _build_group(["SM", "RLM", "LOCAM"])
-    cab_rows, cab_tot = _build_group(["SM", "RLM", "LOCAM", "CAB"])
-
-    return {
-        "sm_rows": sm_rows, "sm_total": sm_tot,
-        "rlm_rows": rlm_rows, "rlm_total": rlm_tot,
-        "locam_rows": locam_rows, "locam_total": locam_tot,
-        "cab_rows": cab_rows, "cab_total": cab_tot,
-    }
+    out: dict[str, dict] = {}
+    for b_iso in bulan_go_list:
+        m_cab = metrics_by_month_cab.get(b_iso, {})
+        sm_rows, sm_tot = _build_group(m_cab, ["SM"])
+        rlm_rows, rlm_tot = _build_group(m_cab, ["SM", "RLM"])
+        locam_rows, locam_tot = _build_group(m_cab, ["SM", "RLM", "LOCAM"])
+        cab_rows, cab_tot = _build_group(m_cab, ["SM", "RLM", "LOCAM", "CAB"])
+        out[b_iso] = {
+            "sm_rows": sm_rows, "sm_total": sm_tot,
+            "rlm_rows": rlm_rows, "rlm_total": rlm_tot,
+            "locam_rows": locam_rows, "locam_total": locam_tot,
+            "cab_rows": cab_rows, "cab_total": cab_tot,
+        }
+    return out
 
 
 def _aggregate_overview_for_year(
@@ -511,19 +526,19 @@ def _aggregate_overview_for_year(
     FROM store_profile sp
     JOIN store_location sl ON sp.loc_id = sl.loc_id
     LEFT JOIN {spd_table} spd
-        ON TRIM(sp.kdtk) = TRIM(spd.kdtk) AND spd.periode = %s::date
+        ON sp.kdtk = spd.kdtk AND spd.periode = %s::date
     WHERE sl.status = 'ACTIVE'
       AND sp.is_current = TRUE
       AND sp.store_format = 'REG'
       AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
       AND sp.tglbuka IS NOT NULL
-      AND EXTRACT(YEAR FROM sp.tglbuka)::int = %s
+      AND sp.tglbuka >= make_date(%s, 1, 1) AND sp.tglbuka < make_date(%s + 1, 1, 1)
     GROUP BY TRIM(sl.branch_id);
     """
 
     metrics_by_cab: dict[str, dict] = {}
     with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(sql, [eval_date_iso, tahun_go])
+        cursor.execute(sql, [eval_date_iso, tahun_go, tahun_go])
         for r in cursor.fetchall():
             cab = (r[0] or "").strip().upper()
             metrics_by_cab[cab] = {
@@ -563,21 +578,20 @@ def _aggregate_overview_for_year(
         rows = []
         tot = {"over": 0, "under": 0, "total": 0, "A": 0, "B": 0, "C": 0, "D": 0, "E": 0, "F": 0}
         for item in agg.values():
-            pct = round(item["over"] * 100.0 / item["total"], 2) if item["total"] > 0 else 0.0
-            item["pct_over"] = pct
+            item["pct_over"] = round(item["over"] * 100.0 / item["total"], 2) if item["total"] > 0 else None
             rows.append(item)
             for f in tot:
                 tot[f] += item[f]
 
         rows.sort(
             key=lambda x: (
-                1 if x["total"] == 0 else 0,
-                x["pct_over"],
+                1 if x["pct_over"] is None else 0,
+                x["pct_over"] if x["pct_over"] is not None else 999999.0,
                 -x["total"],
                 tuple(x[c] for c in keys),
             )
         )
-        tot["pct_over"] = round(tot["over"] * 100.0 / tot["total"], 2) if tot["total"] > 0 else 0.0
+        tot["pct_over"] = round(tot["over"] * 100.0 / tot["total"], 2) if tot["total"] > 0 else None
         return rows, tot
 
     sm_rows, sm_tot = _build_group(["SM"])
@@ -597,85 +611,85 @@ def _aggregate_overview_for_year(
 def _build_weekly_trend_block(
     bulan_go_list: list[str],
     weekly_dates: list[str],
-) -> tuple[list[str], list[dict], dict]:
-    w_sorted = sorted(weekly_dates)[:6]
-    if not bulan_go_list or not w_sorted:
-        return w_sorted, [], {}
-
-    sql = """
-    SELECT
-        DATE_TRUNC('month', sp.tglbuka)::date AS b_go,
-        w.periode AS w_per,
-        COUNT(*) FILTER (WHERE w.periode >= sp.tglbuka AND COALESCE(w.spd, 0) > COALESCE(sp.spdrab, 0))::int AS over_cnt,
-        COUNT(*) FILTER (WHERE w.periode >= sp.tglbuka AND COALESCE(w.spd, 0) <= COALESCE(sp.spdrab, 0))::int AS under_cnt
-    FROM store_profile sp
-    JOIN store_location sl ON sp.loc_id = sl.loc_id
-    JOIN fact_spd_weekly w
-        ON TRIM(sp.kdtk) = TRIM(w.kdtk) AND w.periode = ANY(%s::date[])
-    WHERE sl.status = 'ACTIVE'
-      AND sp.is_current = TRUE
-      AND sp.store_format = 'REG'
-      AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
-      AND sp.tglbuka IS NOT NULL
-      AND DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
-    GROUP BY DATE_TRUNC('month', sp.tglbuka)::date, w.periode;
-    """
+) -> tuple[list[str | None], list[dict], dict]:
+    w_sorted = sorted(weekly_dates)[:4]
+    fixed_slots: list[str | None] = [w_sorted[i] if i < len(w_sorted) else None for i in range(4)]
+    if not bulan_go_list:
+        return fixed_slots, [], {}
 
     cell_map: dict[tuple[str, str], tuple[int, int]] = {}
-    with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(sql, [w_sorted, bulan_go_list])
-        for b_go, w_per, ov, un in cursor.fetchall():
-            if b_go and w_per:
-                cell_map[(b_go.strftime("%Y-%m-%d"), w_per.strftime("%Y-%m-%d"))] = (ov or 0, un or 0)
+    if w_sorted:
+        sql = """
+        SELECT
+            DATE_TRUNC('month', sp.tglbuka)::date AS b_go,
+            w.periode AS w_per,
+            COUNT(*) FILTER (WHERE w.periode >= sp.tglbuka AND COALESCE(w.spd, 0) > COALESCE(sp.spdrab, 0))::int AS over_cnt,
+            COUNT(*) FILTER (WHERE w.periode >= sp.tglbuka AND COALESCE(w.spd, 0) <= COALESCE(sp.spdrab, 0))::int AS under_cnt
+        FROM store_profile sp
+        JOIN store_location sl ON sp.loc_id = sl.loc_id
+        JOIN fact_spd_weekly w
+            ON sp.kdtk = w.kdtk AND w.periode = ANY(%s::date[])
+        WHERE sl.status = 'ACTIVE'
+          AND sp.is_current = TRUE
+          AND sp.store_format = 'REG'
+          AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
+          AND sp.tglbuka >= %s::date
+          AND sp.tglbuka < (%s::date + INTERVAL '1 month')::date
+          AND DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
+        GROUP BY DATE_TRUNC('month', sp.tglbuka)::date, w.periode;
+        """
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute(sql, [w_sorted, min(bulan_go_list), max(bulan_go_list), bulan_go_list])
+            for b_go, w_per, ov, un in cursor.fetchall():
+                if b_go and w_per:
+                    cell_map[(b_go.strftime("%Y-%m-%d"), w_per.strftime("%Y-%m-%d"))] = (ov or 0, un or 0)
 
     rows = []
-    tot_by_w = {w: {"over": 0, "under": 0} for w in w_sorted}
-    grand_over = 0
-    grand_under = 0
+    tot_by_slot = [{"over": 0, "under": 0, "has_date": (slot is not None)} for slot in fixed_slots]
 
     for b_iso in sorted(bulan_go_list, reverse=True):
         weeks_data = []
-        row_ov = 0
-        row_un = 0
-        for w_iso in w_sorted:
+        for idx_s, w_iso in enumerate(fixed_slots):
+            if w_iso is None:
+                weeks_data.append({"active": False, "over": None, "under": None, "total": None, "pct_over": None})
+                continue
             ov, un = cell_map.get((b_iso, w_iso), (0, 0))
             tot_w = ov + un
-            pct_w = round(ov * 100.0 / tot_w, 2) if tot_w > 0 else 0.0
-            weeks_data.append({"over": ov, "under": un, "pct_over": pct_w})
-            tot_by_w[w_iso]["over"] += ov
-            tot_by_w[w_iso]["under"] += un
-            row_ov += ov
-            row_un += un
+            pct_w = round(ov * 100.0 / tot_w, 2) if tot_w > 0 else None
+            weeks_data.append({"active": True, "over": ov, "under": un, "total": tot_w, "pct_over": pct_w})
+            tot_by_slot[idx_s]["over"] += ov
+            tot_by_slot[idx_s]["under"] += un
 
-        row_tot = row_ov + row_un
-        row_pct = round(row_ov * 100.0 / row_tot, 2) if row_tot > 0 else 0.0
-        grand_over += row_ov
-        grand_under += row_un
         rows.append(
             {
                 "bulan_go": _fmt_month_short(b_iso),
                 "weeks": weeks_data,
-                "tot_over": row_ov,
-                "tot_under": row_un,
-                "tot_pct_over": row_pct,
             }
         )
 
     tot_weeks = []
-    for w_iso in w_sorted:
-        ov = tot_by_w[w_iso]["over"]
-        un = tot_by_w[w_iso]["under"]
+    for st in tot_by_slot:
+        if not st["has_date"]:
+            tot_weeks.append({"active": False, "over": None, "under": None, "total": None, "pct_over": None})
+            continue
+        ov = st["over"]
+        un = st["under"]
         t = ov + un
-        tot_weeks.append({"over": ov, "under": un, "pct_over": round(ov * 100.0 / t, 2) if t > 0 else 0.0})
-    gt = grand_over + grand_under
+        tot_weeks.append(
+            {
+                "active": True,
+                "over": ov,
+                "under": un,
+                "total": t,
+                "pct_over": round(ov * 100.0 / t, 2) if t > 0 else None,
+            }
+        )
+
     total_row = {
         "bulan_go": "TOTAL",
         "weeks": tot_weeks,
-        "tot_over": grand_over,
-        "tot_under": grand_under,
-        "tot_pct_over": round(grand_over * 100.0 / gt, 2) if gt > 0 else 0.0,
     }
-    return w_sorted, rows, total_row
+    return fixed_slots, rows, total_row
 
 
 def _resolve_investasi_column() -> str | None:
@@ -741,20 +755,21 @@ def _build_investasi_block(
     FROM store_profile sp
     JOIN store_location sl ON sp.loc_id = sl.loc_id
     LEFT JOIN fact_spd_monthly spd
-        ON TRIM(sp.kdtk) = TRIM(spd.kdtk) AND spd.periode = %s::date
+        ON sp.kdtk = spd.kdtk AND spd.periode = %s::date
     LEFT JOIN fact_pnl pnl
-        ON TRIM(sp.kdtk) = TRIM(pnl.kdtk) AND pnl.periode = %s::date
+        ON sp.kdtk = pnl.kdtk AND pnl.periode = %s::date
     WHERE sl.status = 'ACTIVE'
       AND sp.is_current = TRUE
       AND sp.store_format = 'REG'
       AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
-      AND sp.tglbuka IS NOT NULL
+      AND sp.tglbuka >= %s::date
+      AND sp.tglbuka < (%s::date + INTERVAL '1 month')::date
       AND DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[]);
     """
 
     store_records = []
     with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(sql, [periode_spd_iso, periode_pnl_iso, bulan_go_list])
+        cursor.execute(sql, [periode_spd_iso, periode_pnl_iso, min(bulan_go_list), max(bulan_go_list), bulan_go_list])
         for cab_raw, rab_v, spd_v, pnl_v, inv_v in cursor.fetchall():
             cab = (cab_raw or "").strip().upper()
             h = hier_by_cabang.get(cab, {"SM": "-", "RLM": "-", "LOCAM": "-", "CAB": cab})
@@ -891,12 +906,13 @@ def _build_modis_block(
     FROM store_profile sp
     JOIN store_location sl ON sp.loc_id = sl.loc_id
     LEFT JOIN fact_spd_monthly spd
-        ON TRIM(sp.kdtk) = TRIM(spd.kdtk) AND spd.periode = %s::date
+        ON sp.kdtk = spd.kdtk AND spd.periode = %s::date
     WHERE sl.status = 'ACTIVE'
       AND sp.is_current = TRUE
       AND sp.store_format = 'REG'
       AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
-      AND sp.tglbuka IS NOT NULL
+      AND sp.tglbuka >= %s::date
+      AND sp.tglbuka < (%s::date + INTERVAL '1 month')::date
       AND DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
     GROUP BY TRIM(sl.branch_id);
     """
@@ -909,7 +925,7 @@ def _build_modis_block(
         "non_over", "non_under",
     )
     with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(sql, [periode_spd_monthly_iso, bulan_go_list])
+        cursor.execute(sql, [periode_spd_monthly_iso, min(bulan_go_list), max(bulan_go_list), bulan_go_list])
         for r in cursor.fetchall():
             cab = (r[0] or "").strip().upper()
             cab_metrics[cab] = {f: (r[i + 1] or 0) for i, f in enumerate(fields)}
@@ -969,7 +985,7 @@ def _build_raw_data_sheet(
             return [], []
 
     branch_clause = ""
-    params: list = [periode_pnl_iso, bulan_go_list]
+    params: list = [periode_pnl_iso, min(bulan_go_list), max(bulan_go_list), bulan_go_list]
     if allowed_branches is not None:
         branch_clause = "AND TRIM(sl.branch_id) = ANY(%s)"
         params.append(allowed_branches)
@@ -990,12 +1006,13 @@ def _build_raw_data_sheet(
     FROM store_profile sp
     JOIN store_location sl ON sp.loc_id = sl.loc_id
     LEFT JOIN fact_pnl pnl
-        ON TRIM(sp.kdtk) = TRIM(pnl.kdtk) AND pnl.periode = %s::date
+        ON sp.kdtk = pnl.kdtk AND pnl.periode = %s::date
     WHERE sl.status = 'ACTIVE'
       AND sp.is_current = TRUE
       AND sp.store_format = 'REG'
       AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
-      AND sp.tglbuka IS NOT NULL
+      AND sp.tglbuka >= %s::date
+      AND sp.tglbuka < (%s::date + INTERVAL '1 month')::date
       AND DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])
       {branch_clause}
     ORDER BY TRIM(sl.branch_id), sp.tglbuka, TRIM(sp.kdtk);
@@ -1047,7 +1064,7 @@ def _build_raw_data_sheet(
                 """
                 SELECT TRIM(kdtk), periode, COALESCE(spd, 0)::float8
                 FROM fact_spd_monthly
-                WHERE TRIM(kdtk) = ANY(%s)
+                WHERE kdtk = ANY(%s)
                   AND periode = ANY(%s::date[])
                 """,
                 [kdtk_list, hist_months],
@@ -1144,10 +1161,11 @@ def _collect_all_report_data(session_id: int, user: User | None = None) -> dict:
 
     w_dates, weekly_rows, weekly_total = _build_weekly_trend_block(bulan_go_list, weekly_dates)
 
+    ov_map = _aggregate_overview_all_months(bulan_go_list, eval_date_iso, eval_mode, branch_rows, hier_by_cabang)
     overview_months = []
     for idx_m, b_iso in enumerate(bulan_go_list):
         usia_ke = len(bulan_go_list) - idx_m
-        ov_data = _aggregate_overview_for_month(b_iso, eval_date_iso, eval_mode, branch_rows, hier_by_cabang)
+        ov_data = ov_map[b_iso]
         overview_months.append(
             {
                 "bulan_go_iso": b_iso,
@@ -1213,7 +1231,6 @@ def _draw_bottom_circle_legend(d: Drawing, width_pt: float, items: list[tuple], 
     total_w = sum(widths) + gap * max(0, len(items) - 1)
     curr_x = max(16.0, (width_pt - total_w) / 2.0)
 
-    from reportlab.graphics.shapes import Circle, Line
     for (col_c, lbl), item_w in zip(items, widths):
         d.add(Line(curr_x, y_pos + 2.2, curr_x + 8.0, y_pos + 2.2, strokeColor=col_c, strokeWidth=1.5))
         d.add(Circle(curr_x + 4.0, y_pos + 2.2, 2.3, fillColor=col_c, strokeColor=col_c))
@@ -1312,12 +1329,16 @@ def _build_resume_chart_bottom_legend(resume_trend: dict, width_pt: float, heigh
 
 
 def _build_weekly_trend_chart_drawing(
-    w_dates: list[str],
+    w_dates: list[str | None],
     weekly_rows: list[dict],
     width_pt: float,
     height_pt: float = 136.0,
 ) -> Drawing:
-    x_labels = [f"W{i+1} ({_fmt_date_short(w)})" for i, w in enumerate(w_dates)] or ["W1"]
+    slots = (list(w_dates) + [None, None, None, None])[:4]
+    x_labels = [
+        f"MINGGU {i+1} ({w})" if w else f"MINGGU {i+1}"
+        for i, w in enumerate(slots)
+    ]
     palette = [
         colors.HexColor("#0066B3"),
         colors.HexColor("#266210"),
@@ -1332,7 +1353,7 @@ def _build_weekly_trend_chart_drawing(
         String(
             width_pt / 2.0,
             height_pt - 11,
-            "TREND %OVER PER MINGGU (W1 - W{})".format(max(1, len(w_dates))),
+            "TREND %OVER PER MINGGU (MINGGU 1 - MINGGU 4)",
             fontName="Helvetica-Bold",
             fontSize=8.5,
             fillColor=colors.HexColor("#0F172A"),
@@ -1349,7 +1370,11 @@ def _build_weekly_trend_chart_drawing(
     plot_data = []
     valid_series = []
     for wr in weekly_rows:
-        pts = [(idx, float(wd.get("pct_over", 0.0))) for idx, wd in enumerate(wr.get("weeks", []))]
+        pts = [
+            (idx, float(wd["pct_over"]))
+            for idx, wd in enumerate(wr.get("weeks", []))
+            if wd.get("pct_over") is not None
+        ]
         if pts:
             plot_data.append(pts)
             valid_series.append(wr)
@@ -1359,8 +1384,8 @@ def _build_weekly_trend_chart_drawing(
 
     lp.data = plot_data
     lp.xValueAxis.valueMin = 0
-    lp.xValueAxis.valueMax = max(1, len(x_labels) - 1)
-    lp.xValueAxis.valueSteps = list(range(len(x_labels)))
+    lp.xValueAxis.valueMax = 3
+    lp.xValueAxis.valueSteps = [0, 1, 2, 3]
     lp.xValueAxis.labelTextFormat = lambda v: x_labels[int(v)] if 0 <= int(v) < len(x_labels) else ""
     lp.xValueAxis.labels.fontName = "Helvetica"
     lp.xValueAxis.labels.fontSize = 6.5
@@ -1423,8 +1448,8 @@ def _format_modis_range_labels(bulan_go_list: list[str]) -> tuple[str, str]:
 # ==============================================================================
 # EXCEL (.XLSX) GENERATOR — 1:1 DENGAN PDF + 1 SHEET DATA MENTAH
 # ==============================================================================
-def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[str, bytes]:
-    data = _collect_all_report_data(session_id, user=user)
+def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomputed_data: dict | None = None) -> tuple[str, bytes]:
+    data = precomputed_data if precomputed_data is not None else _collect_all_report_data(session_id, user=user)
     session = data["session"]
 
     usia_by_label = {
@@ -1665,8 +1690,8 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
             c_bot.font = font_cat
 
         for int_c in (4, 5, 8, 9, 11, 12, 13, 14):
-            ws.cell(row=r1, column=int_c).number_format = "#,##0"
-            ws.cell(row=r2, column=int_c).number_format = "#,##0"
+            ws.cell(row=r1, column=int_c).number_format = ACCT_INT_FMT
+            ws.cell(row=r2, column=int_c).number_format = ACCT_INT_FMT
         for pct_c in (6, 10):
             c_p = ws.cell(row=r1, column=pct_c)
             c_p.number_format = "0%"
@@ -1697,9 +1722,9 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
     tot_ns = data["resume_ns"].get("total")
     if tot_ns:
         ws1.cell(row=cur_r, column=1, value="TOTAL")
-        ws1.cell(row=cur_r, column=3, value=tot_ns.get("spd_total", 0)).number_format = "#,##0"
-        ws1.cell(row=cur_r, column=7, value=tot_ns.get("pnl_total", 0)).number_format = "#,##0"
-        ws1.cell(row=cur_r, column=11, value=tot_ns.get("k_total", 0)).number_format = "#,##0"
+        ws1.cell(row=cur_r, column=3, value=tot_ns.get("spd_total", 0)).number_format = ACCT_INT_FMT
+        ws1.cell(row=cur_r, column=7, value=tot_ns.get("pnl_total", 0)).number_format = ACCT_INT_FMT
+        ws1.cell(row=cur_r, column=11, value=tot_ns.get("k_total", 0)).number_format = ACCT_INT_FMT
         _style_range(ws1, 1, cur_r, 14, cur_r, fill=fill_tot, font=font_tot, align=align_cm)
         ws1.merge_cells(start_row=cur_r, start_column=1, end_row=cur_r, end_column=2)
         ws1.merge_cells(start_row=cur_r, start_column=3, end_row=cur_r, end_column=6)
@@ -1726,13 +1751,11 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
     _auto_width(ws1)
 
     # ==========================================================================
-    # SHEET 2: WEEKLY TREND NEW STORE ACHIEVEMENT
-    # - Legend Bottom & Center, Circle Marker
-    # - Margin bottom 50px (37.5pt) untuk Line Chart
+    # SHEET 2: WEEKLY TREND NEW STORE ACHIEVEMENT (FIXED 4 MINGGU, TANPA TOTAL KANAN)
     # ==========================================================================
     ws2 = wb.create_sheet("2. Weekly Trend")
-    w_dates = data["weekly_dates"]
-    max_col_w = 1 + (len(w_dates) + 1) * 4
+    w_slots = (list(data["weekly_dates"]) + [None, None, None, None])[:4]
+    max_col_w = 1 + 4 * 4  # USIA + 4 minggu * 4 kolom = 17 kolom
 
     ws2.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col_w)
     ws2["A1"] = "WEEKLY TREND NEW STORE ACHIEVEMENT"
@@ -1740,7 +1763,6 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
     ws2["A1"].alignment = align_cm
     ws2.row_dimensions[1].height = 24
 
-    # Baris 19 berperan sebagai margin bottom 50px (37.5pt) di bawah Line Chart
     ws2.row_dimensions[19].height = 37.5
     hdr_r1 = 20
     hdr_r2 = 21
@@ -1761,9 +1783,9 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
     ]
 
     col_ptr = 2
-    pct_col_indices = []
-    for idx_w, w_iso in enumerate(w_dates, start=1):
-        ws2.cell(row=hdr_r1, column=col_ptr, value=f"W{idx_w} ({_fmt_date_short(w_iso)})")
+    for idx_w, w_iso in enumerate(w_slots, start=1):
+        grp_lbl = f"MINGGU {idx_w} ({w_iso})" if w_iso else f"MINGGU {idx_w}"
+        ws2.cell(row=hdr_r1, column=col_ptr, value=grp_lbl)
         ws2.merge_cells(start_row=hdr_r1, start_column=col_ptr, end_row=hdr_r1, end_column=col_ptr + 3)
         _style_range(ws2, col_ptr, hdr_r1, col_ptr + 3, hdr_r1, fill=fill_navy, font=font_hdr, align=align_cm)
         for off, (sub_lbl, bg_h, fg_h) in enumerate(wk_sub_specs):
@@ -1772,67 +1794,55 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
             cs.font = Font(name="Calibri", size=9, bold=True, color=fg_h)
             cs.alignment = align_cm
             cs.border = border_all
-        pct_col_indices.append(col_ptr + 3)
         col_ptr += 4
-
-    ws2.cell(row=hdr_r1, column=col_ptr, value="TOTAL")
-    ws2.merge_cells(start_row=hdr_r1, start_column=col_ptr, end_row=hdr_r1, end_column=col_ptr + 3)
-    _style_range(ws2, col_ptr, hdr_r1, col_ptr + 3, hdr_r1, fill=fill_navy, font=font_hdr, align=align_cm)
-    for off, (sub_lbl, bg_h, fg_h) in enumerate(wk_sub_specs):
-        cs = ws2.cell(row=hdr_r2, column=col_ptr + off, value=sub_lbl)
-        cs.fill = PatternFill(start_color=bg_h, end_color=bg_h, fill_type="solid")
-        cs.font = Font(name="Calibri", size=9, bold=True, color=fg_h)
-        cs.alignment = align_cm
-        cs.border = border_all
 
     ws2.row_dimensions[hdr_r1].height = 22.0
     ws2.row_dimensions[hdr_r2].height = 22.0
 
+    def _write_wk_xlsx_row(row_idx: int, label_txt: str, weeks_arr: list[dict], is_total: bool = False):
+        ws2.cell(row=row_idx, column=1, value=label_txt)
+        c_p = 2
+        for wd in weeks_arr:
+            if not wd.get("active"):
+                for off in range(4):
+                    ws2.cell(row=row_idx, column=c_p + off, value="-")
+            else:
+                for off, key_n in enumerate(("over", "under", "total")):
+                    c_num = ws2.cell(row=row_idx, column=c_p + off, value=wd[key_n])
+                    c_num.number_format = ACCT_INT_FMT
+                if wd.get("pct_over") is None:
+                    ws2.cell(row=row_idx, column=c_p + 3, value="-")
+                else:
+                    c_pct = ws2.cell(row=row_idx, column=c_p + 3, value=wd["pct_over"] / 100.0)
+                    c_pct.number_format = "0.00%"
+            c_p += 4
+        _style_range(
+            ws2,
+            1,
+            row_idx,
+            max_col_w,
+            row_idx,
+            fill=(fill_tot if is_total else None),
+            font=(font_tot if is_total else font_reg),
+            align=align_cm,
+        )
+        ws2.row_dimensions[row_idx].height = 18.0
+
     cur_r = hdr_r2 + 1
     w_data_start = cur_r
     for wr in data["weekly_rows"]:
-        ws2.cell(row=cur_r, column=1, value=wr["usia_label"]).alignment = align_cm
-        c_p = 2
-        for wd in wr["weeks"]:
-            tot_w = wd["over"] + wd["under"]
-            ws2.cell(row=cur_r, column=c_p, value=wd["over"]).number_format = "#,##0"
-            ws2.cell(row=cur_r, column=c_p + 1, value=wd["under"]).number_format = "#,##0"
-            ws2.cell(row=cur_r, column=c_p + 2, value=tot_w).number_format = "#,##0"
-            ws2.cell(row=cur_r, column=c_p + 3, value=wd["pct_over"] / 100.0).number_format = "0.00%"
-            c_p += 4
-        tot_all_w = wr["tot_over"] + wr["tot_under"]
-        ws2.cell(row=cur_r, column=c_p, value=wr["tot_over"]).number_format = "#,##0"
-        ws2.cell(row=cur_r, column=c_p + 1, value=wr["tot_under"]).number_format = "#,##0"
-        ws2.cell(row=cur_r, column=c_p + 2, value=tot_all_w).number_format = "#,##0"
-        ws2.cell(row=cur_r, column=c_p + 3, value=wr["tot_pct_over"] / 100.0).number_format = "0.00%"
-        _style_range(ws2, 1, cur_r, max_col_w, cur_r, font=font_reg, align=align_cm)
-        ws2.row_dimensions[cur_r].height = 18.0
+        _write_wk_xlsx_row(cur_r, wr["usia_label"], wr["weeks"], is_total=False)
         cur_r += 1
     w_data_end = cur_r - 1
 
     if data["weekly_total"]:
-        wtot = data["weekly_total"]
-        ws2.cell(row=cur_r, column=1, value="TOTAL").alignment = align_cm
-        c_p = 2
-        for wd in wtot["weeks"]:
-            tot_w = wd["over"] + wd["under"]
-            ws2.cell(row=cur_r, column=c_p, value=wd["over"]).number_format = "#,##0"
-            ws2.cell(row=cur_r, column=c_p + 1, value=wd["under"]).number_format = "#,##0"
-            ws2.cell(row=cur_r, column=c_p + 2, value=tot_w).number_format = "#,##0"
-            ws2.cell(row=cur_r, column=c_p + 3, value=wd["pct_over"] / 100.0).number_format = "0.00%"
-            c_p += 4
-        tot_all_w = wtot["tot_over"] + wtot["tot_under"]
-        ws2.cell(row=cur_r, column=c_p, value=wtot["tot_over"]).number_format = "#,##0"
-        ws2.cell(row=cur_r, column=c_p + 1, value=wtot["tot_under"]).number_format = "#,##0"
-        ws2.cell(row=cur_r, column=c_p + 2, value=tot_all_w).number_format = "#,##0"
-        ws2.cell(row=cur_r, column=c_p + 3, value=wtot["tot_pct_over"] / 100.0).number_format = "0.00%"
-        _style_range(ws2, 1, cur_r, max_col_w, cur_r, fill=fill_tot, font=font_tot, align=align_cm)
-        ws2.row_dimensions[cur_r].height = 18.0
+        _write_wk_xlsx_row(cur_r, "TOTAL", data["weekly_total"]["weeks"], is_total=True)
         cur_r += 1
 
-    if w_data_end >= w_data_start and pct_col_indices:
+    active_slot_indices = [i for i, s in enumerate(w_slots) if s is not None]
+    if w_data_end >= w_data_start and active_slot_indices:
         w_chart = LineChart()
-        w_chart.title = f"TREND %OVER PER MINGGU (W1 - W{len(w_dates)})"
+        w_chart.title = "TREND %OVER PER MINGGU (MINGGU 1 - MINGGU 4)"
         w_chart.style = 10
         w_chart.legend.position = "b"
         w_chart.y_axis.title = "% OVER"
@@ -1844,17 +1854,20 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
         w_chart.height = 7.4
 
         helper_r = cur_r + 2
-        for idx_w, w_iso in enumerate(w_dates, start=1):
-            ws2.cell(row=helper_r, column=1 + idx_w, value=f"W{idx_w} ({_fmt_date_short(w_iso)})")
+        n_act = len(active_slot_indices)
+        for col_off, s_idx in enumerate(active_slot_indices, start=1):
+            ws2.cell(row=helper_r, column=1 + col_off, value=f"MINGGU {s_idx + 1} ({w_slots[s_idx]})")
         for r_idx, wr in enumerate(data["weekly_rows"], start=helper_r + 1):
             ws2.cell(row=r_idx, column=1, value=wr["usia_label"])
-            for idx_w, wd in enumerate(wr["weeks"], start=1):
-                c_h = ws2.cell(row=r_idx, column=1 + idx_w, value=wd["pct_over"] / 100.0)
-                c_h.number_format = "0.00%"
+            for col_off, s_idx in enumerate(active_slot_indices, start=1):
+                pv = wr["weeks"][s_idx].get("pct_over")
+                c_h = ws2.cell(row=r_idx, column=1 + col_off, value=(pv / 100.0 if pv is not None else None))
+                if pv is not None:
+                    c_h.number_format = "0.00%"
 
         end_helper_r = helper_r + len(data["weekly_rows"])
-        d_ref = Reference(ws2, min_col=1, min_row=helper_r + 1, max_col=1 + len(w_dates), max_row=end_helper_r)
-        c_ref = Reference(ws2, min_col=2, min_row=helper_r, max_col=1 + len(w_dates), max_row=helper_r)
+        d_ref = Reference(ws2, min_col=1, min_row=helper_r + 1, max_col=1 + n_act, max_row=end_helper_r)
+        c_ref = Reference(ws2, min_col=2, min_row=helper_r, max_col=1 + n_act, max_row=helper_r)
         w_chart.add_data(d_ref, from_rows=True, titles_from_data=True)
         w_chart.set_categories(c_ref)
         for s in w_chart.series:
@@ -1868,11 +1881,26 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
     _auto_width(ws2)
 
     # ==========================================================================
-    # SHEET 3 & 4 (BERPASANGAN BULAN KE-6 S/D BULAN KE-1): OVERVIEW ROLE & CABANG
-    # - Header Sheet: OVERVIEW PERFORMANCE TOKO USIA {USIA} BULAN (GO {BULAN GO})
-    # - Header Height = 30pt, Cell Data Height = 24pt, Middle & Center
-    # - Margin bottom 20px (15pt) tiap tabel
+    # SHEET OVERVIEW ROLE & CABANG
+    # - Header Height = 35px (26.25pt), Cell Data Height = 30px (22.5pt)
+    # - Font Header = 16pt Bold, Font Data = 14pt (Bold untuk TOTAL)
+    # - Col Header OVER = #266210, Col Header UNDER = #8E1523
+    # - Nilai 0 -> "-", pembagi 0 pada %OVER -> "-"
     # ==========================================================================
+    font_ov_hdr = Font(name="Calibri", size=7, bold=True, color="FFFFFF")
+    font_ov_data = Font(name="Calibri", size=7, bold=False, color="1E293B")
+    font_ov_tot = Font(name="Calibri", size=7, bold=True, color="0F172A")
+    fill_ov_over = PatternFill(start_color="266210", end_color="266210", fill_type="solid")
+    fill_ov_under = PatternFill(start_color="8E1523", end_color="8E1523", fill_type="solid")
+    ov_bucket_fonts = {
+        k: Font(name="Calibri", size=7, bold=True, color=fg)
+        for k, (_, fg) in BUCKET_HEX.items()
+    }
+    ov_bucket_hdr_fonts = {
+        k: Font(name="Calibri", size=7, bold=True, color=fg)
+        for k, (_, fg) in BUCKET_HEX.items()
+    }
+
     def _write_overview_table(
         ws,
         title_row: int,
@@ -1886,9 +1914,9 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
 
         ws.merge_cells(start_row=title_row, start_column=1, end_row=title_row, end_column=pct_col)
         c_t = ws.cell(row=title_row, column=1, value=title_text)
-        c_t.font = font_sec
+        c_t.font = Font(name="Calibri", size=11, bold=True, color="0F172A")
         c_t.alignment = align_cm
-        ws.row_dimensions[title_row].height = 28.0
+        ws.row_dimensions[title_row].height = 30.0
 
         start_row = title_row + 1
         for i, hc in enumerate(hier_cols, start=1):
@@ -1909,55 +1937,67 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
         ws.cell(row=start_row, column=pct_col, value="%OVER")
         ws.merge_cells(start_row=start_row, start_column=pct_col, end_row=start_row + 1, end_column=pct_col)
 
-        _style_range(ws, 1, start_row, pct_col, start_row + 1, fill=fill_blue, font=font_hdr, align=align_cm)
+        _style_range(ws, 1, start_row, pct_col, start_row + 1, fill=fill_blue, font=font_ov_hdr, align=align_cm)
+        # Warna khusus kolom header OVER (#266210) & UNDER (#8E1523)
+        ws.cell(row=start_row, column=n_h + 1).fill = fill_ov_over
+        ws.cell(row=start_row + 1, column=n_h + 1).fill = fill_ov_over
+        ws.cell(row=start_row, column=n_h + 2).fill = fill_ov_under
+        ws.cell(row=start_row + 1, column=n_h + 2).fill = fill_ov_under
+
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-            b_fill, b_font = bucket_fills[b_code]
+            b_fill, _ = bucket_fills[b_code]
             c_hdr = ws.cell(row=start_row + 1, column=b_start + b_i)
             c_hdr.fill = b_fill
-            c_hdr.font = b_font
-        ws.row_dimensions[start_row].height = 30.0
-        ws.row_dimensions[start_row + 1].height = 30.0
+            c_hdr.font = ov_bucket_hdr_fonts[b_code]
+
+        ws.row_dimensions[start_row].height = 24.0
+        ws.row_dimensions[start_row + 1].height = 24.0
 
         r_ptr = start_row + 2
         for item in rows:
             for i, hc in enumerate(hier_cols, start=1):
                 ws.cell(row=r_ptr, column=i, value=item[hc])
-            ws.cell(row=r_ptr, column=n_h + 1, value=item["over"]).number_format = "#,##0"
-            ws.cell(row=r_ptr, column=n_h + 2, value=item["under"]).number_format = "#,##0"
-            ws.cell(row=r_ptr, column=n_h + 3, value=item["total"]).number_format = "#,##0"
-            _style_range(ws, 1, r_ptr, pct_col, r_ptr, font=font_reg, align=align_cm)
+            ws.cell(row=r_ptr, column=n_h + 1, value=item["over"]).number_format = ACCT_INT_FMT
+            ws.cell(row=r_ptr, column=n_h + 2, value=item["under"]).number_format = ACCT_INT_FMT
+            ws.cell(row=r_ptr, column=n_h + 3, value=item["total"]).number_format = ACCT_INT_FMT
+            _style_range(ws, 1, r_ptr, pct_col, r_ptr, font=font_ov_data, align=align_cm)
             for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-                b_fill, b_font = bucket_fills[b_code]
+                b_fill, _ = bucket_fills[b_code]
                 cb = ws.cell(row=r_ptr, column=b_start + b_i, value=item[b_code])
-                cb.number_format = "#,##0"
+                cb.number_format = ACCT_INT_FMT
                 cb.fill = b_fill
-                cb.font = b_font
+                cb.font = ov_bucket_fonts[b_code]
                 cb.alignment = align_cm
-            cp = ws.cell(row=r_ptr, column=pct_col, value=item["pct_over"] / 100.0)
-            cp.number_format = "0.00%"
-            ws.row_dimensions[r_ptr].height = 24.0
+            if item["pct_over"] is None:
+                ws.cell(row=r_ptr, column=pct_col, value="-")
+            else:
+                cp = ws.cell(row=r_ptr, column=pct_col, value=item["pct_over"] / 100.0)
+                cp.number_format = "0.00%"
+            ws.row_dimensions[r_ptr].height = 20.0
             r_ptr += 1
 
         ws.cell(row=r_ptr, column=1, value="TOTAL")
         if n_h > 1:
             ws.merge_cells(start_row=r_ptr, start_column=1, end_row=r_ptr, end_column=n_h)
-        ws.cell(row=r_ptr, column=n_h + 1, value=tot["over"]).number_format = "#,##0"
-        ws.cell(row=r_ptr, column=n_h + 2, value=tot["under"]).number_format = "#,##0"
-        ws.cell(row=r_ptr, column=n_h + 3, value=tot["total"]).number_format = "#,##0"
-        _style_range(ws, 1, r_ptr, pct_col, r_ptr, fill=fill_tot, font=font_tot, align=align_cm)
+        ws.cell(row=r_ptr, column=n_h + 1, value=tot["over"]).number_format = ACCT_INT_FMT
+        ws.cell(row=r_ptr, column=n_h + 2, value=tot["under"]).number_format = ACCT_INT_FMT
+        ws.cell(row=r_ptr, column=n_h + 3, value=tot["total"]).number_format = ACCT_INT_FMT
+        _style_range(ws, 1, r_ptr, pct_col, r_ptr, fill=fill_tot, font=font_ov_tot, align=align_cm)
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-            b_fill, b_font = bucket_fills[b_code]
+            b_fill, _ = bucket_fills[b_code]
             cb = ws.cell(row=r_ptr, column=b_start + b_i, value=tot[b_code])
-            cb.number_format = "#,##0"
+            cb.number_format = ACCT_INT_FMT
             cb.fill = b_fill
-            cb.font = b_font
+            cb.font = ov_bucket_fonts[b_code]
             cb.alignment = align_cm
-        cp = ws.cell(row=r_ptr, column=pct_col, value=tot["pct_over"] / 100.0)
-        cp.number_format = "0.00%"
-        ws.row_dimensions[r_ptr].height = 24.0
+        if tot["pct_over"] is None:
+            ws.cell(row=r_ptr, column=pct_col, value="-")
+        else:
+            cp = ws.cell(row=r_ptr, column=pct_col, value=tot["pct_over"] / 100.0)
+            cp.number_format = "0.00%"
+        ws.row_dimensions[r_ptr].height = 20.0
 
-        # Margin bottom 20px (15pt) di bawah tabel
-        ws.row_dimensions[r_ptr + 1].height = 15.0
+        ws.row_dimensions[r_ptr + 1].height = 18.0
         return r_ptr + 1
 
     for ov_m in data["overview_months"]:
@@ -1970,7 +2010,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
         ws_ov["A1"] = ov_page_hdr
         ws_ov["A1"].font = font_title
         ws_ov["A1"].alignment = align_cm
-        ws_ov.row_dimensions[1].height = 24.0
+        ws_ov.row_dimensions[1].height = 28.0
 
         end_sm = _write_overview_table(
             ws_ov,
@@ -2005,7 +2045,12 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
             ov_m["cab_total"],
         )
         ws_ov.oddFooter.left.text = data["footer_publish_text"]
-        _auto_width(ws_ov, min_w=7, max_w=26, scale=0.92)
+        _auto_width(ws_ov, min_w=12, max_w=34, scale=1.15)
+        ws_ov.page_setup.orientation = ws_ov.ORIENTATION_PORTRAIT
+        ws_ov.page_setup.paperSize = ws_ov.PAPERSIZE_A4
+        ws_ov.sheet_properties.pageSetUpPr.fitToPage = True
+        ws_ov.page_setup.fitToWidth = 1
+        ws_ov.page_setup.fitToHeight = 0
 
     ov_y = data["overview_year"]
     thn_go = ov_y["tahun"]
@@ -2016,7 +2061,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
     ws_yr["A1"] = ov_yr_hdr
     ws_yr["A1"].font = font_title
     ws_yr["A1"].alignment = align_cm
-    ws_yr.row_dimensions[1].height = 24.0
+    ws_yr.row_dimensions[1].height = 28.0
 
     end_yr_sm = _write_overview_table(
         ws_yr,
@@ -2051,8 +2096,15 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
         ov_y["cab_total"],
     )
     ws_yr.oddFooter.left.text = data["footer_publish_text"]
-    _auto_width(ws_yr, min_w=7, max_w=26, scale=0.92)
+    _auto_width(ws_yr, min_w=12, max_w=34, scale=1.15)
+    ws_yr.page_setup.orientation = ws_yr.ORIENTATION_PORTRAIT
+    ws_yr.page_setup.paperSize = ws_yr.PAPERSIZE_A4
+    ws_yr.sheet_properties.pageSetUpPr.fitToPage = True
+    ws_yr.page_setup.fitToWidth = 1
+    ws_yr.page_setup.fitToHeight = 0
 
+    # ==========================================================================
+    # SHEET EVALUASI INVESTASI & P&L
     # ==========================================================================
     def _write_investasi_block_table(ws, start_row: int, title_cat: str, hier_cols: list[str], rows: list[dict], tot: dict) -> int:
         ws.cell(row=start_row, column=1, value=title_cat).font = font_sec
@@ -2115,7 +2167,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
             for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
                 b_fill, b_font = bucket_fills[b_code]
                 cb = ws.cell(row=r_ptr, column=b_start + b_i, value=item[b_code])
-                cb.number_format = "#,##0"
+                cb.number_format = ACCT_INT_FMT
                 cb.fill = b_fill
                 cb.font = b_font
             for idx_e, (_, kf, num_fmt) in enumerate(post_cols, start=b_start + 6):
@@ -2139,7 +2191,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
             b_fill, b_font = bucket_fills[b_code]
             cb = ws.cell(row=r_ptr, column=b_start + b_i, value=tot[b_code])
-            cb.number_format = "#,##0"
+            cb.number_format = ACCT_INT_FMT
             cb.fill = b_fill
             cb.font = b_font
         for idx_e, (_, kf, num_fmt) in enumerate(post_cols, start=b_start + 6):
@@ -2175,6 +2227,8 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
         ws_inv.oddFooter.left.text = data["footer_publish_text"]
         _auto_width(ws_inv, min_w=8, max_w=24)
 
+    # ==========================================================================
+    # SHEET BREAKDOWN BY MODIS
     # ==========================================================================
     rentang_usia, rentang_go = _format_modis_range_labels(data["bulan_go_list"])
 
@@ -2222,12 +2276,12 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
             for i, hc in enumerate(hier_cols, start=1):
                 ws.cell(row=r_ptr, column=i, value=item[hc])
             for idx_b, (_, kf) in enumerate(base_hdrs, start=n_h + 1):
-                ws.cell(row=r_ptr, column=idx_b, value=item[kf]).number_format = "#,##0"
+                ws.cell(row=r_ptr, column=idx_b, value=item[kf]).number_format = ACCT_INT_FMT
             gp = n_h + 4
             for _, pfx in modis_groups:
-                ws.cell(row=r_ptr, column=gp, value=item[f"{pfx}_over"]).number_format = "#,##0"
-                ws.cell(row=r_ptr, column=gp + 1, value=item[f"{pfx}_under"]).number_format = "#,##0"
-                ws.cell(row=r_ptr, column=gp + 2, value=item[f"{pfx}_total"]).number_format = "#,##0"
+                ws.cell(row=r_ptr, column=gp, value=item[f"{pfx}_over"]).number_format = ACCT_INT_FMT
+                ws.cell(row=r_ptr, column=gp + 1, value=item[f"{pfx}_under"]).number_format = ACCT_INT_FMT
+                ws.cell(row=r_ptr, column=gp + 2, value=item[f"{pfx}_total"]).number_format = ACCT_INT_FMT
                 ws.cell(row=r_ptr, column=gp + 3, value=item[f"{pfx}_pct"] / 100.0).number_format = "0.00%"
                 gp += 4
             _style_range(ws, 1, r_ptr, max_c, r_ptr, font=font_reg, align=align_cm)
@@ -2238,17 +2292,17 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
         if n_h > 1:
             ws.merge_cells(start_row=r_ptr, start_column=1, end_row=r_ptr, end_column=n_h)
         for idx_b, (_, kf) in enumerate(base_hdrs, start=n_h + 1):
-            ws.cell(row=r_ptr, column=idx_b, value=tot[kf]).number_format = "#,##0"
+            ws.cell(row=r_ptr, column=idx_b, value=tot[kf]).number_format = ACCT_INT_FMT
         gp = n_h + 4
         for _, pfx in modis_groups:
-            ws.cell(row=r_ptr, column=gp, value=tot[f"{pfx}_over"]).number_format = "#,##0"
-            ws.cell(row=r_ptr, column=gp + 1, value=tot[f"{pfx}_under"]).number_format = "#,##0"
-            ws.cell(row=r_ptr, column=gp + 2, value=tot[f"{pfx}_total"]).number_format = "#,##0"
+            ws.cell(row=r_ptr, column=gp, value=tot[f"{pfx}_over"]).number_format = ACCT_INT_FMT
+            ws.cell(row=r_ptr, column=gp + 1, value=tot[f"{pfx}_under"]).number_format = ACCT_INT_FMT
+            ws.cell(row=r_ptr, column=gp + 2, value=tot[f"{pfx}_total"]).number_format = ACCT_INT_FMT
             ws.cell(row=r_ptr, column=gp + 3, value=tot[f"{pfx}_pct"] / 100.0).number_format = "0.00%"
             gp += 4
         _style_range(ws, 1, r_ptr, max_c, r_ptr, fill=fill_tot, font=font_tot, align=align_cm)
         ws.row_dimensions[r_ptr].height = 24.0
-        ws.row_dimensions[r_ptr + 1].height = 15.0
+        ws.row_dimensions[r_ptr + 1].height = 18.0
         return r_ptr + 2
 
     ws_mod = wb.create_sheet("MODIS")
@@ -2338,7 +2392,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
         for idx_v, v in enumerate(base_vals, start=1):
             c = ws_raw.cell(row=r_ptr, column=idx_v, value=v)
             if idx_v == len(master_cols):
-                c.number_format = "#,##0"
+                c.number_format = ACCT_INT_FMT
         _style_range(ws_raw, 1, r_ptr, max_c_raw, r_ptr, font=font_reg, align=align_cm)
 
         cp = len(master_cols) + 1
@@ -2346,7 +2400,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
             hb = row_d["hist"].get(m_iso, {"spd": None, "pct": None, "range": "-", "cat": "-"})
             c_spd = ws_raw.cell(row=r_ptr, column=cp, value=(hb["spd"] if hb["spd"] is not None else "-"))
             if hb["spd"] is not None:
-                c_spd.number_format = "#,##0"
+                c_spd.number_format = ACCT_INT_FMT
             c_pct = ws_raw.cell(row=r_ptr, column=cp + 1, value=(hb["pct"] / 100.0 if hb["pct"] is not None else "-"))
             if hb["pct"] is not None:
                 c_pct.number_format = "0.0%"
@@ -2362,7 +2416,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
 
         c_pnl = ws_raw.cell(row=r_ptr, column=cp, value=(row_d["pnl"] if row_d["pnl"] is not None else "-"))
         if row_d["pnl"] is not None:
-            c_pnl.number_format = "#,##0"
+            c_pnl.number_format = ACCT_INT_FMT
         c_kuad = ws_raw.cell(row=r_ptr, column=cp + 1, value=row_d["kuadran"])
         c_kuad.alignment = align_cm
         r_ptr += 1
@@ -2381,8 +2435,8 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None) -> tuple[
 # ==============================================================================
 # PDF GENERATOR — 1 PAGE PDF = 1 SHEET XLSX (KECUALI DATA MENTAH)
 # ==============================================================================
-def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
-    data = _collect_all_report_data(session_id, user=None)
+def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None) -> tuple[str, bytes]:
+    data = precomputed_data if precomputed_data is not None else _collect_all_report_data(session_id, user=None)
     session = data["session"]
 
     usia_by_label = {
@@ -2470,6 +2524,17 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
         textColor=colors.HexColor("#0F172A"),
         spaceBefore=1.5,
         spaceAfter=1.5,
+    )
+    st_ov_sec_28 = ParagraphStyle(
+        "PdfOvSec28",
+        parent=styles["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=11,
+        leading=13.5,
+        alignment=1,
+        textColor=colors.HexColor("#0F172A"),
+        spaceBefore=2,
+        spaceAfter=3,
     )
 
     story = []
@@ -2672,18 +2737,16 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
     story.append(Spacer(1, 30))  # Margin bottom 40px
 
     # ==========================================================================
-    # PAGE 2 (LANDSCAPE): WEEKLY TREND NEW STORE ACHIEVEMENT
-    # - Legend Bottom & Center, Circle Marker
-    # - Margin bottom 50px (37.5pt) untuk Line Chart
+    # PAGE 2 (LANDSCAPE): WEEKLY TREND NEW STORE ACHIEVEMENT (FIXED 4 MINGGU)
     # ==========================================================================
     story.append(NextPageTemplate("LandscapePage"))
     story.append(PageBreak())
     story.append(Paragraph("WEEKLY TREND NEW STORE ACHIEVEMENT", st_title_center))
     story.append(Spacer(1, 1.5 * mm))
 
-    w_dates = data["weekly_dates"]
+    w_slots = (list(data["weekly_dates"]) + [None, None, None, None])[:4]
     avail_land_w = land_w - 2 * margin
-    story.append(_build_weekly_trend_chart_drawing(w_dates, data["weekly_rows"], width_pt=avail_land_w, height_pt=136.0))
+    story.append(_build_weekly_trend_chart_drawing(w_slots, data["weekly_rows"], width_pt=avail_land_w, height_pt=136.0))
     story.append(Spacer(1, 37.5))  # Margin bottom 50px
 
     w_hdr_top = ["USIA"]
@@ -2694,8 +2757,9 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
         ("TEXTCOLOR", (0, 0), (0, 1), colors.white),
     ]
     c_i = 1
-    for idx_w, w_iso in enumerate(w_dates, start=1):
-        w_hdr_top.extend([f"W{idx_w} ({_fmt_date_short(w_iso)})", "", "", ""])
+    for idx_w, w_iso in enumerate(w_slots, start=1):
+        grp_lbl = f"MINGGU {idx_w} ({w_iso})" if w_iso else f"MINGGU {idx_w}"
+        w_hdr_top.extend([grp_lbl, "", "", ""])
         w_hdr_sub.extend(["OVER", "UNDER", "TOTAL", "% OVER"])
         w_spans.append(("SPAN", (c_i, 0), (c_i + 3, 0)))
         w_color_styles.extend(
@@ -2712,43 +2776,37 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
         )
         c_i += 4
 
-    w_hdr_top.extend(["TOTAL", "", "", ""])
-    w_hdr_sub.extend(["OVER", "UNDER", "TOTAL", "% OVER"])
-    w_spans.append(("SPAN", (c_i, 0), (c_i + 3, 0)))
-    w_color_styles.extend(
-        [
-            ("BACKGROUND", (c_i, 1), (c_i, 1), colors.HexColor("#266210")),
-            ("TEXTCOLOR", (c_i, 1), (c_i, 1), colors.white),
-            ("BACKGROUND", (c_i + 1, 1), (c_i + 1, 1), colors.HexColor("#8E1523")),
-            ("TEXTCOLOR", (c_i + 1, 1), (c_i + 1, 1), colors.white),
-            ("BACKGROUND", (c_i + 2, 1), (c_i + 2, 1), colors.HexColor("#494848")),
-            ("TEXTCOLOR", (c_i + 2, 1), (c_i + 2, 1), colors.white),
-            ("BACKGROUND", (c_i + 3, 1), (c_i + 3, 1), colors.HexColor("#90B800")),
-            ("TEXTCOLOR", (c_i + 3, 1), (c_i + 3, 1), colors.black),
-        ]
-    )
-
     w_tbl_rows = [w_hdr_top, w_hdr_sub]
     for wr in data["weekly_rows"]:
         r_cells = [wr["usia_label"]]
         for wd in wr["weeks"]:
-            tot_w = wd["over"] + wd["under"]
-            r_cells.extend([_fmt_num(wd["over"]), _fmt_num(wd["under"]), _fmt_num(tot_w), _fmt_pct(wd["pct_over"])])
-        tot_all_w = wr["tot_over"] + wr["tot_under"]
-        r_cells.extend([_fmt_num(wr["tot_over"]), _fmt_num(wr["tot_under"]), _fmt_num(tot_all_w), _fmt_pct(wr["tot_pct_over"])])
+            if not wd.get("active"):
+                r_cells.extend(["-", "-", "-", "-"])
+            else:
+                r_cells.extend([
+                    _fmt_num(wd["over"]),
+                    _fmt_num(wd["under"]),
+                    _fmt_num(wd["total"]),
+                    _fmt_pct(wd["pct_over"]),
+                ])
         w_tbl_rows.append(r_cells)
 
     if data["weekly_total"]:
         wtot = data["weekly_total"]
         r_cells = ["TOTAL"]
         for wd in wtot["weeks"]:
-            tot_w = wd["over"] + wd["under"]
-            r_cells.extend([_fmt_num(wd["over"]), _fmt_num(wd["under"]), _fmt_num(tot_w), _fmt_pct(wd["pct_over"])])
-        tot_all_w = wtot["tot_over"] + wtot["tot_under"]
-        r_cells.extend([_fmt_num(wtot["tot_over"]), _fmt_num(wtot["tot_under"]), _fmt_num(tot_all_w), _fmt_pct(wtot["tot_pct_over"])])
+            if not wd.get("active"):
+                r_cells.extend(["-", "-", "-", "-"])
+            else:
+                r_cells.extend([
+                    _fmt_num(wd["over"]),
+                    _fmt_num(wd["under"]),
+                    _fmt_num(wd["total"]),
+                    _fmt_pct(wd["pct_over"]),
+                ])
         w_tbl_rows.append(r_cells)
 
-    n_w_cols = len(w_hdr_top)
+    n_w_cols = len(w_hdr_top)  # 17 kolom fixed
     w_col_widths = [34 * mm] + [(avail_land_w - 34 * mm) / max(1, n_w_cols - 1)] * (n_w_cols - 1)
     wt = Table(w_tbl_rows, colWidths=w_col_widths, repeatRows=2)
     wt.setStyle(
@@ -2775,10 +2833,7 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
     story.append(wt)
 
     # ==========================================================================
-    # OVERVIEW BULAN GO PER ROLE & CABANG (BULAN KE-6 S/D BULAN KE-1) — PORTRAIT
-    # - Header Page dipertahankan: OVERVIEW PERFORMANCE TOKO USIA {USIA} BULAN (GO {BULAN GO})
-    # - Header Height = 30pt, Cell Data Height = 24pt, Middle & Center
-    # - Margin bottom 20px (15pt) tiap tabel
+    # OVERVIEW BULAN GO PER ROLE & CABANG (PORTRAIT — LEBAR PENUH 549.9pt)
     # ==========================================================================
     story.append(NextPageTemplate("PortraitPage"))
 
@@ -2825,7 +2880,12 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
         if n_h > 1:
             spans.append(("SPAN", (0, len(t_rows) - 1), (n_h - 1, len(t_rows) - 1)))
 
-        b_styles = []
+        b_styles = [
+            ("BACKGROUND", (n_h, 0), (n_h, 1), colors.HexColor("#266210")),
+            ("TEXTCOLOR", (n_h, 0), (n_h, 1), colors.white),
+            ("BACKGROUND", (n_h + 1, 0), (n_h + 1, 1), colors.HexColor("#8E1523")),
+            ("TEXTCOLOR", (n_h + 1, 0), (n_h + 1, 1), colors.white),
+        ]
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
             bg, fg = BUCKET_HEX[b_code]
             col_b = n_h + 3 + b_i
@@ -2833,11 +2893,10 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
             b_styles.append(("TEXTCOLOR", (col_b, 1), (col_b, -1), colors.HexColor(f"#{fg}")))
             b_styles.append(("FONTNAME", (col_b, 1), (col_b, -1), "Helvetica-Bold"))
 
-        avail_w = (port_w - 2 * margin) * col_scale
-        h_w = [14.5 * mm * col_scale] * n_h
+        avail_w = port_w - 2 * margin
+        h_w = [14 * mm * col_scale] * n_h
         rem_w = avail_w - sum(h_w)
         other_w = [rem_w / 10.0] * 10
-
         tbl = Table(t_rows, colWidths=h_w + other_w, repeatRows=2)
         tbl.setStyle(
             TableStyle(
@@ -2845,17 +2904,19 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
                     ("BACKGROUND", (0, 0), (-1, 1), colors.HexColor("#0066B3")),
                     ("TEXTCOLOR", (0, 0), (-1, 1), colors.white),
                     ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 4.8),
-                    ("LEADING", (0, 0), (-1, -1), 5.6),
+                    ("FONTSIZE", (0, 0), (-1, -1), 7),
+                    ("LEADING", (0, 0), (-1, -1), 8.2),
                     ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#E2E8F0")),
                     ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
                     ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#CBD5E1")),
-                    ("TOPPADDING", (0, 0), (-1, 1), 3.0),
-                    ("BOTTOMPADDING", (0, 0), (-1, 1), 3.0),
-                    ("TOPPADDING", (0, 2), (-1, -1), 2.0),
-                    ("BOTTOMPADDING", (0, 2), (-1, -1), 2.0),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 1.0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 1.0),
+                    ("TOPPADDING", (0, 0), (-1, 1), 2.2),
+                    ("BOTTOMPADDING", (0, 0), (-1, 1), 2.2),
+                    ("TOPPADDING", (0, 2), (-1, -1), 1.4),
+                    ("BOTTOMPADDING", (0, 2), (-1, -1), 1.4),
                     *spans,
                     *b_styles,
                 ]
@@ -2873,44 +2934,41 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
         story.append(
             Paragraph(
                 f"USIA {b_ke} BULAN TOKO REGULER (GO {b_lbl})<br/>PERFORMANCE TOKO BARU BY SM",
-                st_tbl_center_hdr,
+                st_ov_sec_28,
             )
         )
         story.append(_pdf_overview_table(["SM"], ov_m["sm_rows"], ov_m["sm_total"]))
-        story.append(Spacer(1, 15))  # Margin bottom 20px
+        story.append(Spacer(1, 18))
 
         story.append(
             Paragraph(
                 f"USIA {b_ke} BULAN TOKO REGULER (GO {b_lbl})<br/>PERFORMANCE TOKO BARU BY RLM",
-                st_tbl_center_hdr,
+                st_ov_sec_28,
             )
         )
         story.append(_pdf_overview_table(["SM", "RLM"], ov_m["rlm_rows"], ov_m["rlm_total"]))
-        story.append(Spacer(1, 15))  # Margin bottom 20px
+        story.append(Spacer(1, 18))
 
         story.append(
             Paragraph(
                 f"USIA {b_ke} BULAN TOKO REGULER (GO {b_lbl})<br/>PERFORMANCE TOKO BARU BY LOCAM",
-                st_tbl_center_hdr,
+                st_ov_sec_28,
             )
         )
         story.append(_pdf_overview_table(["SM", "RLM", "LOCAM"], ov_m["locam_rows"], ov_m["locam_total"]))
-        story.append(Spacer(1, 15))  # Margin bottom 20px
 
         story.append(PageBreak())
         story.append(Paragraph(ov_page_hdr, st_title_center))
         story.append(
             Paragraph(
                 f"USIA {b_ke} BULAN TOKO REGULER (GO {b_lbl})<br/>PERFORMANCE TOKO BARU BY CABANG",
-                st_tbl_center_hdr,
+                st_ov_sec_28,
             )
         )
         story.append(
             _pdf_overview_table(["SM", "RLM", "LOCAM", "CAB"], ov_m["cab_rows"], ov_m["cab_total"], col_scale=0.90)
         )
-        story.append(Spacer(1, 15))  # Margin bottom 20px
 
-    # OVERVIEW PERFORMANCE TOKO TAHUN {TAHUN} (SETELAH CABANG USIA 1 BULAN)
     ov_y = data["overview_year"]
     thn_go = ov_y["tahun"]
     ov_yr_hdr = f"OVERVIEW PERFORMANCE TOKO TAHUN {thn_go}"
@@ -2920,42 +2978,40 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
     story.append(
         Paragraph(
             f"TOKO REGULER GO TAHUN {thn_go}<br/>PERFORMANCE TOKO BARU BY SM",
-            st_tbl_center_hdr,
+            st_ov_sec_28,
         )
     )
     story.append(_pdf_overview_table(["SM"], ov_y["sm_rows"], ov_y["sm_total"]))
-    story.append(Spacer(1, 15))  # Margin bottom 20px
+    story.append(Spacer(1, 18))
 
     story.append(
         Paragraph(
             f"TOKO REGULER GO TAHUN {thn_go}<br/>PERFORMANCE TOKO BARU BY RLM",
-            st_tbl_center_hdr,
+            st_ov_sec_28,
         )
     )
     story.append(_pdf_overview_table(["SM", "RLM"], ov_y["rlm_rows"], ov_y["rlm_total"]))
-    story.append(Spacer(1, 15))  # Margin bottom 20px
+    story.append(Spacer(1, 18))
 
     story.append(
         Paragraph(
             f"TOKO REGULER GO TAHUN {thn_go}<br/>PERFORMANCE TOKO BARU BY LOCAM",
-            st_tbl_center_hdr,
+            st_ov_sec_28,
         )
     )
     story.append(_pdf_overview_table(["SM", "RLM", "LOCAM"], ov_y["locam_rows"], ov_y["locam_total"]))
-    story.append(Spacer(1, 15))  # Margin bottom 20px
 
     story.append(PageBreak())
     story.append(Paragraph(ov_yr_hdr, st_title_center))
     story.append(
         Paragraph(
             f"TOKO REGULER GO TAHUN {thn_go}<br/>PERFORMANCE TOKO BARU BY CABANG",
-            st_tbl_center_hdr,
+            st_ov_sec_28,
         )
     )
     story.append(
         _pdf_overview_table(["SM", "RLM", "LOCAM", "CAB"], ov_y["cab_rows"], ov_y["cab_total"], col_scale=0.90)
     )
-    story.append(Spacer(1, 15))  # Margin bottom 20px
 
     # ==========================================================================
     # EVALUASI INVESTASI & P&L
@@ -3237,3 +3293,89 @@ def export_nsa_session_pdf(session_id: int) -> tuple[str, bytes]:
     doc.build(story)
     filename = f"Report_New_Store_Achievement_Session_{session.id}_{session.published_at:%Y%m%d}.pdf"
     return filename, buf.getvalue()
+
+
+# ==============================================================================
+# SUPABASE STORAGE PRE-GENERATE & RBAC FILTER UNTUK XLSX BASE
+# ==============================================================================
+def filter_xlsx_base_for_user(base_xlsx_bytes: bytes, user: User | None) -> bytes:
+    """
+    Memfilter sheet terakhir ('Data Mentah') pada workbook dasar nasional sesuai
+    allowed_branches milik user tanpa menjalankan ulang query SQL.
+    """
+    if user is None:
+        return base_xlsx_bytes
+
+    scoped_rows, _ = resolve_hierarchy_rows(user)
+    allowed_branches = {
+        (r.get("CABANG") or "").strip().upper()
+        for r in scoped_rows
+        if r.get("CABANG")
+    }
+    # Jika user memiliki akses penuh semua cabang (admin/superadmin/HO nasional)
+    all_db_branches = {
+        (b or "").strip().upper()
+        for b in Branch.objects.using("master_toko_db").values_list("branch_id", flat=True)
+        if b
+    }
+    if all_db_branches and allowed_branches >= all_db_branches:
+        return base_xlsx_bytes
+
+    from openpyxl import load_workbook
+
+    wb = load_workbook(io.BytesIO(base_xlsx_bytes))
+    if "Data Mentah" in wb.sheetnames:
+        ws = wb["Data Mentah"]
+        # Header berada di baris 4-5, data mulai baris 6; kolom CAB adalah kolom ke-5 (E)
+        rows_to_delete = []
+        for r_idx in range(6, ws.max_row + 1):
+            cab_val = str(ws.cell(row=r_idx, column=5).value or "").strip().upper()
+            if cab_val and cab_val not in allowed_branches:
+                rows_to_delete.append(r_idx)
+
+        for r_idx in reversed(rows_to_delete):
+            ws.delete_rows(r_idx, 1)
+
+        remaining_count = max(0, ws.max_row - 5)
+        sub_val = str(ws["A2"].value or "")
+        if "| Jumlah Toko:" in sub_val:
+            prefix = sub_val.split("| Jumlah Toko:")[0].rstrip()
+            ws["A2"] = f"{prefix} | Jumlah Toko: {remaining_count}"
+
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def generate_and_store_nsa_artifacts(session_id: int) -> tuple[str, str]:
+    report_data = _collect_all_report_data(session_id, user=None)
+    session = report_data["session"]
+    folder_name = report_data["eval_date_iso"]  # format YYYY-MM-DD, mis. 2026-12-10
+
+    _, pdf_bytes = export_nsa_session_pdf(session_id=session.id, precomputed_data=report_data)
+    _, xlsx_bytes = export_nsa_session_xlsx(session_id=session.id, user=None, precomputed_data=report_data)
+
+    pdf_path = f"{folder_name}/report.pdf"
+    xlsx_path = f"{folder_name}/report_base.xlsx"
+
+    upload_nsa_artifact(pdf_path, pdf_bytes, "application/pdf")
+    upload_nsa_artifact(
+        xlsx_path,
+        xlsx_bytes,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+    update_fields = []
+    if hasattr(session, "pdf_storage_path"):
+        session.pdf_storage_path = pdf_path
+        update_fields.append("pdf_storage_path")
+    if hasattr(session, "xlsx_storage_path"):
+        session.xlsx_storage_path = xlsx_path
+        update_fields.append("xlsx_storage_path")
+    if hasattr(session, "artifacts_generated_at"):
+        session.artifacts_generated_at = datetime.now(ZoneInfo("Asia/Jakarta"))
+        update_fields.append("artifacts_generated_at")
+    if update_fields:
+        session.save(using="master_toko_db", update_fields=update_fields)
+
+    return pdf_path, xlsx_path

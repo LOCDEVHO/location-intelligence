@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   ExternalLink,
-  Eye,
   FileSpreadsheet,
   FileText,
   Loader2,
@@ -68,10 +67,6 @@ export const NewStoreReportPage: React.FC = () => {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [previewSession, setPreviewSession] = useState<NsaReportSession | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [loadingPreview, setLoadingPreview] = useState(false);
-
   const loadSessions = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
@@ -86,14 +81,8 @@ export const NewStoreReportPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadSessions();
+    void loadSessions();
   }, [loadSessions]);
-
-  useEffect(() => {
-    return () => {
-      if (previewUrl) window.URL.revokeObjectURL(previewUrl);
-    };
-  }, [previewUrl]);
 
   const handleDownload = async (session: NsaReportSession, format: 'pdf' | 'xlsx') => {
     const key = `${session.id}-${format}`;
@@ -121,7 +110,7 @@ export const NewStoreReportPage: React.FC = () => {
       const objectUrl = window.URL.createObjectURL(new Blob([blob], { type: mime }));
       const a = document.createElement('a');
       a.href = objectUrl;
-      a.download = `Report_New_Store_Achievement_Session_${session.id}.${format}`;
+      a.download = `Report_New_Store_Achievement_${session.periode_evaluasi || session.id}.${format}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -133,36 +122,37 @@ export const NewStoreReportPage: React.FC = () => {
     }
   };
 
-  const handlePreview = async (session: NsaReportSession) => {
-    if (previewUrl) {
-      window.URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
-    }
-    setPreviewSession(session);
-    setLoadingPreview(true);
+  const handlePreviewNewTab = async (session: NsaReportSession) => {
+    const key = `${session.id}-preview`;
+    setBusyKey(key);
+    setErrorMsg(null);
+    // Buka tab kosong sinkron saat klik agar tidak diblokir popup blocker browser
+    const newTab = window.open('about:blank', '_blank');
     try {
       const res = await apiClient.get(`/reports/nsa/sessions/${session.id}/export-pdf/`, {
         params: { inline: '1' },
         responseType: 'blob',
-        timeout: 250000,
+        timeout: 120000,
       });
       const blob: Blob = res.data;
       if (!blob || blob.size === 0) {
         throw new Error('Dokumen PDF kosong.');
       }
-      setPreviewUrl(window.URL.createObjectURL(new Blob([blob], { type: 'application/pdf' })));
+      const blobUrl = window.URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      if (newTab && !newTab.closed) {
+        newTab.location.href = blobUrl;
+      } else {
+        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      }
+      window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60_000);
     } catch (err: any) {
-      setErrorMsg(await parseBlobError(err, 'Gagal memuat preview PDF.'));
-      setPreviewSession(null);
+      if (newTab && !newTab.closed) {
+        newTab.close();
+      }
+      setErrorMsg(await parseBlobError(err, 'Gagal membuka preview PDF di tab baru.'));
     } finally {
-      setLoadingPreview(false);
+      setBusyKey(null);
     }
-  };
-
-  const closePreview = () => {
-    if (previewUrl) window.URL.revokeObjectURL(previewUrl);
-    setPreviewUrl(null);
-    setPreviewSession(null);
   };
 
   return (
@@ -178,7 +168,7 @@ export const NewStoreReportPage: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={loadSessions}
+          onClick={() => void loadSessions()}
           disabled={loading}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
         >
@@ -309,15 +299,20 @@ export const NewStoreReportPage: React.FC = () => {
                         <div className="flex flex-col items-center gap-1.5 w-32 mx-auto">
                           <button
                             type="button"
-                            onClick={() => handlePreview(s)}
-                            className="w-32 h-7 shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 cursor-pointer"
+                            onClick={() => void handlePreviewNewTab(s)}
+                            disabled={busyKey === `${s.id}-preview`}
+                            className="w-32 h-7 shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 cursor-pointer disabled:opacity-50"
                           >
-                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                            {busyKey === `${s.id}-preview` ? (
+                              <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                            ) : (
+                              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                            )}
                             <span>Preview PDF</span>
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDownload(s, 'pdf')}
+                            onClick={() => void handleDownload(s, 'pdf')}
                             disabled={busyKey === `${s.id}-pdf`}
                             className="w-32 h-7 shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg text-[11px] font-bold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 cursor-pointer disabled:opacity-50"
                           >
@@ -330,7 +325,7 @@ export const NewStoreReportPage: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDownload(s, 'xlsx')}
+                            onClick={() => void handleDownload(s, 'xlsx')}
                             disabled={busyKey === `${s.id}-xlsx`}
                             className="w-32 h-7 shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg text-[11px] font-bold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-50"
                           >
@@ -351,48 +346,6 @@ export const NewStoreReportPage: React.FC = () => {
           </table>
         </div>
       </div>
-
-      {previewSession && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
-              <div className="text-xs md:text-sm font-bold">
-                Preview PDF — Sesi #{previewSession.id} ({previewSession.periode_evaluasi})
-              </div>
-              <div className="flex items-center gap-2">
-                {previewUrl && (
-                  <a
-                    href={previewUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/15 hover:bg-white/25"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Tab Baru</span>
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={closePreview}
-                  className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 bg-slate-100 overflow-hidden">
-              {loadingPreview || !previewUrl ? (
-                <div className="h-full flex flex-col items-center justify-center gap-2 text-xs text-slate-600">
-                  <Loader2 className="w-6 h-6 animate-spin text-brand-blue" />
-                  <span>Memuat dokumen PDF...</span>
-                </div>
-              ) : (
-                <iframe src={previewUrl} title="Preview PDF" className="w-full h-full border-0" />
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

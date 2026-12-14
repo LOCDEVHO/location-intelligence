@@ -1,5 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
+import logging
+import threading
 
 from django.db import connections, transaction
 from django.db.models import Count, Q
@@ -20,6 +22,8 @@ from apps.reports.services.nsa_priority_csv import (
     shift_months_ym,
     to_month_key,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _parse_iso_date(val: str | date) -> date:
@@ -140,6 +144,19 @@ def _session_eval_str(session: NsaPublishSession) -> str:
     return session.periode_spd_monthly.strftime("%Y-%m-%d")
 
 
+def _bg_generate_artifacts(session_id: int) -> None:
+    try:
+        from apps.reports.services.nsa_exports import generate_and_store_nsa_artifacts
+        generate_and_store_nsa_artifacts(session_id)
+    except Exception as exc:
+        logger.exception("Gagal pre-generate artefak NSA session %s: %s", session_id, exc)
+        NsaPublishSession.objects.using("master_toko_db").filter(pk=session_id).update(
+            artifact_status="FAILED"
+        )
+    finally:
+        connections.close_all()
+
+
 def publish_nsa_session(
     *,
     published_by_nik: int,
@@ -209,18 +226,64 @@ def publish_nsa_session(
         cursor.execute(query, [eval_query_date, p_pnl, *month_params])
         raw_rows = cursor.fetchall()
 
+    now_ts = timezone.now()
     with transaction.atomic(using="master_toko_db"):
-        session = NsaPublishSession.objects.using("master_toko_db").create(
-            published_by_nik=published_by_nik,
-            bulan_go_list=bulan_go_norm,
-            periode_evaluasi=p_eval,
-            periode_spd_monthly=p_spd_m,
-            periode_spd_weekly=p_spd_w_latest,
-            periode_spd_weekly_list=weekly_iso_list,
-            periode_pnl=p_pnl,
+        existing_session = (
+            NsaPublishSession.objects.using("master_toko_db")
+            .filter(periode_evaluasi=p_eval)
+            .order_by("-published_at", "-id")
+            .first()
         )
 
-        under_objects = []
+        if existing_session:
+            session = existing_session
+            session.published_at = now_ts
+            session.published_by_nik = published_by_nik
+            session.bulan_go_list = bulan_go_norm
+            session.periode_evaluasi = p_eval
+            session.periode_spd_monthly = p_spd_m
+            session.periode_spd_weekly = p_spd_w_latest
+            session.periode_spd_weekly_list = weekly_iso_list
+            session.periode_pnl = p_pnl
+            session.artifact_status = "PENDING"
+            session.save(
+                using="master_toko_db",
+                update_fields=[
+                    "published_at",
+                    "published_by_nik",
+                    "bulan_go_list",
+                    "periode_evaluasi",
+                    "periode_spd_monthly",
+                    "periode_spd_weekly",
+                    "periode_spd_weekly_list",
+                    "periode_pnl",
+                    "artifact_status",
+                ],
+            )
+            NsaPublishSession.objects.using("master_toko_db").filter(
+                periode_evaluasi=p_eval
+            ).exclude(pk=session.id).delete()
+        else:
+            session = NsaPublishSession.objects.using("master_toko_db").create(
+                published_by_nik=published_by_nik,
+                bulan_go_list=bulan_go_norm,
+                periode_evaluasi=p_eval,
+                periode_spd_monthly=p_spd_m,
+                periode_spd_weekly=p_spd_w_latest,
+                periode_spd_weekly_list=weekly_iso_list,
+                periode_pnl=p_pnl,
+                artifact_status="PENDING",
+            )
+
+        existing_store_map = {
+            st.kdtk.strip().upper(): st
+            for st in NsaUnderStore.objects.using("master_toko_db").filter(session=session)
+        }
+
+        to_create: list[NsaUnderStore] = []
+        to_update: list[NsaUnderStore] = []
+        active_under_kdtks: set[str] = set()
+
         for cabang, kdtk, nama_toko, tgl_go, raw_spdrab, raw_spd, raw_pnl in raw_rows:
             spdrab_dec = Decimal(str(raw_spdrab or 0)).quantize(Decimal("0.01"))
             spd_dec = Decimal(str(raw_spd or 0)).quantize(Decimal("0.01"))
@@ -228,6 +291,9 @@ def publish_nsa_session(
             if spd_dec >= spdrab_dec and spdrab_dec > Decimal("0"):
                 continue
 
+            norm_kdtk = (kdtk or "").strip().upper()
+            norm_cab = (cabang or "").strip().upper()
+            norm_nama = (nama_toko or "").strip()
             perf_pct, bucket = _compute_perf_and_bucket(spdrab_dec, spd_dec)
             pnl_dec = (
                 Decimal(str(raw_pnl)).quantize(Decimal("0.01"))
@@ -235,26 +301,59 @@ def publish_nsa_session(
                 else None
             )
 
-            under_objects.append(
-                NsaUnderStore(
-                    session=session,
-                    cabang=(cabang or "").strip().upper(),
-                    kdtk=(kdtk or "").strip().upper(),
-                    nama_toko=(nama_toko or "").strip(),
-                    tgl_go=tgl_go,
-                    spdrab=spdrab_dec,
-                    spd=spd_dec,
-                    perf_pct=perf_pct,
-                    range_bucket=bucket,
-                    cat="UNDER",
-                    pnl=pnl_dec,
+            active_under_kdtks.add(norm_kdtk)
+            prev = existing_store_map.get(norm_kdtk)
+            if prev:
+                prev.cabang = norm_cab
+                prev.nama_toko = norm_nama
+                prev.tgl_go = tgl_go
+                prev.spdrab = spdrab_dec
+                prev.spd = spd_dec
+                prev.perf_pct = perf_pct
+                prev.range_bucket = bucket
+                prev.cat = "UNDER"
+                prev.pnl = pnl_dec
+                to_update.append(prev)
+            else:
+                to_create.append(
+                    NsaUnderStore(
+                        session=session,
+                        cabang=norm_cab,
+                        kdtk=norm_kdtk,
+                        nama_toko=norm_nama,
+                        tgl_go=tgl_go,
+                        spdrab=spdrab_dec,
+                        spd=spd_dec,
+                        perf_pct=perf_pct,
+                        range_bucket=bucket,
+                        cat="UNDER",
+                        pnl=pnl_dec,
+                    )
                 )
-            )
 
-        if under_objects:
+        if to_create:
             NsaUnderStore.objects.using("master_toko_db").bulk_create(
-                under_objects, batch_size=500
+                to_create, batch_size=500
             )
+        if to_update:
+            NsaUnderStore.objects.using("master_toko_db").bulk_update(
+                to_update,
+                ["cabang", "nama_toko", "tgl_go", "spdrab", "spd", "perf_pct", "range_bucket", "cat", "pnl"],
+                batch_size=500,
+            )
+        if existing_store_map:
+            obsolete_kdtks = set(existing_store_map.keys()) - active_under_kdtks
+            if obsolete_kdtks:
+                NsaUnderStore.objects.using("master_toko_db").filter(
+                    session=session, kdtk__in=list(obsolete_kdtks)
+                ).delete()
+
+    # Pre-generate PDF & Master XLSX di background thread agar HTTP Publish langsung merespons cepat
+    threading.Thread(
+        target=_bg_generate_artifacts,
+        args=(session.id,),
+        daemon=True,
+    ).start()
 
     return session
 
@@ -308,6 +407,7 @@ def list_nsa_sessions_with_progress(user: User | None = None) -> list[dict]:
                 "periode_spd_weekly": s.periode_spd_weekly.strftime("%Y-%m-%d") if s.periode_spd_weekly else None,
                 "periode_spd_weekly_list": _session_weekly_list(s),
                 "periode_pnl": s.periode_pnl.strftime("%Y-%m-%d"),
+                "artifact_status": s.artifact_status,
                 "total_under": total,
                 "filled_count": filled,
                 "progress_pct": pct,
@@ -492,19 +592,32 @@ def export_nsa_session_csv(session_id: int) -> tuple[str, bytes]:
     return filename, csv_bytes
 
 
-def get_latest_under_stores_for_user(user: User) -> dict:
-    session = (
-        NsaPublishSession.objects.using("master_toko_db")
-        .order_by("-published_at", "-id")
-        .first()
+def get_latest_under_stores_for_user(user: User, session_id: int | None = None) -> dict:
+    all_sessions = list(
+        NsaPublishSession.objects.using("master_toko_db").order_by("-periode_evaluasi", "-published_at", "-id")
     )
-    if not session:
+    available_sessions = [
+        {
+            "id": s.id,
+            "periode_evaluasi": _session_eval_str(s),
+            "published_at": s.published_at.isoformat(),
+            "bulan_go_list": s.bulan_go_list,
+        }
+        for s in all_sessions
+    ]
+
+    if not all_sessions:
         return {
             "session": None,
+            "available_sessions": [],
             "categories": [],
             "stores": [],
             "summary": {"total": 0, "filled": 0, "progress_pct": 0.0},
         }
+
+    session = next((s for s in all_sessions if s.id == session_id), None) if session_id else all_sessions[0]
+    if not session:
+        session = all_sessions[0]
 
     scoped_rows, _ = resolve_hierarchy_rows(user)
     allowed_branches = sorted({r["CABANG"] for r in scoped_rows if r["CABANG"]})
@@ -571,6 +684,7 @@ def get_latest_under_stores_for_user(user: User) -> dict:
             "periode_spd_weekly_list": _session_weekly_list(session),
             "periode_pnl": session.periode_pnl.strftime("%Y-%m-%d"),
         },
+        "available_sessions": available_sessions,
         "categories": categories,
         "stores": stores,
         "summary": {
@@ -581,16 +695,17 @@ def get_latest_under_stores_for_user(user: User) -> dict:
     }
 
 
-def bulk_update_under_stores(user: User, updates: list[dict]) -> int:
+def bulk_update_under_stores(user: User, updates: list[dict], session_id: int | None = None) -> int:
     if not updates:
         return 0
 
-    latest_session = (
-        NsaPublishSession.objects.using("master_toko_db")
-        .order_by("-published_at", "-id")
-        .first()
+    qs_sess = NsaPublishSession.objects.using("master_toko_db")
+    target_session = (
+        qs_sess.filter(pk=session_id).first()
+        if session_id
+        else qs_sess.order_by("-periode_evaluasi", "-published_at", "-id").first()
     )
-    if not latest_session:
+    if not target_session:
         raise ValueError("Belum ada sesi publish New Store Achievement yang aktif.")
 
     scoped_rows, _ = resolve_hierarchy_rows(user)
@@ -607,7 +722,7 @@ def bulk_update_under_stores(user: User, updates: list[dict]) -> int:
         st.id: st
         for st in NsaUnderStore.objects.using("master_toko_db").filter(
             id__in=store_ids,
-            session=latest_session,
+            session=target_session,
         )
     }
 
@@ -617,7 +732,7 @@ def bulk_update_under_stores(user: User, updates: list[dict]) -> int:
     for item in updates:
         st = store_map.get(item["id"])
         if not st:
-            raise ValueError(f"Record toko ID {item['id']} tidak ditemukan pada sesi publish terbaru.")
+            raise ValueError(f"Record toko ID {item['id']} tidak ditemukan pada sesi evaluasi terpilih.")
         if st.cabang not in allowed_branches:
             raise PermissionError(
                 f"Toko {st.kdtk} (Cabang {st.cabang}) berada di luar cakupan RBAC Anda."
@@ -653,12 +768,16 @@ def delete_nsa_session(*, session_id: int) -> dict:
         if not session:
             raise ValueError(f"Sesi publish #{session_id} tidak ditemukan.")
 
+        storage_paths = [session.pdf_storage_path, session.xlsx_storage_path]
         deleted_stores_count, _ = (
             NsaUnderStore.objects.using("master_toko_db")
             .filter(session_id=session.id)
             .delete()
         )
         session.delete()
+
+    from apps.reports.services.supabase_storage import delete_nsa_artifacts
+    delete_nsa_artifacts(storage_paths)
 
     return {
         "deleted_session_id": session_id,

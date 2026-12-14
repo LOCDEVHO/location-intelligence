@@ -28,6 +28,9 @@ class NsaPublishSession(models.Model):
     periode_spd_weekly = models.DateField(null=True, blank=True)
     periode_spd_weekly_list = models.JSONField(default=list)
     periode_pnl = models.DateField()
+    pdf_storage_path = models.CharField(max_length=255, blank=True, default="")
+    xlsx_storage_path = models.CharField(max_length=255, blank=True, default="")
+    artifact_status = models.CharField(max_length=20, default="PENDING", db_index=True)
 
     class Meta:
         managed = True
