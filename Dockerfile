@@ -45,4 +45,4 @@ RUN SECRET_KEY=build-only-secret-key DEBUG=False python manage.py collectstatic 
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "python manage.py migrate --database=default --noinput && exec gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers 3 --timeout 120 --access-logfile - --error-logfile -"]
+CMD ["sh", "-c", "python manage.py migrate --database=default --noinput && exec gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers 3 --timeout 250 --graceful-timeout 250 --access-logfile - --error-logfile -"]
