@@ -58,6 +58,85 @@ BUCKET_LABELS = [
     ("F", ">50%"),
 ]
 
+# ==============================================================================
+# 1. CENTRALIZED COLUMN COLOR MAPPING (BERLAKU UNTUK XLSX & PDF)
+# ==============================================================================
+HEADER_THEME_CONFIG = {
+    "data_cell": {
+        "bg": "FFFFFF",
+        "fg": "0F172A",
+        "neg_fg": "DC2626",
+        "total_bg": "E2E8F0",
+        "total_fg": "0F172A",
+    },
+    "resume_performance": {
+        "BULAN GO": {"bg": "494848", "fg": "FFFFFF"},
+        "JUMLAH TOKO": {"bg": "494848", "fg": "FFFFFF"},
+        "SPD OVER": {"bg": "266210", "fg": "FFFFFF"},
+        "SPD UNDER": {"bg": "8E1523", "fg": "FFFFFF"},
+        "SPD %OVER": {"bg": "90B800", "fg": "000000"},
+        "P&L PROFIT": {"bg": "266210", "fg": "FFFFFF"},
+        "P&L LOSS": {"bg": "8E1523", "fg": "FFFFFF"},
+        "%PROFIT": {"bg": "90B800", "fg": "000000"},
+        "K I": {"bg": "276F27", "fg": "FFFFFF"},
+        "K II": {"bg": "FBC02D", "fg": "000000"},
+        "K III": {"bg": "95271D", "fg": "FFFFFF"},
+        "K IV": {"bg": "000000", "fg": "FFFFFF"},
+    },
+    "weekly_trend": {
+        "USIA TOKO": {"bg": "494848", "fg": "FFFFFF"},
+        "WEEK_GROUP": {"bg": "0F172A", "fg": "FFFFFF"},
+        "OVER": {"bg": "266210", "fg": "FFFFFF"},
+        "UNDER": {"bg": "8E1523", "fg": "FFFFFF"},
+        "TOTAL": {"bg": "494848", "fg": "FFFFFF"},
+        "% OVER": {"bg": "90B800", "fg": "000000"},
+    },
+    "overview_performance": {
+        "HIERARCHY": {"bg": "0066B3", "fg": "FFFFFF"},
+        "OVER": {"bg": "266210", "fg": "FFFFFF"},
+        "UNDER": {"bg": "8E1523", "fg": "FFFFFF"},
+        "TOTAL": {"bg": "0066B3", "fg": "FFFFFF"},
+        "PROPORSIONAL UNDER": {"bg": "0066B3", "fg": "FFFFFF"},
+        "%OVER": {"bg": "0066B3", "fg": "FFFFFF"},
+        "buckets": BUCKET_HEX,
+    },
+    "evaluasi_investasi": {
+        "HIERARCHY": {"bg": "0F172A", "fg": "FFFFFF"},
+        "TOKO SPD OVER": {"bg": "0F172A", "fg": "FFFFFF"},
+        "PNL SPD OVER": {"bg": "0F172A", "fg": "FFFFFF"},
+        "TOKO SPD UNDER": {"bg": "0F172A", "fg": "FFFFFF"},
+        "PNL SPD UNDER": {"bg": "0F172A", "fg": "FFFFFF"},
+        "JUMLAH TOKO": {"bg": "0F172A", "fg": "FFFFFF"},
+        "TOTAL PNL": {"bg": "0F172A", "fg": "FFFFFF"},
+        "PROPORSIONAL UNDER": {"bg": "0F172A", "fg": "FFFFFF"},
+        "%OVER": {"bg": "0F172A", "fg": "FFFFFF"},
+        "PAYBACK PERIOD": {"bg": "0F172A", "fg": "FFFFFF"},
+        "AVG SPD RAB": {"bg": "0F172A", "fg": "FFFFFF"},
+        "AVG SPD ACT": {"bg": "0F172A", "fg": "FFFFFF"},
+        "buckets": BUCKET_HEX,
+    },
+    "breakdown_modis": {
+        "HIERARCHY": {"bg": "0F172A", "fg": "FFFFFF"},
+        "GROUP_HEADER": {"bg": "0F172A", "fg": "FFFFFF"},
+        "OVER": {"bg": "266210", "fg": "FFFFFF"},
+        "UNDER": {"bg": "8E1523", "fg": "FFFFFF"},
+        "TOTAL": {"bg": "494848", "fg": "FFFFFF"},
+        "%OVER": {"bg": "90B800", "fg": "000000"},
+    },
+}
+
+# ==============================================================================
+# 2. CENTRALIZED ROW HEIGHT & FONT SIZE PER TABEL (BERLAKU UNTUK XLSX & PDF)
+# ==============================================================================
+TABLE_LAYOUT_CONFIG = {
+    "resume_performance": {"header_height": 22.0, "data_height": 18.0, "header_font": 9, "data_font": 9},
+    "weekly_trend": {"header_height": 28.0, "data_height": 22.0, "header_font": 14, "data_font": 11},
+    "overview_performance": {"header_height": 22.0, "data_height": 18.0, "header_font": 8, "data_font": 8},
+    "evaluasi_investasi": {"header_height": 24.0, "data_height": 20.0, "header_font": 7, "data_font": 7},
+    "breakdown_modis": {"header_height": 22.0, "data_height": 18.0, "header_font": 8, "data_font": 8},
+}
+
+
 # Warna & Nama Spesifik Tabel ke-3 Page/Sheet 1 (Resume Performance New Store)
 RESUME_T3_COLS = [
     ("BULAN GO", "494848", "FFFFFF", "bulan_opening", "text"),
@@ -1764,41 +1843,47 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
     ws2["A1"].alignment = align_cm
     ws2.row_dimensions[1].height = 24
 
-    ws2.row_dimensions[19].height = 37.5
-    hdr_r1 = 20
-    hdr_r2 = 21
+    wk_theme = HEADER_THEME_CONFIG["weekly_trend"]
+    wk_layout = TABLE_LAYOUT_CONFIG["weekly_trend"]
+    dc_theme = HEADER_THEME_CONFIG["data_cell"]
+    hdr_r1 = 3
+    hdr_r2 = 4
 
-    c_usia = ws2.cell(row=hdr_r1, column=1, value="USIA")
+    align_cm_wrap = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    font_wk_data = Font(name="Calibri", size=wk_layout["data_font"], bold=False, color=dc_theme["fg"])
+    font_wk_tot = Font(name="Calibri", size=wk_layout["data_font"], bold=True, color=dc_theme["total_fg"])
+
+    u_spec = wk_theme["USIA TOKO"]
+    c_usia = ws2.cell(row=hdr_r1, column=1, value="USIA TOKO")
     ws2.merge_cells(start_row=hdr_r1, start_column=1, end_row=hdr_r2, end_column=1)
-    c_usia.fill = PatternFill(start_color="494848", end_color="494848", fill_type="solid")
-    c_usia.font = Font(name="Calibri", size=9, bold=True, color="FFFFFF")
-    c_usia.alignment = align_cm
+    c_usia.fill = PatternFill(start_color=u_spec["bg"], end_color=u_spec["bg"], fill_type="solid")
+    c_usia.font = Font(name="Calibri", size=wk_layout["header_font"], bold=True, color=u_spec["fg"])
+    c_usia.alignment = align_cm_wrap
     c_usia.border = border_all
     ws2.cell(row=hdr_r2, column=1).border = border_all
 
-    wk_sub_specs = [
-        ("OVER", "266210", "FFFFFF"),
-        ("UNDER", "8E1523", "FFFFFF"),
-        ("TOTAL", "494848", "FFFFFF"),
-        ("% OVER", "90B800", "000000"),
-    ]
+    wk_sub_keys = ["OVER", "UNDER", "TOTAL", "% OVER"]
+    wg_spec = wk_theme["WEEK_GROUP"]
+    fill_wg = PatternFill(start_color=wg_spec["bg"], end_color=wg_spec["bg"], fill_type="solid")
+    font_wg = Font(name="Calibri", size=wk_layout["header_font"], bold=True, color=wg_spec["fg"])
 
     col_ptr = 2
     for idx_w, w_iso in enumerate(w_slots, start=1):
         grp_lbl = f"MINGGU {idx_w} ({w_iso})" if w_iso else f"MINGGU {idx_w}"
         ws2.cell(row=hdr_r1, column=col_ptr, value=grp_lbl)
         ws2.merge_cells(start_row=hdr_r1, start_column=col_ptr, end_row=hdr_r1, end_column=col_ptr + 3)
-        _style_range(ws2, col_ptr, hdr_r1, col_ptr + 3, hdr_r1, fill=fill_navy, font=font_hdr, align=align_cm)
-        for off, (sub_lbl, bg_h, fg_h) in enumerate(wk_sub_specs):
+        _style_range(ws2, col_ptr, hdr_r1, col_ptr + 3, hdr_r1, fill=fill_wg, font=font_wg, align=align_cm_wrap)
+        for off, sub_lbl in enumerate(wk_sub_keys):
+            s_spec = wk_theme[sub_lbl]
             cs = ws2.cell(row=hdr_r2, column=col_ptr + off, value=sub_lbl)
-            cs.fill = PatternFill(start_color=bg_h, end_color=bg_h, fill_type="solid")
-            cs.font = Font(name="Calibri", size=9, bold=True, color=fg_h)
-            cs.alignment = align_cm
+            cs.fill = PatternFill(start_color=s_spec["bg"], end_color=s_spec["bg"], fill_type="solid")
+            cs.font = Font(name="Calibri", size=wk_layout["header_font"], bold=True, color=s_spec["fg"])
+            cs.alignment = align_cm_wrap
             cs.border = border_all
         col_ptr += 4
 
-    ws2.row_dimensions[hdr_r1].height = 22.0
-    ws2.row_dimensions[hdr_r2].height = 22.0
+    ws2.row_dimensions[hdr_r1].height = wk_layout["header_height"]
+    ws2.row_dimensions[hdr_r2].height = wk_layout["header_height"]
 
     def _write_wk_xlsx_row(row_idx: int, label_txt: str, weeks_arr: list[dict], is_total: bool = False):
         ws2.cell(row=row_idx, column=1, value=label_txt)
@@ -1810,12 +1895,12 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
             else:
                 for off, key_n in enumerate(("over", "under", "total")):
                     c_num = ws2.cell(row=row_idx, column=c_p + off, value=wd[key_n])
-                    c_num.number_format = ACCT_INT_FMT
+                    c_num.number_format = '#,##0;[Red](#,##0);"-"'
                 if wd.get("pct_over") is None:
                     ws2.cell(row=row_idx, column=c_p + 3, value="-")
                 else:
                     c_pct = ws2.cell(row=row_idx, column=c_p + 3, value=wd["pct_over"] / 100.0)
-                    c_pct.number_format = "0.00%"
+                    c_pct.number_format = '0.00%;[Red](0.00%);"-"'
             c_p += 4
         _style_range(
             ws2,
@@ -1824,59 +1909,26 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
             max_col_w,
             row_idx,
             fill=(fill_tot if is_total else None),
-            font=(font_tot if is_total else font_reg),
-            align=align_cm,
+            font=(font_wk_tot if is_total else font_wk_data),
+            align=align_cm_wrap,
         )
-        ws2.row_dimensions[row_idx].height = 18.0
+        ws2.row_dimensions[row_idx].height = wk_layout["data_height"]
 
     cur_r = hdr_r2 + 1
-    w_data_start = cur_r
     for wr in data["weekly_rows"]:
         _write_wk_xlsx_row(cur_r, wr["usia_label"], wr["weeks"], is_total=False)
         cur_r += 1
-    w_data_end = cur_r - 1
 
     if data["weekly_total"]:
         _write_wk_xlsx_row(cur_r, "TOTAL", data["weekly_total"]["weeks"], is_total=True)
         cur_r += 1
 
-    active_slot_indices = [i for i, s in enumerate(w_slots) if s is not None]
-    if w_data_end >= w_data_start and active_slot_indices:
-        w_chart = LineChart()
-        w_chart.title = "TREND %OVER PER MINGGU (MINGGU 1 - MINGGU 4)"
-        w_chart.style = 10
-        w_chart.legend.position = "b"
-        w_chart.y_axis.title = "% OVER"
-        w_chart.y_axis.number_format = "0%"
-        w_chart.y_axis.scaling.min = 0
-        w_chart.y_axis.scaling.max = 1.0
-        w_chart.y_axis.majorUnit = 0.05
-        w_chart.width = 26
-        w_chart.height = 7.4
-
-        helper_r = cur_r + 2
-        n_act = len(active_slot_indices)
-        for col_off, s_idx in enumerate(active_slot_indices, start=1):
-            ws2.cell(row=helper_r, column=1 + col_off, value=f"MINGGU {s_idx + 1} ({w_slots[s_idx]})")
-        for r_idx, wr in enumerate(data["weekly_rows"], start=helper_r + 1):
-            ws2.cell(row=r_idx, column=1, value=wr["usia_label"])
-            for col_off, s_idx in enumerate(active_slot_indices, start=1):
-                pv = wr["weeks"][s_idx].get("pct_over")
-                c_h = ws2.cell(row=r_idx, column=1 + col_off, value=(pv / 100.0 if pv is not None else None))
-                if pv is not None:
-                    c_h.number_format = "0.00%"
-
-        end_helper_r = helper_r + len(data["weekly_rows"])
-        d_ref = Reference(ws2, min_col=1, min_row=helper_r + 1, max_col=1 + n_act, max_row=end_helper_r)
-        c_ref = Reference(ws2, min_col=2, min_row=helper_r, max_col=1 + n_act, max_row=helper_r)
-        w_chart.add_data(d_ref, from_rows=True, titles_from_data=True)
-        w_chart.set_categories(c_ref)
-        for s in w_chart.series:
-            s.marker.symbol = "circle"
-            s.marker.size = 6
-        ws2.add_chart(w_chart, "A3")
-        for hr_hide in range(helper_r, end_helper_r + 1):
-            ws2.row_dimensions[hr_hide].hidden = True
+    ws2.page_setup.orientation = ws2.ORIENTATION_LANDSCAPE
+    ws2.sheet_properties.pageSetUpPr.fitToPage = True
+    ws2.page_setup.fitToWidth = 1
+    ws2.page_setup.fitToHeight = 1
+    ws2.print_options.horizontalCentered = True
+    ws2.print_options.verticalCentered = True
 
     ws2.oddFooter.left.text = data["footer_publish_text"]
     _auto_width(ws2)
@@ -1963,11 +2015,9 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
             ws.cell(row=r_ptr, column=n_h + 3, value=item["total"]).number_format = ACCT_INT_FMT
             _style_range(ws, 1, r_ptr, pct_col, r_ptr, font=font_ov_data, align=align_cm)
             for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-                b_fill, _ = bucket_fills[b_code]
                 cb = ws.cell(row=r_ptr, column=b_start + b_i, value=item[b_code])
-                cb.number_format = ACCT_INT_FMT
-                cb.fill = b_fill
-                cb.font = ov_bucket_fonts[b_code]
+                cb.number_format = '#,##0;[Red](#,##0);"-"'
+                cb.font = font_ov_data
                 cb.alignment = align_cm
             if item["pct_over"] is None:
                 ws.cell(row=r_ptr, column=pct_col, value="-")
@@ -1985,11 +2035,9 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
         ws.cell(row=r_ptr, column=n_h + 3, value=tot["total"]).number_format = ACCT_INT_FMT
         _style_range(ws, 1, r_ptr, pct_col, r_ptr, fill=fill_tot, font=font_ov_tot, align=align_cm)
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-            b_fill, _ = bucket_fills[b_code]
             cb = ws.cell(row=r_ptr, column=b_start + b_i, value=tot[b_code])
-            cb.number_format = ACCT_INT_FMT
-            cb.fill = b_fill
-            cb.font = ov_bucket_fonts[b_code]
+            cb.number_format = '#,##0;[Red](#,##0);"-"'
+            cb.font = font_ov_tot
             cb.alignment = align_cm
         if tot["pct_over"] is None:
             ws.cell(row=r_ptr, column=pct_col, value="-")
@@ -2147,16 +2195,41 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
             ws.cell(row=h1, column=idx_e, value=lbl)
             ws.merge_cells(start_row=h1, start_column=idx_e, end_row=h2, end_column=idx_e)
 
-        max_c = b_start + 9
-        _style_range(ws, 1, h1, max_c, h2, fill=fill_navy, font=font_hdr, align=align_cm)
-        for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-            b_fill, b_font = bucket_fills[b_code]
-            ch = ws.cell(row=h2, column=b_start + b_i)
-            ch.fill = b_fill
-            ch.font = b_font
+        inv_theme = HEADER_THEME_CONFIG["evaluasi_investasi"]
+        inv_layout = TABLE_LAYOUT_CONFIG["evaluasi_investasi"]
+        dc_theme = HEADER_THEME_CONFIG["data_cell"]
+        h_spec = inv_theme["HIERARCHY"]
+        fill_inv_hdr = PatternFill(start_color=h_spec["bg"], end_color=h_spec["bg"], fill_type="solid")
+        font_inv_hdr = Font(name="Calibri", size=inv_layout["header_font"], bold=True, color=h_spec["fg"])
+        font_inv_data = Font(name="Calibri", size=inv_layout["data_font"], bold=False, color=dc_theme["fg"])
+        font_inv_tot = Font(name="Calibri", size=inv_layout["data_font"], bold=True, color=dc_theme["total_fg"])
 
-        ws.row_dimensions[h1].height = 22.0
-        ws.row_dimensions[h2].height = 22.0
+        max_c = b_start + 9
+        _style_range(ws, 1, h1, max_c, h2, fill=fill_inv_hdr, font=font_inv_hdr, align=align_cm)
+
+        # Terapkan warna per-kolom dari HEADER_THEME_CONFIG["evaluasi_investasi"]
+        for idx_p, (col_lbl, _, _) in enumerate(pre_cols, start=n_h + 1):
+            c_spec = inv_theme.get(col_lbl, h_spec)
+            for rr in (h1, h2):
+                cell_h = ws.cell(row=rr, column=idx_p)
+                cell_h.fill = PatternFill(start_color=c_spec["bg"], end_color=c_spec["bg"], fill_type="solid")
+                cell_h.font = Font(name="Calibri", size=inv_layout["header_font"], bold=True, color=c_spec["fg"])
+
+        for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
+            b_bg, b_fg = inv_theme["buckets"][b_code]
+            ch = ws.cell(row=h2, column=b_start + b_i)
+            ch.fill = PatternFill(start_color=b_bg, end_color=b_bg, fill_type="solid")
+            ch.font = Font(name="Calibri", size=inv_layout["header_font"], bold=True, color=b_fg)
+
+        for idx_e, (col_lbl, _, _) in enumerate(post_cols, start=b_start + 6):
+            c_spec = inv_theme.get(col_lbl, h_spec)
+            for rr in (h1, h2):
+                cell_h = ws.cell(row=rr, column=idx_e)
+                cell_h.fill = PatternFill(start_color=c_spec["bg"], end_color=c_spec["bg"], fill_type="solid")
+                cell_h.font = Font(name="Calibri", size=inv_layout["header_font"], bold=True, color=c_spec["fg"])
+
+        ws.row_dimensions[h1].height = inv_layout["header_height"]
+        ws.row_dimensions[h2].height = inv_layout["header_height"]
         r_ptr = h2 + 1
         for item in rows:
             for i, hc in enumerate(hier_cols, start=1):
@@ -2164,13 +2237,12 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
             for idx_p, (_, kf, num_fmt) in enumerate(pre_cols, start=n_h + 1):
                 c = ws.cell(row=r_ptr, column=idx_p, value=item[kf])
                 c.number_format = num_fmt
-            _style_range(ws, 1, r_ptr, max_c, r_ptr, font=font_reg, align=align_cm)
+            _style_range(ws, 1, r_ptr, max_c, r_ptr, font=font_inv_data, align=align_cm)
             for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-                b_fill, b_font = bucket_fills[b_code]
                 cb = ws.cell(row=r_ptr, column=b_start + b_i, value=item[b_code])
-                cb.number_format = ACCT_INT_FMT
-                cb.fill = b_fill
-                cb.font = b_font
+                cb.number_format = '#,##0;[Red](#,##0);"-"'
+                cb.font = font_inv_data
+                cb.alignment = align_cm
             for idx_e, (_, kf, num_fmt) in enumerate(post_cols, start=b_start + 6):
                 raw_v = item[kf]
                 if raw_v is None:
@@ -2179,7 +2251,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
                     val = (raw_v / 100.0) if kf == "pct_over" else raw_v
                     c = ws.cell(row=r_ptr, column=idx_e, value=val)
                     c.number_format = num_fmt
-            ws.row_dimensions[r_ptr].height = 18.0
+            ws.row_dimensions[r_ptr].height = inv_layout["data_height"]
             r_ptr += 1
 
         ws.cell(row=r_ptr, column=1, value="TOTAL")
@@ -2188,13 +2260,12 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
         for idx_p, (_, kf, num_fmt) in enumerate(pre_cols, start=n_h + 1):
             c = ws.cell(row=r_ptr, column=idx_p, value=tot[kf])
             c.number_format = num_fmt
-        _style_range(ws, 1, r_ptr, max_c, r_ptr, fill=fill_tot, font=font_tot, align=align_cm)
+        _style_range(ws, 1, r_ptr, max_c, r_ptr, fill=fill_tot, font=font_inv_tot, align=align_cm)
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-            b_fill, b_font = bucket_fills[b_code]
             cb = ws.cell(row=r_ptr, column=b_start + b_i, value=tot[b_code])
-            cb.number_format = ACCT_INT_FMT
-            cb.fill = b_fill
-            cb.font = b_font
+            cb.number_format = '#,##0;[Red](#,##0);"-"'
+            cb.font = font_inv_tot
+            cb.alignment = align_cm
         for idx_e, (_, kf, num_fmt) in enumerate(post_cols, start=b_start + 6):
             raw_v = tot[kf]
             if raw_v is None:
@@ -2203,7 +2274,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
                 val = (raw_v / 100.0) if kf == "pct_over" else raw_v
                 c = ws.cell(row=r_ptr, column=idx_e, value=val)
                 c.number_format = num_fmt
-        ws.row_dimensions[r_ptr].height = 18.0
+        ws.row_dimensions[r_ptr].height = inv_layout["data_height"]
         return r_ptr + 2
 
     investasi_sheet_specs = [
@@ -2743,19 +2814,43 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
     story.append(NextPageTemplate("LandscapePage"))
     story.append(PageBreak())
     story.append(Paragraph("WEEKLY TREND NEW STORE ACHIEVEMENT", st_title_center))
-    story.append(Spacer(1, 1.5 * mm))
 
+    wk_theme = HEADER_THEME_CONFIG["weekly_trend"]
+    wk_layout = TABLE_LAYOUT_CONFIG["weekly_trend"]
+    dc_theme = HEADER_THEME_CONFIG["data_cell"]
     w_slots = (list(data["weekly_dates"]) + [None, None, None, None])[:4]
     avail_land_w = land_w - 2 * margin
-    story.append(_build_weekly_trend_chart_drawing(w_slots, data["weekly_rows"], width_pt=avail_land_w, height_pt=136.0))
-    story.append(Spacer(1, 37.5))  # Margin bottom 50px
+    avail_land_h = land_h - margin - 14 * mm
 
-    w_hdr_top = ["USIA"]
+    n_w_cols = 17
+    nat_usia_w = 95.0
+    nat_metric_w = 54.0
+    nat_total_w = nat_usia_w + nat_metric_w * (n_w_cols - 1)
+    wk_scale = min(1.0, avail_land_w / nat_total_w)
+
+    st_wk_usia_hdr = ParagraphStyle(
+        "WkUsiaHdr",
+        fontName="Helvetica-Bold",
+        fontSize=wk_layout["header_font"] * wk_scale,
+        leading=(wk_layout["header_font"] + 2) * wk_scale,
+        alignment=1,
+        textColor=colors.HexColor(f"#{wk_theme['USIA TOKO']['fg']}"),
+    )
+    st_wk_usia_cell = ParagraphStyle(
+        "WkUsiaCell",
+        fontName="Helvetica",
+        fontSize=wk_layout["data_font"] * wk_scale,
+        leading=(wk_layout["data_font"] + 2) * wk_scale,
+        alignment=1,
+        textColor=colors.HexColor(f"#{dc_theme['fg']}"),
+    )
+
+    w_hdr_top = [Paragraph("USIA<br/>TOKO", st_wk_usia_hdr)]
     w_hdr_sub = [""]
     w_spans = [("SPAN", (0, 0), (0, 1))]
     w_color_styles = [
-        ("BACKGROUND", (0, 0), (0, 1), colors.HexColor("#494848")),
-        ("TEXTCOLOR", (0, 0), (0, 1), colors.white),
+        ("BACKGROUND", (0, 0), (0, 1), colors.HexColor(f"#{wk_theme['USIA TOKO']['bg']}")),
+        ("TEXTCOLOR", (0, 0), (0, 1), colors.HexColor(f"#{wk_theme['USIA TOKO']['fg']}")),
     ]
     c_i = 1
     for idx_w, w_iso in enumerate(w_slots, start=1):
@@ -2763,23 +2858,16 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
         w_hdr_top.extend([grp_lbl, "", "", ""])
         w_hdr_sub.extend(["OVER", "UNDER", "TOTAL", "% OVER"])
         w_spans.append(("SPAN", (c_i, 0), (c_i + 3, 0)))
-        w_color_styles.extend(
-            [
-                ("BACKGROUND", (c_i, 1), (c_i, 1), colors.HexColor("#266210")),
-                ("TEXTCOLOR", (c_i, 1), (c_i, 1), colors.white),
-                ("BACKGROUND", (c_i + 1, 1), (c_i + 1, 1), colors.HexColor("#8E1523")),
-                ("TEXTCOLOR", (c_i + 1, 1), (c_i + 1, 1), colors.white),
-                ("BACKGROUND", (c_i + 2, 1), (c_i + 2, 1), colors.HexColor("#494848")),
-                ("TEXTCOLOR", (c_i + 2, 1), (c_i + 2, 1), colors.white),
-                ("BACKGROUND", (c_i + 3, 1), (c_i + 3, 1), colors.HexColor("#90B800")),
-                ("TEXTCOLOR", (c_i + 3, 1), (c_i + 3, 1), colors.black),
-            ]
-        )
+        for off, sub_k in enumerate(("OVER", "UNDER", "TOTAL", "% OVER")):
+            w_color_styles.extend([
+                ("BACKGROUND", (c_i + off, 1), (c_i + off, 1), colors.HexColor(f"#{wk_theme[sub_k]['bg']}")),
+                ("TEXTCOLOR", (c_i + off, 1), (c_i + off, 1), colors.HexColor(f"#{wk_theme[sub_k]['fg']}")),
+            ])
         c_i += 4
 
     w_tbl_rows = [w_hdr_top, w_hdr_sub]
     for wr in data["weekly_rows"]:
-        r_cells = [wr["usia_label"]]
+        r_cells = [Paragraph(str(wr["usia_label"]), st_wk_usia_cell)]
         for wd in wr["weeks"]:
             if not wd.get("active"):
                 r_cells.extend(["-", "-", "-", "-"])
@@ -2807,25 +2895,33 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
                 ])
         w_tbl_rows.append(r_cells)
 
-    n_w_cols = len(w_hdr_top)  # 17 kolom fixed
-    w_col_widths = [34 * mm] + [(avail_land_w - 34 * mm) / max(1, n_w_cols - 1)] * (n_w_cols - 1)
-    wt = Table(w_tbl_rows, colWidths=w_col_widths, repeatRows=2)
+    w_col_widths = [nat_usia_w * wk_scale] + [nat_metric_w * wk_scale] * (n_w_cols - 1)
+    w_row_heights = (
+        [wk_layout["header_height"] * wk_scale] * 2
+        + [wk_layout["data_height"] * wk_scale] * (len(w_tbl_rows) - 2)
+    )
+    top_center_pad = max(6.0, (avail_land_h - 24.0 - sum(w_row_heights)) / 2.0)
+
+    story.append(Spacer(1, top_center_pad))
+    wt = Table(w_tbl_rows, colWidths=w_col_widths, rowHeights=w_row_heights, repeatRows=2, hAlign="CENTER")
     wt.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0F172A")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(f"#{wk_theme['WEEK_GROUP']['bg']}")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor(f"#{wk_theme['WEEK_GROUP']['fg']}")),
                 ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
-                ("FONTSIZE", (0, 0), (-1, -1), 5.6),
+                ("FONTSIZE", (0, 0), (-1, 1), wk_layout["header_font"] * wk_scale),
+                ("FONTSIZE", (0, 2), (-1, -1), wk_layout["data_font"] * wk_scale),
+                ("TEXTCOLOR", (0, 2), (-1, -1), colors.HexColor(f"#{dc_theme['fg']}")),
                 ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#E2E8F0")),
+                ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor(f"#{dc_theme['total_bg']}")),
                 ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
                 ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
-                ("TOPPADDING", (0, 0), (-1, 1), 2.2),
-                ("BOTTOMPADDING", (0, 0), (-1, 1), 2.2),
-                ("TOPPADDING", (0, 2), (-1, -1), 1.6),
-                ("BOTTOMPADDING", (0, 2), (-1, -1), 1.6),
+                ("LEFTPADDING", (0, 0), (-1, -1), 1.5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 1.5),
+                ("TOPPADDING", (0, 0), (-1, -1), 1.0),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1.0),
                 *w_spans,
                 *w_color_styles,
             ]
@@ -2881,18 +2977,24 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
         if n_h > 1:
             spans.append(("SPAN", (0, len(t_rows) - 1), (n_h - 1, len(t_rows) - 1)))
 
+        ov_theme = HEADER_THEME_CONFIG["overview_performance"]
         b_styles = [
-            ("BACKGROUND", (n_h, 0), (n_h, 1), colors.HexColor("#266210")),
-            ("TEXTCOLOR", (n_h, 0), (n_h, 1), colors.white),
-            ("BACKGROUND", (n_h + 1, 0), (n_h + 1, 1), colors.HexColor("#8E1523")),
-            ("TEXTCOLOR", (n_h + 1, 0), (n_h + 1, 1), colors.white),
+            ("BACKGROUND", (n_h, 0), (n_h, 1), colors.HexColor(f"#{ov_theme['OVER']['bg']}")),
+            ("TEXTCOLOR", (n_h, 0), (n_h, 1), colors.HexColor(f"#{ov_theme['OVER']['fg']}")),
+            ("BACKGROUND", (n_h + 1, 0), (n_h + 1, 1), colors.HexColor(f"#{ov_theme['UNDER']['bg']}")),
+            ("TEXTCOLOR", (n_h + 1, 0), (n_h + 1, 1), colors.HexColor(f"#{ov_theme['UNDER']['fg']}")),
+            ("BACKGROUND", (n_h + 2, 0), (n_h + 2, 1), colors.HexColor(f"#{ov_theme['TOTAL']['bg']}")),
+            ("TEXTCOLOR", (n_h + 2, 0), (n_h + 2, 1), colors.HexColor(f"#{ov_theme['TOTAL']['fg']}")),
+            ("BACKGROUND", (n_h + 9, 0), (n_h + 9, 1), colors.HexColor(f"#{ov_theme['PROPORSIONAL UNDER']['bg']}")),
+            ("TEXTCOLOR", (n_h + 9, 0), (n_h + 9, 1), colors.HexColor(f"#{ov_theme['PROPORSIONAL UNDER']['fg']}")),
+            ("BACKGROUND", (n_h + 10, 0), (n_h + 10, 1), colors.HexColor(f"#{ov_theme['%OVER']['bg']}")),
+            ("TEXTCOLOR", (n_h + 10, 0), (n_h + 10, 1), colors.HexColor(f"#{ov_theme['%OVER']['fg']}")),
         ]
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-            bg, fg = BUCKET_HEX[b_code]
+            bg, fg = ov_theme["buckets"][b_code]
             col_b = n_h + 3 + b_i
-            b_styles.append(("BACKGROUND", (col_b, 1), (col_b, -1), colors.HexColor(f"#{bg}")))
-            b_styles.append(("TEXTCOLOR", (col_b, 1), (col_b, -1), colors.HexColor(f"#{fg}")))
-            b_styles.append(("FONTNAME", (col_b, 1), (col_b, -1), "Helvetica-Bold"))
+            b_styles.append(("BACKGROUND", (col_b, 1), (col_b, 1), colors.HexColor(f"#{bg}")))
+            b_styles.append(("TEXTCOLOR", (col_b, 1), (col_b, 1), colors.HexColor(f"#{fg}")))
 
         avail_w = port_w - 2 * margin
         h_w = [14 * mm * col_scale] * n_h
@@ -3090,34 +3192,53 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
         if n_h > 1:
             spans.append(("SPAN", (0, len(t_rows) - 1), (n_h - 1, len(t_rows) - 1)))
 
+        inv_theme = HEADER_THEME_CONFIG["evaluasi_investasi"]
+        inv_layout = TABLE_LAYOUT_CONFIG["evaluasi_investasi"]
+        dc_theme = HEADER_THEME_CONFIG["data_cell"]
         b_styles = list(neg_styles)
+
+        # Terapkan warna per-kolom dari HEADER_THEME_CONFIG["evaluasi_investasi"]
+        inv_col_keys = [
+            "TOKO SPD OVER", "PNL SPD OVER", "TOKO SPD UNDER", "PNL SPD UNDER",
+            "JUMLAH TOKO", "TOTAL PNL",
+            None, None, None, None, None, None,
+            "PROPORSIONAL UNDER", "%OVER", "PAYBACK PERIOD", "AVG SPD RAB", "AVG SPD ACT",
+        ]
+        for off_c, ck in enumerate(inv_col_keys):
+            if ck and ck in inv_theme:
+                col_idx = n_h + off_c
+                b_styles.append(("BACKGROUND", (col_idx, 0), (col_idx, 1), colors.HexColor(f"#{inv_theme[ck]['bg']}")))
+                b_styles.append(("TEXTCOLOR", (col_idx, 0), (col_idx, 1), colors.HexColor(f"#{inv_theme[ck]['fg']}")))
+
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-            bg, fg = BUCKET_HEX[b_code]
+            bg, fg = inv_theme["buckets"][b_code]
             col_b = n_h + 6 + b_i
-            b_styles.append(("BACKGROUND", (col_b, 1), (col_b, -1), colors.HexColor(f"#{bg}")))
-            b_styles.append(("TEXTCOLOR", (col_b, 1), (col_b, -1), colors.HexColor(f"#{fg}")))
-            b_styles.append(("FONTNAME", (col_b, 1), (col_b, -1), "Helvetica-Bold"))
+            b_styles.append(("BACKGROUND", (col_b, 1), (col_b, 1), colors.HexColor(f"#{bg}")))
+            b_styles.append(("TEXTCOLOR", (col_b, 1), (col_b, 1), colors.HexColor(f"#{fg}")))
 
         h_w = [16 * mm] * n_h
         rem_w = avail_land_w - sum(h_w)
         other_w = [rem_w / 16.0] * 16
-        tbl = Table(t_rows, colWidths=h_w + other_w, repeatRows=2)
+        inv_row_heights = [inv_layout["header_height"]] * 2 + [inv_layout["data_height"]] * (len(t_rows) - 2)
+        tbl = Table(t_rows, colWidths=h_w + other_w, rowHeights=inv_row_heights, repeatRows=2, hAlign="CENTER")
         tbl.setStyle(
             TableStyle(
                 [
-                    ("BACKGROUND", (0, 0), (-1, 1), colors.HexColor("#0F172A")),
-                    ("TEXTCOLOR", (0, 0), (-1, 1), colors.white),
+                    ("BACKGROUND", (0, 0), (-1, 1), colors.HexColor(f"#{inv_theme['HIERARCHY']['bg']}")),
+                    ("TEXTCOLOR", (0, 0), (-1, 1), colors.HexColor(f"#{inv_theme['HIERARCHY']['fg']}")),
                     ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 5.2),
+                    ("FONTSIZE", (0, 0), (-1, 1), inv_layout["header_font"]),
+                    ("FONTSIZE", (0, 2), (-1, -1), inv_layout["data_font"]),
+                    ("TEXTCOLOR", (0, 2), (-1, -1), colors.HexColor(f"#{dc_theme['fg']}")),
                     ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#E2E8F0")),
+                    ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor(f"#{dc_theme['total_bg']}")),
                     ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
                     ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#CBD5E1")),
-                    ("TOPPADDING", (0, 0), (-1, 1), 1.5),
-                    ("BOTTOMPADDING", (0, 0), (-1, 1), 1.5),
-                    ("TOPPADDING", (0, 2), (-1, -1), 0.9),
-                    ("BOTTOMPADDING", (0, 2), (-1, -1), 0.9),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 1.0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 1.0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 1.0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 1.0),
                     *spans,
                     *b_styles,
                 ]
