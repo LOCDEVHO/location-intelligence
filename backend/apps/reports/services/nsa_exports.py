@@ -92,20 +92,20 @@ HEADER_THEME_CONFIG = {
         "% OVER": {"bg": "90B800", "fg": "000000"},
     },
     "overview_performance": {
-        "HIERARCHY": {"bg": "0066B3", "fg": "FFFFFF"},
+        "HIERARCHY": {"bg": "0F172A", "fg": "FFFFFF"},
         "OVER": {"bg": "266210", "fg": "FFFFFF"},
         "UNDER": {"bg": "8E1523", "fg": "FFFFFF"},
-        "TOTAL": {"bg": "0066B3", "fg": "FFFFFF"},
-        "PROPORSIONAL UNDER": {"bg": "0066B3", "fg": "FFFFFF"},
-        "%OVER": {"bg": "0066B3", "fg": "FFFFFF"},
+        "TOTAL": {"bg": "0F172A", "fg": "FFFFFF"},
+        "PROPORSIONAL UNDER": {"bg": "0F172A", "fg": "FFFFFF"},
+        "%OVER": {"bg": "0F172A", "fg": "FFFFFF"},
         "buckets": BUCKET_HEX,
     },
     "evaluasi_investasi": {
         "HIERARCHY": {"bg": "0F172A", "fg": "FFFFFF"},
-        "TOKO SPD OVER": {"bg": "0F172A", "fg": "FFFFFF"},
-        "PNL SPD OVER": {"bg": "0F172A", "fg": "FFFFFF"},
-        "TOKO SPD UNDER": {"bg": "0F172A", "fg": "FFFFFF"},
-        "PNL SPD UNDER": {"bg": "0F172A", "fg": "FFFFFF"},
+        "TOKO SPD OVER": {"bg": "266210", "fg": "FFFFFF"},
+        "PNL SPD OVER": {"bg": "266210", "fg": "FFFFFF"},
+        "TOKO SPD UNDER": {"bg": "8E1523", "fg": "FFFFFF"},
+        "PNL SPD UNDER": {"bg": "8E1523", "fg": "FFFFFF"},
         "JUMLAH TOKO": {"bg": "0F172A", "fg": "FFFFFF"},
         "TOTAL PNL": {"bg": "0F172A", "fg": "FFFFFF"},
         "PROPORSIONAL UNDER": {"bg": "0F172A", "fg": "FFFFFF"},
@@ -130,7 +130,7 @@ HEADER_THEME_CONFIG = {
 # ==============================================================================
 TABLE_LAYOUT_CONFIG = {
     "resume_performance": {"header_height": 22.0, "data_height": 18.0, "header_font": 9, "data_font": 9},
-    "weekly_trend": {"header_height": 28.0, "data_height": 22.0, "header_font": 14, "data_font": 11},
+    "weekly_trend": {"header_height": 32.0, "data_height": 28.0, "header_font": 11, "data_font": 9},
     "overview_performance": {"header_height": 22.0, "data_height": 18.0, "header_font": 8, "data_font": 8},
     "evaluasi_investasi": {"header_height": 24.0, "data_height": 20.0, "header_font": 7, "data_font": 7},
     "breakdown_modis": {"header_height": 22.0, "data_height": 18.0, "header_font": 8, "data_font": 8},
@@ -1990,18 +1990,40 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
         ws.cell(row=start_row, column=pct_col, value="%OVER")
         ws.merge_cells(start_row=start_row, start_column=pct_col, end_row=start_row + 1, end_column=pct_col)
 
-        _style_range(ws, 1, start_row, pct_col, start_row + 1, fill=fill_blue, font=font_ov_hdr, align=align_cm)
-        # Warna khusus kolom header OVER (#266210) & UNDER (#8E1523)
-        ws.cell(row=start_row, column=n_h + 1).fill = fill_ov_over
-        ws.cell(row=start_row + 1, column=n_h + 1).fill = fill_ov_over
-        ws.cell(row=start_row, column=n_h + 2).fill = fill_ov_under
-        ws.cell(row=start_row + 1, column=n_h + 2).fill = fill_ov_under
+        ov_theme = HEADER_THEME_CONFIG["overview_performance"]
+        ov_h_spec = ov_theme["HIERARCHY"]
+        fill_ov_base = PatternFill(start_color=ov_h_spec["bg"], end_color=ov_h_spec["bg"], fill_type="solid")
+        font_ov_base = Font(name="Calibri", size=7, bold=True, color=ov_h_spec["fg"])
+
+        _style_range(ws, 1, start_row, pct_col, start_row + 1, fill=fill_ov_base, font=font_ov_base, align=align_cm)
+
+        ov_col_specs = [
+            (n_h + 1, ov_theme["OVER"]),
+            (n_h + 2, ov_theme["UNDER"]),
+            (n_h + 3, ov_theme["TOTAL"]),
+            (pct_col, ov_theme["%OVER"]),
+        ]
+        for col_idx, c_spec in ov_col_specs:
+            fl = PatternFill(start_color=c_spec["bg"], end_color=c_spec["bg"], fill_type="solid")
+            fn = Font(name="Calibri", size=7, bold=True, color=c_spec["fg"])
+            for rr in (start_row, start_row + 1):
+                c_cell = ws.cell(row=rr, column=col_idx)
+                c_cell.fill = fl
+                c_cell.font = fn
+
+        pu_spec = ov_theme["PROPORSIONAL UNDER"]
+        fl_pu = PatternFill(start_color=pu_spec["bg"], end_color=pu_spec["bg"], fill_type="solid")
+        fn_pu = Font(name="Calibri", size=7, bold=True, color=pu_spec["fg"])
+        for c_b in range(b_start, b_start + 6):
+            c_pu = ws.cell(row=start_row, column=c_b)
+            c_pu.fill = fl_pu
+            c_pu.font = fn_pu
 
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-            b_fill, _ = bucket_fills[b_code]
+            b_bg, b_fg = ov_theme["buckets"][b_code]
             c_hdr = ws.cell(row=start_row + 1, column=b_start + b_i)
-            c_hdr.fill = b_fill
-            c_hdr.font = ov_bucket_hdr_fonts[b_code]
+            c_hdr.fill = PatternFill(start_color=b_bg, end_color=b_bg, fill_type="solid")
+            c_hdr.font = Font(name="Calibri", size=7, bold=True, color=b_fg)
 
         ws.row_dimensions[start_row].height = 24.0
         ws.row_dimensions[start_row + 1].height = 24.0
@@ -2985,10 +3007,10 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
             ("TEXTCOLOR", (n_h + 1, 0), (n_h + 1, 1), colors.HexColor(f"#{ov_theme['UNDER']['fg']}")),
             ("BACKGROUND", (n_h + 2, 0), (n_h + 2, 1), colors.HexColor(f"#{ov_theme['TOTAL']['bg']}")),
             ("TEXTCOLOR", (n_h + 2, 0), (n_h + 2, 1), colors.HexColor(f"#{ov_theme['TOTAL']['fg']}")),
-            ("BACKGROUND", (n_h + 9, 0), (n_h + 9, 1), colors.HexColor(f"#{ov_theme['PROPORSIONAL UNDER']['bg']}")),
-            ("TEXTCOLOR", (n_h + 9, 0), (n_h + 9, 1), colors.HexColor(f"#{ov_theme['PROPORSIONAL UNDER']['fg']}")),
-            ("BACKGROUND", (n_h + 10, 0), (n_h + 10, 1), colors.HexColor(f"#{ov_theme['%OVER']['bg']}")),
-            ("TEXTCOLOR", (n_h + 10, 0), (n_h + 10, 1), colors.HexColor(f"#{ov_theme['%OVER']['fg']}")),
+            ("BACKGROUND", (n_h + 3, 0), (n_h + 8, 0), colors.HexColor(f"#{ov_theme['PROPORSIONAL UNDER']['bg']}")),
+            ("TEXTCOLOR", (n_h + 3, 0), (n_h + 8, 0), colors.HexColor(f"#{ov_theme['PROPORSIONAL UNDER']['fg']}")),
+            ("BACKGROUND", (n_h + 9, 0), (n_h + 9, 1), colors.HexColor(f"#{ov_theme['%OVER']['bg']}")),
+            ("TEXTCOLOR", (n_h + 9, 0), (n_h + 9, 1), colors.HexColor(f"#{ov_theme['%OVER']['fg']}")),
         ]
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
             bg, fg = ov_theme["buckets"][b_code]
@@ -3004,8 +3026,8 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
         tbl.setStyle(
             TableStyle(
                 [
-                    ("BACKGROUND", (0, 0), (-1, 1), colors.HexColor("#0066B3")),
-                    ("TEXTCOLOR", (0, 0), (-1, 1), colors.white),
+                    ("BACKGROUND", (0, 0), (-1, 1), colors.HexColor(f"#{ov_theme['HIERARCHY']['bg']}")),
+                    ("TEXTCOLOR", (0, 0), (-1, 1), colors.HexColor(f"#{ov_theme['HIERARCHY']['fg']}")),
                     ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
                     ("FONTSIZE", (0, 0), (-1, -1), 7),
                     ("LEADING", (0, 0), (-1, -1), 8.2),
