@@ -641,6 +641,7 @@ def get_latest_under_stores_for_user(user: User, session_id: int | None = None) 
             .select_related("category")
             .order_by("cabang", "kdtk")
         )
+        eval_dt = _parse_iso_date(eval_date_str)
         stores = [
             {
                 "id": st.id,
@@ -650,6 +651,11 @@ def get_latest_under_stores_for_user(user: User, session_id: int | None = None) 
                 "kdtk": st.kdtk,
                 "nama_toko": st.nama_toko,
                 "tgl_go": st.tgl_go.strftime("%Y-%m-%d") if st.tgl_go else None,
+                "usia_toko": (
+                    max(0, (eval_dt.year - st.tgl_go.year) * 12 + (eval_dt.month - st.tgl_go.month))
+                    if st.tgl_go
+                    else None
+                ),
                 "spdrab": float(st.spdrab),
                 "spd": float(st.spd),
                 "perf_pct": float(st.perf_pct),

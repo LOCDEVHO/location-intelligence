@@ -8,6 +8,7 @@ export interface UnderStoreRow {
   kdtk: string;
   nama_toko: string;
   tgl_go: string;
+  usia_toko: number | null;
   spdrab: number;
   spd: number;
   perf_pct: number;
@@ -35,7 +36,7 @@ export const NsaUnderStoreTable: React.FC<Props> = ({
   return (
     <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
       <div className="max-h-[540px] overflow-auto">
-        <table className="w-full min-w-[1380px] text-xs border-collapse">
+        <table className="w-full min-w-[1440px] text-xs border-collapse">
           <thead className="sticky top-0 z-20 bg-slate-900 text-white text-[10px] font-bold uppercase tracking-wider">
             <tr>
               <th className="border-b border-r border-slate-700 px-3 py-3 text-left whitespace-nowrap">
@@ -55,6 +56,9 @@ export const NsaUnderStoreTable: React.FC<Props> = ({
               </th>
               <th className="border-b border-r border-slate-700 px-3 py-3 text-left whitespace-nowrap">
                 Tgl GO
+              </th>
+              <th className="border-b border-r border-slate-700 px-3 py-3 text-center whitespace-nowrap">
+                Usia Toko
               </th>
               <th className="border-b border-r border-slate-700 px-3 py-3 text-right whitespace-nowrap">
                 SPDRAB
@@ -79,7 +83,7 @@ export const NsaUnderStoreTable: React.FC<Props> = ({
           <tbody className="divide-y divide-slate-200">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={12} className="px-4 py-10 text-center text-slate-400">
+                <td colSpan={13} className="px-4 py-10 text-center text-slate-400">
                   Tidak ada toko under pada sesi ini.
                 </td>
               </tr>
@@ -103,6 +107,9 @@ export const NsaUnderStoreTable: React.FC<Props> = ({
                   </td>
                   <td className="border-r border-slate-200 px-3 py-2.5 font-mono text-slate-700 whitespace-nowrap">
                     {r.tgl_go || '-'}
+                  </td>
+                  <td className="border-r border-slate-200 px-3 py-2.5 text-center font-mono font-semibold text-slate-800 whitespace-nowrap">
+                    {r.usia_toko !== null && r.usia_toko !== undefined ? r.usia_toko : '-'}
                   </td>
                   <td className="border-r border-slate-200 px-3 py-2.5 text-right font-mono text-slate-700 whitespace-nowrap">
                     {fmtCurrency(r.spdrab)}

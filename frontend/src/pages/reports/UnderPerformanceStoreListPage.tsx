@@ -26,6 +26,7 @@ interface StoreDto {
   kdtk: string;
   nama_toko: string;
   tgl_go: string | null;
+  usia_toko?: number | null;
   spdrab: number;
   spd: number;
   perf_pct: number;
@@ -110,6 +111,7 @@ export const UnderPerformanceStoreListPage: React.FC = () => {
           kdtk: s.kdtk,
           nama_toko: s.nama_toko,
           tgl_go: s.tgl_go || '-',
+          usia_toko: typeof s.usia_toko === 'number' ? s.usia_toko : null,
           spdrab: s.spdrab,
           spd: s.spd,
           perf_pct: s.perf_pct,
