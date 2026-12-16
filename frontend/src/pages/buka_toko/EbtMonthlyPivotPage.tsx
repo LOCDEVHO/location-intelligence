@@ -190,8 +190,8 @@ export const EbtMonthlyPivotPage: React.FC = () => {
 
   const formatNum = (val: number | undefined, isVariance = false) => {
     const n = Number(val ?? 0);
-    if (isVariance && n > 0) return `+${n.toLocaleString('id-ID')}`;
-    return n.toLocaleString('id-ID');
+    if (isVariance && n > 0) return `+${n.toLocaleString('en-US')}`;
+    return n.toLocaleString('en-US');
   };
 
   const getRowStyle = (row: MonthlyPivotRow) => {

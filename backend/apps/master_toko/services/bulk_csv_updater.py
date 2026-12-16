@@ -41,17 +41,7 @@ def clean_numeric(series: pd.Series) -> pd.Series:
     mask_parens = s.str.match(r"^\(.*\)$", na=False)
     s.loc[mask_parens] = "-" + s.loc[mask_parens].str.slice(1, -1).str.strip()
 
-    # Format Indonesia: 1.234,56 atau -1.234,56 -> -1234.56
-    mask_indonesia = s.str.contains(r"\.", regex=True, na=False) & s.str.contains(
-        ",", regex=False, na=False
-    )
-    s.loc[mask_indonesia] = (
-        s.loc[mask_indonesia]
-        .str.replace(".", "", regex=False)
-        .str.replace(",", ".", regex=False)
-    )
-
-    # Format ribuan koma: 1,234 atau -11,075,179 -> -11075179
+    # Standar Internasional: koma (,) = ribuan (hapus), titik (.) = desimal
     s = s.str.replace(",", "", regex=False)
     return pd.to_numeric(s, errors="coerce").astype(float)
 
@@ -162,6 +152,8 @@ def process_spd_csv_upload(
     col_apc: str = "",
     col_gm: str = "",
 ) -> dict:
+    if col_spd and col_spd_dry and col_spd.strip().upper() == col_spd_dry.strip().upper():
+        raise ValueError("Mapping kolom CSV salah: kolom SPD DRY tidak boleh sama dengan kolom SPD Total.")
     """
     Bulk upsert ke tabel `fact_spd_monthly` di `master_toko_db` menggunakan
     PostgreSQL TEMP TABLE + COPY FROM STDIN + ON CONFLICT (kdtk, periode) DO UPDATE

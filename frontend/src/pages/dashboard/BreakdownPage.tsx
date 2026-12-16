@@ -113,7 +113,7 @@ const formatMonthLabel = (isoDate: string) => {
 
 const formatNumberId = (val: number | null | undefined) => {
   if (val === null || val === undefined) return '-';
-  return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(val);
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(val);
 };
 
 const parseNumericCell = (val: number | string | undefined): number => {

@@ -208,13 +208,13 @@ export const BankUlokPage: React.FC = () => {
                         <td className="px-3 py-2 whitespace-nowrap text-slate-600">{row.r_f || '-'}</td>
                         <td className="px-3 py-2 whitespace-nowrap text-slate-600">{row.bentuk_lahan || '-'}</td>
                         <td className="px-3 py-2 whitespace-nowrap text-right font-mono text-slate-600">
-                          {row.luas_tanah_m2 ? Number(row.luas_tanah_m2).toLocaleString('id-ID') : '-'}
+                          {row.luas_tanah_m2 ? Number(row.luas_tanah_m2).toLocaleString('en-US') : '-'}
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap text-right font-mono text-slate-600">
-                          {row.luas_bangunan_m2 ? Number(row.luas_bangunan_m2).toLocaleString('id-ID') : '-'}
+                          {row.luas_bangunan_m2 ? Number(row.luas_bangunan_m2).toLocaleString('en-US') : '-'}
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap text-right font-mono text-slate-600">
-                          {row.jarak_gm_m ? Number(row.jarak_gm_m).toLocaleString('id-ID') : '-'}
+                          {row.jarak_gm_m ? Number(row.jarak_gm_m).toLocaleString('en-US') : '-'}
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap font-semibold text-slate-700">
                           {row.status_ulok || '-'}
@@ -232,7 +232,7 @@ export const BankUlokPage: React.FC = () => {
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-600">
                 Halaman <strong>{pagination.page}</strong> dari <strong>{pagination.total_pages}</strong>{' '}
-                (Total <strong>{pagination.total_count.toLocaleString('id-ID')}</strong> baris Bank ULOK)
+                (Total <strong>{pagination.total_count.toLocaleString('en-US')}</strong> baris Bank ULOK)
               </span>
               <div className="flex items-center gap-1.5">
                 <button

@@ -243,7 +243,7 @@ export const GrandMapPage: React.FC = () => {
                       {row.nama_ulok || '-'}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap text-right font-mono text-slate-600">
-                      {row.jarak_m ? Number(row.jarak_m).toLocaleString('id-ID') : '-'}
+                      {row.jarak_m ? Number(row.jarak_m).toLocaleString('en-US') : '-'}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap font-mono font-bold text-slate-800">
                       {row.kdtk || '-'}
@@ -266,7 +266,7 @@ export const GrandMapPage: React.FC = () => {
           <span className="text-slate-600">
             Menampilkan halaman <strong>{pagination.page}</strong> dari{' '}
             <strong>{pagination.total_pages}</strong> (Total{' '}
-            <strong>{pagination.total_count.toLocaleString('id-ID')}</strong> baris GM)
+            <strong>{pagination.total_count.toLocaleString('en-US')}</strong> baris GM)
           </span>
           <div className="flex items-center gap-1.5">
             <button

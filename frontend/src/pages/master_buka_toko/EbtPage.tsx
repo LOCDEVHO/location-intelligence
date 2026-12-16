@@ -8,7 +8,7 @@ const formatCurrency = (val: string | null): string => {
   if (!val) return '-';
   const num = Number(val);
   if (Number.isNaN(num)) return val;
-  return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(num);
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(num);
 };
 
 export const EbtPage: React.FC = () => {
@@ -264,7 +264,7 @@ export const EbtPage: React.FC = () => {
                       {formatCurrency(row.spd)}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap text-right font-mono text-slate-600">
-                      {row.std !== null ? row.std.toLocaleString('id-ID') : '-'}
+                      {row.std !== null ? row.std.toLocaleString('en-US') : '-'}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap text-right font-mono text-slate-600">
                       {formatCurrency(row.apc)}
@@ -293,7 +293,7 @@ export const EbtPage: React.FC = () => {
           <span className="text-slate-600">
             Menampilkan halaman <strong>{pagination.page}</strong> dari{' '}
             <strong>{pagination.total_pages}</strong> (Total{' '}
-            <strong>{pagination.total_count.toLocaleString('id-ID')}</strong> baris EBT)
+            <strong>{pagination.total_count.toLocaleString('en-US')}</strong> baris EBT)
           </span>
           <div className="flex items-center gap-1.5">
             <button

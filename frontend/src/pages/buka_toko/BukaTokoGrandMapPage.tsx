@@ -201,7 +201,7 @@ export const BukaTokoGrandMapPage: React.FC = () => {
             <p className="text-xs text-slate-500 mt-0.5">
               Direktori Titik Potensi Grand Map dalam Cakupan Wilayah Anda — Total{' '}
               <span className="font-bold text-slate-800">
-                {(pagination?.total_count ?? 0).toLocaleString('id-ID')}
+                {(pagination?.total_count ?? 0).toLocaleString('en-US')}
               </span>{' '}
               titik
             </p>
@@ -527,7 +527,7 @@ export const BukaTokoGrandMapPage: React.FC = () => {
               Halaman <span className="font-bold text-slate-900">{pagination.page}</span> dari{' '}
               <span className="font-bold text-slate-900">{pagination.total_pages}</span> (Total{' '}
               <span className="font-bold text-slate-900">
-                {pagination.total_count.toLocaleString('id-ID')}
+                {pagination.total_count.toLocaleString('en-US')}
               </span>{' '}
               data)
             </div>

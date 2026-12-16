@@ -68,7 +68,7 @@
 
 // const fmtNum = (v: number | null | undefined, digits = 0) => {
 //   if (v === null || v === undefined) return '-';
-//   return new Intl.NumberFormat('id-ID', {
+//   return new Intl.NumberFormat('en-US', {
 //     minimumFractionDigits: digits,
 //     maximumFractionDigits: digits,
 //   }).format(v);
@@ -773,7 +773,7 @@ interface StoreDetailResponse {
 
 const fmtNum = (v: number | null | undefined, digits = 0) => {
   if (v === null || v === undefined) return '-';
-  return new Intl.NumberFormat('id-ID', {
+  return new Intl.NumberFormat('en-US', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   }).format(v);

@@ -113,8 +113,8 @@ export const UploadPnlCsvTab: React.FC = () => {
             {lastStats && (
               <p className="text-[11px] text-emerald-700">
                 Periode: <strong>{lastStats.periode}</strong> • Baris diproses:{' '}
-                <strong>{lastStats.processed_rows.toLocaleString('id-ID')}</strong> • Duplikat dibersihkan:{' '}
-                <strong>{lastStats.duplicates_removed.toLocaleString('id-ID')}</strong>
+                <strong>{lastStats.processed_rows.toLocaleString('en-US')}</strong> • Duplikat dibersihkan:{' '}
+                <strong>{lastStats.duplicates_removed.toLocaleString('en-US')}</strong>
               </p>
             )}
           </div>
