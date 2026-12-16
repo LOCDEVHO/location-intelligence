@@ -166,8 +166,8 @@ export const EbtPivotPage: React.FC = () => {
 
   const formatNum = (val: number | undefined, isVariance = false) => {
     const n = Number(val ?? 0);
-    if (isVariance && n > 0) return `+${n.toLocaleString('id-ID')}`;
-    return n.toLocaleString('id-ID');
+    if (isVariance && n > 0) return `+${n.toLocaleString('en-US')}`;
+    return n.toLocaleString('en-US');
   };
 
   // Warna solid penuh (tanpa opacity /alpha) agar baris di bawahnya tidak tembus saat scroll

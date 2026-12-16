@@ -284,7 +284,7 @@ export const BukaTokoSyncPanel: React.FC<BukaTokoSyncPanelProps> = ({
             Grand Map (GM)
           </p>
           <p className="text-xl font-extrabold text-slate-900 mt-0.5">
-            {loading ? '...' : (summary?.gm_count ?? 0).toLocaleString('id-ID')}
+            {loading ? '...' : (summary?.gm_count ?? 0).toLocaleString('en-US')}
           </p>
           <p className="text-[11px] text-emerald-600 font-medium mt-0.5">Sheet Terhubung</p>
         </div>
@@ -294,7 +294,7 @@ export const BukaTokoSyncPanel: React.FC<BukaTokoSyncPanelProps> = ({
             Bank ULOK
           </p>
           <p className="text-xl font-extrabold text-slate-900 mt-0.5">
-            {loading ? '...' : (summary?.bank_ulok_count ?? 0).toLocaleString('id-ID')}
+            {loading ? '...' : (summary?.bank_ulok_count ?? 0).toLocaleString('en-US')}
           </p>
           <p
             className={`text-[11px] font-medium mt-0.5 ${
@@ -310,7 +310,7 @@ export const BukaTokoSyncPanel: React.FC<BukaTokoSyncPanelProps> = ({
             Evaluasi Buka Toko (EBT)
           </p>
           <p className="text-xl font-extrabold text-slate-900 mt-0.5">
-            {loading ? '...' : (summary?.ebt_count ?? 0).toLocaleString('id-ID')}
+            {loading ? '...' : (summary?.ebt_count ?? 0).toLocaleString('en-US')}
           </p>
           <p className="text-[11px] text-emerald-600 font-medium mt-0.5">Sheet Terhubung</p>
         </div>

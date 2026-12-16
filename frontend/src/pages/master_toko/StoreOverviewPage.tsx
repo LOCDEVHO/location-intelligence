@@ -63,7 +63,7 @@
 
 // const formatCurrencyIDR = (val: number | null | undefined) => {
 //   if (val === null || val === undefined) return '-';
-//   return new Intl.NumberFormat('id-ID', {
+//   return new Intl.NumberFormat('en-US', {
 //     maximumFractionDigits: 0,
 //   }).format(val);
 // };
@@ -222,7 +222,7 @@
 
 //         <div className="inline-flex items-center gap-2 rounded-lg bg-blue-50 border border-blue-200 px-3.5 py-2 text-xs font-bold text-[#0066B3]">
 //           <Building2 className="w-4 h-4" />
-//           <span>Total Toko Ditemukan: {(data?.total_count ?? 0).toLocaleString('id-ID')}</span>
+//           <span>Total Toko Ditemukan: {(data?.total_count ?? 0).toLocaleString('en-US')}</span>
 //         </div>
 //       </div>
 
@@ -587,7 +587,7 @@
 //               Menampilkan halaman <span className="font-bold text-slate-900">{data.page}</span> dari{' '}
 //               <span className="font-bold text-slate-900">{data.total_pages}</span> (Total{' '}
 //               <span className="font-bold text-slate-900">
-//                 {data.total_count.toLocaleString('id-ID')}
+//                 {data.total_count.toLocaleString('en-US')}
 //               </span>{' '}
 //               toko)
 //             </div>
@@ -685,7 +685,7 @@ interface StoreDirectoryResponse {
 
 const formatCurrencyIDR = (val: number | null | undefined) => {
   if (val === null || val === undefined) return '-';
-  return new Intl.NumberFormat('id-ID', {
+  return new Intl.NumberFormat('en-US', {
     maximumFractionDigits: 0,
   }).format(val);
 };
@@ -845,7 +845,7 @@ export const StoreOverviewPage: React.FC = () => {
 
         <div className="inline-flex items-center gap-2 rounded-lg bg-blue-50 border border-blue-200 px-3.5 py-2 text-xs font-bold text-[#0066B3]">
           <Building2 className="w-4 h-4" />
-          <span>Total Toko Ditemukan: {(data?.total_count ?? 0).toLocaleString('id-ID')}</span>
+          <span>Total Toko Ditemukan: {(data?.total_count ?? 0).toLocaleString('en-US')}</span>
         </div>
       </div>
 
@@ -1209,7 +1209,7 @@ export const StoreOverviewPage: React.FC = () => {
               Menampilkan halaman <span className="font-bold text-slate-900">{data.page}</span> dari{' '}
               <span className="font-bold text-slate-900">{data.total_pages}</span> (Total{' '}
               <span className="font-bold text-slate-900">
-                {data.total_count.toLocaleString('id-ID')}
+                {data.total_count.toLocaleString('en-US')}
               </span>{' '}
               toko)
             </div>

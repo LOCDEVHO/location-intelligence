@@ -44,7 +44,7 @@ interface DrilldownResponse {
 
 const formatNumberId = (val: number | null | undefined) => {
   if (val === null || val === undefined) return '-';
-  return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(val);
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(val);
 };
 
 const formatPeriodLabel = (isoDate: string | null, granularity: 'monthly' | 'weekly') => {
