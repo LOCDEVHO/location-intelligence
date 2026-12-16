@@ -409,10 +409,84 @@ def get_store_detail_data(user: User, kdtk: str) -> dict | None:
         )
         pnl_history = [_row_to_dict(cursor, r) for r in cursor.fetchall()]
 
+        # 5. Data Kontrak Sewa & Investasi (fact_lease: aktif is_current=TRUE & seluruh riwayat)
+        cursor.execute(
+            """
+            SELECT
+                lease_id,
+                kdtk,
+                periode_sewa,
+                is_current,
+                status_sewa,
+                type_sewa,
+                mulai_sewa,
+                akhir_sewa,
+                durasi_sewa,
+                tahun_opsi,
+                estimasi_jatuh_tempo_opsi,
+                grace_period_bulan,
+                total_sewa,
+                sewa_per_tahun,
+                nilai_sipil,
+                total_investasi_pph_ppn,
+                ebitda_investasi,
+                payback_investasi_tahun,
+                status_pajak,
+                created_at,
+                updated_at
+            FROM fact_lease
+            WHERE UPPER(TRIM(kdtk)) = %s
+            ORDER BY is_current DESC, periode_sewa DESC NULLS LAST, lease_id DESC
+            """,
+            [kdtk_clean],
+        )
+        lease_rows = [_row_to_dict(cursor, r) for r in cursor.fetchall()]
+        active_lease = next((lr for lr in lease_rows if lr.get("is_current")), None)
+
+        if active_lease:
+            today = date.today()
+            ref_expiry = (
+                active_lease.get("estimasi_jatuh_tempo_opsi")
+                or active_lease.get("akhir_sewa")
+            )
+            if isinstance(ref_expiry, date):
+                days_left = (ref_expiry - today).days
+                active_lease["days_to_expiry"] = days_left
+                if days_left < 0:
+                    active_lease["expiry_status"] = "EXPIRED"
+                elif days_left <= 180:
+                    active_lease["expiry_status"] = "EXPIRING_SOON"
+                else:
+                    active_lease["expiry_status"] = "ACTIVE"
+            else:
+                active_lease["days_to_expiry"] = None
+                active_lease["expiry_status"] = "NO_EXPIRY"
+
+            ebitda_vals = [
+                float(x["ebitda"])
+                for x in pnl_history
+                if x.get("ebitda") is not None
+            ]
+            avg_actual_ebitda = (
+                round(sum(ebitda_vals) / len(ebitda_vals), 2)
+                if ebitda_vals
+                else None
+            )
+            target_ebitda = active_lease.get("ebitda_investasi")
+            active_lease["avg_actual_ebitda_12m"] = avg_actual_ebitda
+            if avg_actual_ebitda is not None and target_ebitda and float(target_ebitda) > 0:
+                active_lease["ebitda_ach_pct"] = round(
+                    (avg_actual_ebitda / float(target_ebitda)) * 100.0, 2
+                )
+            else:
+                active_lease["ebitda_ach_pct"] = None
+
     return {
         "profile": profile,
         "predecessor_info": predecessor_info,
         "sibling_profiles": sibling_profiles,
         "spd_history": spd_history,
         "pnl_history": pnl_history,
+        "active_lease": active_lease,
+        "lease_history": lease_rows,
     }

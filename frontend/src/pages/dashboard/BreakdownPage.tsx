@@ -32,6 +32,10 @@ interface BreakdownRow {
   pct_over: string;
   total_investasi?: number | null;
   avg_investasi?: number | null;
+  total_ebitda_investasi?: number | null;
+  avg_payback?: number | null;
+  total_nilai_sipil?: number | null;
+  total_sewa_per_tahun?: number | null;
 }
 
 interface BreakdownSectionData {
@@ -400,7 +404,7 @@ export const BreakdownPage: React.FC = () => {
           (r.avg_investasi !== undefined && r.avg_investasi !== null)
       );
 
-    const leadingColCount = (hierarchyCols ? hierarchyCols.length : 1) + (hasInvestasiMetrics ? 2 : 0);
+    const leadingColCount = (hierarchyCols ? hierarchyCols.length : 1) + (hasInvestasiMetrics ? 6 : 0);
     const totalColSpan = leadingColCount + 10;
 
     const renderClickableCountCell = (
@@ -482,6 +486,30 @@ export const BreakdownPage: React.FC = () => {
                       className="px-3 py-2 text-right font-bold border-r border-slate-200 bg-indigo-50/70 text-indigo-900"
                     >
                       RATA-RATA INVESTASI
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="px-3 py-2 text-right font-bold border-r border-slate-200 bg-indigo-50/70 text-indigo-900"
+                    >
+                      TOTAL EBITDA INV
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="px-3 py-2 text-right font-bold border-r border-slate-200 bg-indigo-50/70 text-indigo-900"
+                    >
+                      AVG PAYBACK (THN)
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="px-3 py-2 text-right font-bold border-r border-slate-200 bg-indigo-50/70 text-indigo-900"
+                    >
+                      TOTAL NILAI SIPIL
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="px-3 py-2 text-right font-bold border-r border-slate-200 bg-indigo-50/70 text-indigo-900"
+                    >
+                      TOTAL SEWA / THN
                     </th>
                   </>
                 )}
@@ -584,6 +612,20 @@ export const BreakdownPage: React.FC = () => {
                           <td className="px-3 py-2 text-right font-mono text-slate-700 border-r border-slate-200">
                             {formatNumberId(row.avg_investasi)}
                           </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-700 border-r border-slate-200">
+                            {formatNumberId(row.total_ebitda_investasi)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-700 border-r border-slate-200">
+                            {row.avg_payback !== null && row.avg_payback !== undefined
+                              ? row.avg_payback.toFixed(2)
+                              : '-'}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-700 border-r border-slate-200">
+                            {formatNumberId(row.total_nilai_sipil)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-700 border-r border-slate-200">
+                            {formatNumberId(row.total_sewa_per_tahun)}
+                          </td>
                         </>
                       )}
 
@@ -655,6 +697,20 @@ export const BreakdownPage: React.FC = () => {
                       </td>
                       <td className="px-3 py-2 text-right font-mono text-slate-800 border-r border-slate-200">
                         {formatNumberId(total.avg_investasi)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-800 border-r border-slate-200">
+                        {formatNumberId(total.total_ebitda_investasi)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-800 border-r border-slate-200">
+                        {total.avg_payback !== null && total.avg_payback !== undefined
+                          ? total.avg_payback.toFixed(2)
+                          : '-'}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-800 border-r border-slate-200">
+                        {formatNumberId(total.total_nilai_sipil)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-800 border-r border-slate-200">
+                        {formatNumberId(total.total_sewa_per_tahun)}
                       </td>
                     </>
                   )}
