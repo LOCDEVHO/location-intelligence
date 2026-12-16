@@ -420,7 +420,17 @@ def _build_hierarchy_tables(
 
     metric_keys = ["over", "under", "total"]
     if include_investasi:
-        metric_keys.extend(["total_investasi", "investasi_over", "investasi_under", "stores_with_investasi"])
+        metric_keys.extend([
+            "total_investasi",
+            "investasi_over",
+            "investasi_under",
+            "stores_with_investasi",
+            "total_ebitda_investasi",
+            "total_payback_sum",
+            "stores_with_payback",
+            "total_nilai_sipil",
+            "total_sewa_per_tahun",
+        ])
 
     tables = []
     for lvl in levels_to_show:
@@ -456,6 +466,11 @@ def _build_hierarchy_tables(
                     if item["stores_with_investasi"] > 0
                     else 0.0
                 )
+                item["avg_payback"] = (
+                    round(item["total_payback_sum"] / item["stores_with_payback"], 2)
+                    if item["stores_with_payback"] > 0
+                    else 0.0
+                )
             rows_out.append(item)
             for k_metric in metric_keys:
                 tot_summary[k_metric] += item[k_metric]
@@ -478,6 +493,11 @@ def _build_hierarchy_tables(
             tot_summary["avg_investasi"] = (
                 round(tot_summary["total_investasi"] / tot_summary["stores_with_investasi"], 2)
                 if tot_summary["stores_with_investasi"] > 0
+                else 0.0
+            )
+            tot_summary["avg_payback"] = (
+                round(tot_summary["total_payback_sum"] / tot_summary["stores_with_payback"], 2)
+                if tot_summary["stores_with_payback"] > 0
                 else 0.0
             )
 
@@ -581,11 +601,14 @@ def get_dashboard_breakdown_data(
     latest_lease AS (
         SELECT DISTINCT ON (UPPER(TRIM(kdtk)))
             UPPER(TRIM(kdtk)) AS kdtk,
-            total_investasi_pph_ppn AS investasi
+            total_investasi_pph_ppn AS investasi,
+            ebitda_investasi,
+            payback_investasi_tahun,
+            nilai_sipil,
+            sewa_per_tahun
         FROM fact_lease
         WHERE is_current = TRUE
-          AND total_investasi_pph_ppn IS NOT NULL
-        ORDER BY UPPER(TRIM(kdtk)), periode_sewa DESC
+        ORDER BY UPPER(TRIM(kdtk)), periode_sewa DESC NULLS LAST, lease_id DESC
     ),
     toko_base AS (
         SELECT
@@ -602,7 +625,11 @@ def get_dashboard_breakdown_data(
             COALESCE(spd.spd_coffee, 0) AS spd_coffee,
             COALESCE(sp.spdrab_noncoffee, 0) AS spdrab_noncoffee,
             COALESCE(spd.spd_noncoffee, 0) AS spd_noncoffee,
-            ll.investasi AS nilai_investasi
+            ll.investasi AS nilai_investasi,
+            ll.ebitda_investasi,
+            ll.payback_investasi_tahun,
+            ll.nilai_sipil,
+            ll.sewa_per_tahun
         FROM store_profile sp
         JOIN store_location sl ON sp.loc_id = sl.loc_id
         CROSS JOIN params p
@@ -689,7 +716,12 @@ def get_dashboard_breakdown_data(
         0::double precision AS ext_1,
         0::double precision AS ext_2,
         0::double precision AS ext_3,
-        0::int AS ext_4
+        0::int AS ext_4,
+        0::double precision AS ext_5,
+        0::double precision AS ext_6,
+        0::int AS ext_7,
+        0::double precision AS ext_8,
+        0::double precision AS ext_9
     FROM toko_eval
     GROUP BY store_type
 
@@ -711,7 +743,12 @@ def get_dashboard_breakdown_data(
         0::double precision AS ext_1,
         0::double precision AS ext_2,
         0::double precision AS ext_3,
-        0::int AS ext_4
+        0::int AS ext_4,
+        0::double precision AS ext_5,
+        0::double precision AS ext_6,
+        0::int AS ext_7,
+        0::double precision AS ext_8,
+        0::double precision AS ext_9
     FROM toko_eval
     GROUP BY domain
 
@@ -733,7 +770,12 @@ def get_dashboard_breakdown_data(
         COALESCE(SUM(nilai_investasi), 0)::double precision AS ext_1,
         COALESCE(SUM(nilai_investasi) FILTER (WHERE is_over = 1), 0)::double precision AS ext_2,
         COALESCE(SUM(nilai_investasi) FILTER (WHERE is_under = 1), 0)::double precision AS ext_3,
-        COUNT(nilai_investasi)::int AS ext_4
+        COUNT(nilai_investasi)::int AS ext_4,
+        COALESCE(SUM(ebitda_investasi), 0)::double precision AS ext_5,
+        COALESCE(SUM(payback_investasi_tahun), 0)::double precision AS ext_6,
+        COUNT(payback_investasi_tahun)::int AS ext_7,
+        COALESCE(SUM(nilai_sipil), 0)::double precision AS ext_8,
+        COALESCE(SUM(sewa_per_tahun), 0)::double precision AS ext_9
     FROM toko_eval
     GROUP BY cabang
 
@@ -755,7 +797,12 @@ def get_dashboard_breakdown_data(
         MAX(sort_ord)::double precision AS ext_1,
         0::double precision AS ext_2,
         0::double precision AS ext_3,
-        0::int AS ext_4
+        0::int AS ext_4,
+        0::double precision AS ext_5,
+        0::double precision AS ext_6,
+        0::int AS ext_7,
+        0::double precision AS ext_8,
+        0::double precision AS ext_9
     FROM modis_unpivot
     GROUP BY kategori;
     """
@@ -789,6 +836,11 @@ def get_dashboard_breakdown_data(
                     "investasi_over": round(float(row[13] or 0.0), 2),
                     "investasi_under": round(float(row[14] or 0.0), 2),
                     "stores_with_investasi": row[15] or 0,
+                    "total_ebitda_investasi": round(float(row[16] or 0.0), 2),
+                    "total_payback_sum": round(float(row[17] or 0.0), 4),
+                    "stores_with_payback": row[18] or 0,
+                    "total_nilai_sipil": round(float(row[19] or 0.0), 2),
+                    "total_sewa_per_tahun": round(float(row[20] or 0.0), 2),
                 }
             else:
                 raw_by_dim[dim].append({

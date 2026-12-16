@@ -683,8 +683,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowLeft,
+  Building2,
+  CalendarClock,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
+  FileSpreadsheet,
   History,
   LineChart as LineChartIcon,
   MapPin,
@@ -763,12 +770,40 @@ const PNL_METRIC_CONFIG: Record<
   },
 };
 
+interface LeaseRecordItem {
+  lease_id: number;
+  kdtk: string;
+  periode_sewa: string | null;
+  is_current: boolean;
+  status_sewa: string | null;
+  type_sewa: string | null;
+  mulai_sewa: string | null;
+  akhir_sewa: string | null;
+  durasi_sewa: number | null;
+  tahun_opsi: number | null;
+  estimasi_jatuh_tempo_opsi: string | null;
+  grace_period_bulan: number | null;
+  total_sewa: number | null;
+  sewa_per_tahun: number | null;
+  nilai_sipil: number | null;
+  total_investasi_pph_ppn: number | null;
+  ebitda_investasi: number | null;
+  payback_investasi_tahun: number | null;
+  status_pajak: string | null;
+  days_to_expiry?: number | null;
+  expiry_status?: 'EXPIRED' | 'EXPIRING_SOON' | 'ACTIVE' | 'NO_EXPIRY';
+  avg_actual_ebitda_12m?: number | null;
+  ebitda_ach_pct?: number | null;
+}
+
 interface StoreDetailResponse {
   profile: Record<string, any>;
   predecessor_info: Record<string, any> | null;
   sibling_profiles: Record<string, any>[];
   spd_history: SpdHistoryItem[];
   pnl_history: PnlHistoryItem[];
+  active_lease: LeaseRecordItem | null;
+  lease_history: LeaseRecordItem[];
 }
 
 const fmtNum = (v: number | null | undefined, digits = 0) => {
@@ -814,6 +849,7 @@ export const StoreDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedPnlMetric, setSelectedPnlMetric] = useState<PnlMetricKey>('pnl');
+  const [showLeaseHistory, setShowLeaseHistory] = useState(false);
 
   useEffect(() => {
     if (authLoading || !user || !kdtk) return;
@@ -1089,6 +1125,203 @@ export const StoreDetailPage: React.FC = () => {
                 value={`Rp ${fmtNum(p.spdrab_noncoffee)}`}
               />
             </div>
+          </div>
+
+          {/* SECTION 2B: Kontrak Sewa & Investasi Aktif (fact_lease is_current=TRUE) */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-[#0066B3]" />
+                <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
+                  Kontrak Sewa &amp; Investasi Aktif
+                </h2>
+                {data?.active_lease && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800">
+                    PERIODE {fmtMonth(data.active_lease.periode_sewa)}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {data?.active_lease?.expiry_status === 'EXPIRED' && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Lewat Jatuh Tempo ({Math.abs(data.active_lease.days_to_expiry ?? 0)} hari)
+                  </span>
+                )}
+                {data?.active_lease?.expiry_status === 'EXPIRING_SOON' && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                    <CalendarClock className="w-3.5 h-3.5" />
+                    Jatuh Tempo dalam {data.active_lease.days_to_expiry} Hari
+                  </span>
+                )}
+                {data?.active_lease?.expiry_status === 'ACTIVE' && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Kontrak Aktif ({fmtNum(data.active_lease.days_to_expiry)} hari tersisa)
+                  </span>
+                )}
+                {data?.lease_history && data.lease_history.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowLeaseHistory((prev) => !prev)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#0066B3]" />
+                    <span>Riwayat Sewa ({data.lease_history.length})</span>
+                    {showLeaseHistory ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {data?.active_lease ? (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
+                  <InfoItem label="Status Sewa" value={data.active_lease.status_sewa} />
+                  <InfoItem label="Tipe Sewa" value={data.active_lease.type_sewa} />
+                  <InfoItem label="Mulai Sewa" value={fmtDate(data.active_lease.mulai_sewa)} />
+                  <InfoItem label="Akhir Sewa" value={fmtDate(data.active_lease.akhir_sewa)} />
+                  <InfoItem
+                    label="Durasi &amp; Tahun Opsi"
+                    value={`${fmtNum(data.active_lease.durasi_sewa)} Thn${
+                      data.active_lease.tahun_opsi
+                        ? ` (+${fmtNum(data.active_lease.tahun_opsi)} Thn Opsi)`
+                        : ''
+                    }`}
+                  />
+                  <InfoItem
+                    label="Est. Jatuh Tempo Opsi"
+                    value={fmtDate(data.active_lease.estimasi_jatuh_tempo_opsi)}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 bg-indigo-50/50 border border-indigo-100 rounded-xl p-4">
+                  <InfoItem
+                    label="Total Investasi (PPh/PPN)"
+                    value={`Rp ${fmtNum(data.active_lease.total_investasi_pph_ppn)}`}
+                  />
+                  <InfoItem
+                    label="Total Sewa"
+                    value={`Rp ${fmtNum(data.active_lease.total_sewa)}`}
+                  />
+                  <InfoItem
+                    label="Sewa / Tahun"
+                    value={`Rp ${fmtNum(data.active_lease.sewa_per_tahun)}`}
+                  />
+                  <InfoItem
+                    label="Nilai Sipil"
+                    value={`Rp ${fmtNum(data.active_lease.nilai_sipil)}`}
+                  />
+                  <InfoItem
+                    label="Target EBITDA Investasi"
+                    value={`Rp ${fmtNum(data.active_lease.ebitda_investasi)}`}
+                  />
+                  <InfoItem
+                    label="Payback &amp; Pajak"
+                    value={`${fmtNum(data.active_lease.payback_investasi_tahun, 2)} Thn • ${
+                      data.active_lease.status_pajak || '-'
+                    }`}
+                  />
+                </div>
+
+                {data.active_lease.avg_actual_ebitda_12m !== null &&
+                  data.active_lease.avg_actual_ebitda_12m !== undefined && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2 text-xs">
+                      <span className="text-slate-600">
+                        Rata-rata EBITDA Aktual (12 Bln Terakhir):{' '}
+                        <strong className="text-slate-900">
+                          Rp {fmtNum(data.active_lease.avg_actual_ebitda_12m)}
+                        </strong>
+                        {data.active_lease.grace_period_bulan
+                          ? ` • Grace Period: ${fmtNum(data.active_lease.grace_period_bulan)} Bulan`
+                          : ''}
+                      </span>
+                      {data.active_lease.ebitda_ach_pct !== null &&
+                        data.active_lease.ebitda_ach_pct !== undefined && (
+                          <span
+                            className={`px-2 py-0.5 rounded font-bold ${
+                              data.active_lease.ebitda_ach_pct >= 100
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            Capaian EBITDA vs Investasi: {fmtNum(data.active_lease.ebitda_ach_pct, 1)}%
+                          </span>
+                        )}
+                    </div>
+                  )}
+              </>
+            ) : (
+              <p className="text-xs text-slate-500 italic">
+                Belum ada catatan kontrak sewa &amp; investasi aktif (is_current = TRUE) untuk toko ini.
+              </p>
+            )}
+
+            {showLeaseHistory && data?.lease_history && data.lease_history.length > 0 && (
+              <div className="overflow-x-auto pt-2 border-t border-slate-200">
+                <table className="w-full text-xs border-collapse whitespace-nowrap">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700 border-b border-slate-300">
+                      <th className="px-3 py-2 text-left font-bold">PERIODE SEWA</th>
+                      <th className="px-3 py-2 text-center font-bold">STATUS</th>
+                      <th className="px-3 py-2 text-left font-bold">TYPE</th>
+                      <th className="px-3 py-2 text-left font-bold">MULAI - AKHIR</th>
+                      <th className="px-3 py-2 text-right font-bold">DURASI</th>
+                      <th className="px-3 py-2 text-right font-bold">SEWA / THN</th>
+                      <th className="px-3 py-2 text-right font-bold">NILAI SIPIL</th>
+                      <th className="px-3 py-2 text-right font-bold">TOTAL INVESTASI</th>
+                      <th className="px-3 py-2 text-right font-bold">EBITDA INV</th>
+                      <th className="px-3 py-2 text-right font-bold">PAYBACK (THN)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {data.lease_history.map((lh) => (
+                      <tr
+                        key={lh.lease_id}
+                        className={lh.is_current ? 'bg-indigo-50/40 font-semibold' : 'hover:bg-slate-50'}
+                      >
+                        <td className="px-3 py-2 text-slate-800">
+                          {fmtMonth(lh.periode_sewa)}{' '}
+                          {lh.is_current && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px]">
+                              AKTIF
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-center">{lh.status_sewa || '-'}</td>
+                        <td className="px-3 py-2">{lh.type_sewa || '-'}</td>
+                        <td className="px-3 py-2">
+                          {fmtDate(lh.mulai_sewa)} – {fmtDate(lh.akhir_sewa)}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {fmtNum(lh.durasi_sewa)} Thn
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {fmtNum(lh.sewa_per_tahun)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {fmtNum(lh.nilai_sipil)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-bold text-slate-900">
+                          {fmtNum(lh.total_investasi_pph_ppn)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {fmtNum(lh.ebitda_investasi)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {fmtNum(lh.payback_investasi_tahun, 2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           {/* SECTION 3: Lokasi Administratif, Koordinat & Dimensi Fisik */}
