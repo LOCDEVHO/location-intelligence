@@ -771,7 +771,6 @@ const PNL_METRIC_CONFIG: Record<
 };
 
 interface LeaseRecordItem {
-  lease_id: number;
   kdtk: string;
   periode_sewa: string | null;
   is_current: boolean;
@@ -1280,9 +1279,9 @@ export const StoreDetailPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {data.lease_history.map((lh) => (
+                    {data.lease_history.map((lh, idx) => (
                       <tr
-                        key={lh.lease_id}
+                        key={`${lh.kdtk}-${lh.periode_sewa || idx}`}
                         className={lh.is_current ? 'bg-indigo-50/40 font-semibold' : 'hover:bg-slate-50'}
                       >
                         <td className="px-3 py-2 text-slate-800">

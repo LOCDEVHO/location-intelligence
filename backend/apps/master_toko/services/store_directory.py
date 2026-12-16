@@ -413,7 +413,6 @@ def get_store_detail_data(user: User, kdtk: str) -> dict | None:
         cursor.execute(
             """
             SELECT
-                lease_id,
                 kdtk,
                 periode_sewa,
                 is_current,
@@ -436,7 +435,7 @@ def get_store_detail_data(user: User, kdtk: str) -> dict | None:
                 updated_at
             FROM fact_lease
             WHERE UPPER(TRIM(kdtk)) = %s
-            ORDER BY is_current DESC, periode_sewa DESC NULLS LAST, lease_id DESC
+            ORDER BY is_current DESC, periode_sewa DESC NULLS LAST
             """,
             [kdtk_clean],
         )

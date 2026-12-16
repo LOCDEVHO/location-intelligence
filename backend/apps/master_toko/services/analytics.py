@@ -608,7 +608,7 @@ def get_dashboard_breakdown_data(
             sewa_per_tahun
         FROM fact_lease
         WHERE is_current = TRUE
-        ORDER BY UPPER(TRIM(kdtk)), periode_sewa DESC NULLS LAST, lease_id DESC
+        ORDER BY UPPER(TRIM(kdtk)), periode_sewa DESC NULLS LAST
     ),
     toko_base AS (
         SELECT
