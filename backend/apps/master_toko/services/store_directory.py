@@ -416,23 +416,23 @@ def get_store_detail_data(user: User, kdtk: str) -> dict | None:
                 kdtk,
                 periode_sewa,
                 is_current,
-                status_sewa,
-                type_sewa,
-                mulai_sewa,
-                akhir_sewa,
-                durasi_sewa,
-                tahun_opsi,
+                kepemilikan,
+                jenis_bangunan,
+                estimasi_opsi,
                 estimasi_jatuh_tempo_opsi,
-                grace_period_bulan,
-                total_sewa,
                 sewa_per_tahun,
+                sewa_murah,
+                sewa_wajar,
+                sewa_mahal,
                 nilai_sipil,
+                sipil_murah,
+                sipil_wajar,
+                sipil_mahal,
+                total_investasi_pph,
+                ppn,
                 total_investasi_pph_ppn,
                 ebitda_investasi,
-                payback_investasi_tahun,
-                status_pajak,
-                created_at,
-                updated_at
+                payback
             FROM fact_lease
             WHERE UPPER(TRIM(kdtk)) = %s
             ORDER BY is_current DESC, periode_sewa DESC NULLS LAST
@@ -446,14 +446,22 @@ def get_store_detail_data(user: User, kdtk: str) -> dict | None:
             today = date.today()
             ref_expiry = (
                 active_lease.get("estimasi_jatuh_tempo_opsi")
-                or active_lease.get("akhir_sewa")
+                or active_lease.get("estimasi_opsi")
             )
+            if isinstance(ref_expiry, str):
+                try:
+                    ref_expiry = date.fromisoformat(ref_expiry[:10])
+                except ValueError:
+                    ref_expiry = None
+            elif isinstance(ref_expiry, datetime):
+                ref_expiry = ref_expiry.date()
+
             if isinstance(ref_expiry, date):
-                days_left = (ref_expiry - today).days
-                active_lease["days_to_expiry"] = days_left
-                if days_left < 0:
+                days_to_expiry = (ref_expiry - today).days
+                active_lease["days_to_expiry"] = days_to_expiry
+                if days_to_expiry < 0:
                     active_lease["expiry_status"] = "EXPIRED"
-                elif days_left <= 180:
+                elif days_to_expiry <= 180:
                     active_lease["expiry_status"] = "EXPIRING_SOON"
                 else:
                     active_lease["expiry_status"] = "ACTIVE"
@@ -461,24 +469,24 @@ def get_store_detail_data(user: User, kdtk: str) -> dict | None:
                 active_lease["days_to_expiry"] = None
                 active_lease["expiry_status"] = "NO_EXPIRY"
 
+            # Evaluasi rata-rata EBITDA aktual 12 bulan terakhir vs target ebitda_investasi
             ebitda_vals = [
-                float(x["ebitda"])
-                for x in pnl_history
-                if x.get("ebitda") is not None
+                float(p["ebitda"])
+                for p in pnl_history[-12:]
+                if p.get("ebitda") is not None
             ]
             avg_actual_ebitda = (
-                round(sum(ebitda_vals) / len(ebitda_vals), 2)
-                if ebitda_vals
-                else None
+                round(sum(ebitda_vals) / len(ebitda_vals), 2) if ebitda_vals else None
             )
-            target_ebitda = active_lease.get("ebitda_investasi")
             active_lease["avg_actual_ebitda_12m"] = avg_actual_ebitda
-            if avg_actual_ebitda is not None and target_ebitda and float(target_ebitda) > 0:
+            target_ebitda = active_lease.get("ebitda_investasi")
+            if avg_actual_ebitda is not None and target_ebitda not in (None, 0):
                 active_lease["ebitda_ach_pct"] = round(
                     (avg_actual_ebitda / float(target_ebitda)) * 100.0, 2
                 )
             else:
                 active_lease["ebitda_ach_pct"] = None
+
 
     return {
         "profile": profile,

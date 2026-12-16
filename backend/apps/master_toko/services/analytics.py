@@ -603,7 +603,7 @@ def get_dashboard_breakdown_data(
             UPPER(TRIM(kdtk)) AS kdtk,
             total_investasi_pph_ppn AS investasi,
             ebitda_investasi,
-            payback_investasi_tahun,
+            payback,
             nilai_sipil,
             sewa_per_tahun
         FROM fact_lease
@@ -627,7 +627,7 @@ def get_dashboard_breakdown_data(
             COALESCE(spd.spd_noncoffee, 0) AS spd_noncoffee,
             ll.investasi AS nilai_investasi,
             ll.ebitda_investasi,
-            ll.payback_investasi_tahun,
+            ll.payback,
             ll.nilai_sipil,
             ll.sewa_per_tahun
         FROM store_profile sp
@@ -772,8 +772,8 @@ def get_dashboard_breakdown_data(
         COALESCE(SUM(nilai_investasi) FILTER (WHERE is_under = 1), 0)::double precision AS ext_3,
         COUNT(nilai_investasi)::int AS ext_4,
         COALESCE(SUM(ebitda_investasi), 0)::double precision AS ext_5,
-        COALESCE(SUM(payback_investasi_tahun), 0)::double precision AS ext_6,
-        COUNT(payback_investasi_tahun)::int AS ext_7,
+        COALESCE(SUM(payback), 0)::double precision AS ext_6,
+        COUNT(payback)::int AS ext_7,
         COALESCE(SUM(nilai_sipil), 0)::double precision AS ext_8,
         COALESCE(SUM(sewa_per_tahun), 0)::double precision AS ext_9
     FROM toko_eval
