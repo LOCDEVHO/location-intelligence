@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from django.db import connections, transaction
@@ -12,58 +11,9 @@ from apps.master_toko.services.csv_helpers import (
     coerce_profile_field,
     extract_col_series,
     extract_csv_dataframe,
+    get_next_loc_id_generator,
+    parse_lat_lon,
 )
-
-
-def _parse_lat_lon(lat_raw: Any, lon_raw: Any) -> tuple[float | None, float | None]:
-    lat_s = clean_str(lat_raw)
-    lon_s = clean_str(lon_raw)
-    if lat_s and not lon_s and "," in lat_s:
-        parts = [p.strip() for p in lat_s.split(",")]
-        if len(parts) == 2:
-            lat_s, lon_s = parts[0], parts[1]
-    if not lat_s or not lon_s:
-        return None, None
-    try:
-        lat = float(lat_s.replace(",", "."))
-        lon = float(lon_s.replace(",", "."))
-        if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
-            return lat, lon
-    except ValueError:
-        pass
-    return None, None
-
-
-def _get_next_loc_id_generator(cursor):
-    cursor.execute(
-        """
-        SELECT COALESCE(
-            MAX(NULLIF(REGEXP_REPLACE(loc_id, '[^0-9]', '', 'g'), '')::BIGINT),
-            0
-        )
-        FROM store_location
-        """
-    )
-    max_num = cursor.fetchone()[0] or 0
-
-    cursor.execute("SELECT loc_id FROM store_location WHERE loc_id IS NOT NULL LIMIT 1")
-    sample = cursor.fetchone()
-    sample_id = str(sample[0]).strip() if sample and sample[0] else "LOC_00001"
-    match = re.match(r"^([^0-9]*)([0-9]+)$", sample_id)
-    if match:
-        prefix, digits = match.group(1), match.group(2)
-        pad_len = max(len(digits), 5)
-    else:
-        prefix, pad_len = "LOC_", 5
-
-    counter = int(max_num)
-
-    def next_id() -> str:
-        nonlocal counter
-        counter += 1
-        return f"{prefix}{str(counter).zfill(pad_len)}"
-
-    return next_id
 
 
 def process_new_store_csv(
@@ -94,6 +44,8 @@ def process_new_store_csv(
     updated_existing_kdtk: list[str] = []
     skipped_existing_kdtk: list[str] = []
     skipped_invalid_rows = 0
+    skipped_reasons: list[str] = []
+    updated_fields_seen: set[str] = set()
     actor_nik = getattr(user, "nik", None)
 
     with transaction.atomic(using="master_toko_db"):
@@ -108,15 +60,19 @@ def process_new_store_csv(
                 if r[0]
             }
 
-            generate_loc_id = _get_next_loc_id_generator(cursor)
+            generate_loc_id = get_next_loc_id_generator(cursor)
 
             for i in range(len(df)):
                 kdtk = clean_str(kdtk_vals[i], uppercase=True)
                 branch_id = clean_str(branch_vals[i], uppercase=True)
                 store_name = clean_str(store_name_vals[i], uppercase=True)
 
+                if kdtk in {"KDTK", "KODE_TOKO", "KODE TOKO"}:
+                    continue
                 if not kdtk or not branch_id or not store_name:
                     skipped_invalid_rows += 1
+                    if len(skipped_reasons) < 15:
+                        skipped_reasons.append(f"Baris {i + 2}: KDTK/Branch/Store Name kosong.")
                     continue
 
                 if kdtk in existing_kdtks:
@@ -134,7 +90,7 @@ def process_new_store_csv(
                         regency = clean_str(loc_series["regency"][i], uppercase=True)
                         district = clean_str(loc_series["district"][i], uppercase=True)
                         village = clean_str(loc_series["village"][i], uppercase=True)
-                        lat, lon = _parse_lat_lon(lat_series[i], lon_series[i])
+                        lat, lon = parse_lat_lon(lat_series[i], lon_series[i])
                         if province is not None:
                             loc_updates.append("province = %s")
                             loc_params.append(province)
@@ -161,9 +117,15 @@ def process_new_store_csv(
                         "updated_by_id": actor_nik,
                     }
                     for col, vals in prof_series.items():
-                        coerced = coerce_profile_field(col, vals[i])
+                        raw_cell = vals[i]
+                        coerced = coerce_profile_field(col, raw_cell)
                         if coerced is not None:
                             prof_updates[col] = coerced
+                            updated_fields_seen.add(col)
+                        elif clean_str(raw_cell) is not None and len(skipped_reasons) < 15:
+                            skipped_reasons.append(
+                                f"Baris {i + 2} ({kdtk}): nilai kolom '{col}' ({raw_cell!r}) tidak valid sehingga dilewati."
+                            )
                     if not prof_updates.get("branch_name"):
                         prof_updates["branch_name"] = branch_lookup.get(branch_id, branch_id)
 
@@ -180,7 +142,7 @@ def process_new_store_csv(
                 regency = clean_str(loc_series["regency"][i], uppercase=True)
                 district = clean_str(loc_series["district"][i], uppercase=True)
                 village = clean_str(loc_series["village"][i], uppercase=True)
-                lat, lon = _parse_lat_lon(lat_series[i], lon_series[i])
+                lat, lon = parse_lat_lon(lat_series[i], lon_series[i])
 
                 if lat is not None and lon is not None:
                     cursor.execute(
@@ -246,5 +208,7 @@ def process_new_store_csv(
         "skipped_existing_count": len(skipped_existing_kdtk),
         "skipped_existing_kdtk": skipped_existing_kdtk[:30],
         "skipped_invalid_rows": skipped_invalid_rows,
+        "skipped_reasons": skipped_reasons,
+        "updated_profile_columns": sorted(updated_fields_seen),
         "sample_inserted": inserted_stores[:15],
     }

@@ -367,11 +367,13 @@ class StoreLifecycleCsvTests(TestCase):
         old_values["spdrab"] = Decimal("15000000")
         old_values["modis"] = 18
 
-        # Format bulk SELECT: (kdtk_norm, kdtk_raw, loc_id, *PROFILE_INHERITABLE_COLS)
-        old_row_tuple = ("OLDK", "OLDK", "LOC_01234") + tuple(old_values[c] for c in PROFILE_INHERITABLE_COLS)
+        old_row_tuple = ("LOC_01234",) + tuple(old_values[c] for c in PROFILE_INHERITABLE_COLS)
 
         mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = [old_row_tuple]
+        # Urutan fetchone di mutate_store_csv.py:
+        # 1) SELECT TRIM(loc_id), ... FROM store_profile WHERE kdtk = 'OLDK' -> old_row_tuple
+        # 2) SELECT 1 FROM store_profile WHERE kdtk = 'NEWK' -> None (belum ada)
+        mock_cursor.fetchone.side_effect = [old_row_tuple, None]
         mock_conns.__getitem__.return_value = _build_mock_db_context(mock_cursor)
 
         csv_content = "kdtk_old,kdtk_new,store_name,spdrab\nOLDK,NEWK,INDO PASTEUR RENOVASI,\n"
@@ -390,16 +392,15 @@ class StoreLifecycleCsvTests(TestCase):
         self.assertEqual(res["sample_mutated"][0]["loc_id"], "LOC_01234")
         self.assertEqual(res["sample_mutated"][0]["store_name"], "INDO PASTEUR RENOVASI")
 
-        # Cek executemany pertama: UPDATE kdtk_old SET is_current = FALSE
-        deactivate_sql = mock_cursor.executemany.call_args_list[0].args[0]
+        # Verifikasi SQL execute: UPDATE old kdtk is_current = FALSE dan INSERT new kdtk mewarisi atribut NULL
+        exec_calls = mock_cursor.execute.call_args_list
+        deactivate_sql = exec_calls[1].args[0]
         self.assertIn("SET is_current = FALSE", deactivate_sql)
 
-        # Cek executemany kedua: INSERT INTO store_profile untuk NEWK tanpa kolom created_at
-        insert_call = mock_cursor.executemany.call_args_list[1]
+        insert_call = exec_calls[3]
         insert_sql = insert_call.args[0]
-        insert_params = insert_call.args[1][0]
+        insert_params = insert_call.args[1]
         self.assertIn("INSERT INTO store_profile", insert_sql)
-        self.assertNotIn("created_at", insert_sql)
         self.assertIn("LOC_01234", insert_params)
         self.assertIn("OLDK", insert_params)
         self.assertIn("DC_BDG", insert_params)

@@ -8,7 +8,7 @@ from django.views import View
 from apps.accounts.mixins import AdminOrSuperadminRequiredMixin
 from apps.master_toko.forms import ResumePerformanceForm, SpdCsvUploadForm, StoreUpdateForm
 from apps.master_toko.models import Branch, FactSpdMonthly, ResumePerformance, StoreProfile
-from apps.master_toko.services.spd_csv_updater import process_spd_csv_upload
+from apps.master_toko.services.bulk_csv_updater import process_spd_csv_upload
 
 
 from django.contrib.auth.mixins import LoginRequiredMixin

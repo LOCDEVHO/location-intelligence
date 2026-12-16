@@ -79,14 +79,34 @@ def clean_decimal(val: Any) -> Decimal | None:
     s = clean_str(val)
     if s is None:
         return None
-    s = s.replace("Rp", "").replace("rp", "").replace(" ", "")
+    # Normalisasi karakter minus Unicode ke ASCII '-'
+    s = (
+        s.replace("\u2212", "-")
+        .replace("\u2013", "-")
+        .replace("\u2014", "-")
+    )
+    s = re.sub(r"(?i)rp\.?\s*", "", s).replace(" ", "")
+    if s.startswith("(") and s.endswith(")"):
+        s = "-" + s[1:-1].strip()
+
     if "," in s and "." in s:
         if s.rfind(",") > s.rfind("."):
+            # Format Indonesia: 12.500.000,50
             s = s.replace(".", "").replace(",", ".")
         else:
+            # Format US/Excel: 12,500,000.50
             s = s.replace(",", "")
     elif "," in s:
-        s = s.replace(",", ".")
+        # Jika koma lebih dari 1 (12,500,000) atau tepat 3 digit di belakang koma tunggal (12,500) -> pemisah ribuan
+        if s.count(",") > 1 or re.match(r"^-?\d{1,3}(,\d{3})+$", s):
+            s = s.replace(",", "")
+        else:
+            s = s.replace(",", ".")
+    elif "." in s:
+        # Jika titik lebih dari 1 (12.500.000) -> pemisah ribuan
+        if s.count(".") > 1:
+            s = s.replace(".", "")
+
     s = re.sub(r"[^0-9.\-]", "", s)
     if not s or s in {"-", "."}:
         return None
@@ -149,3 +169,56 @@ def extract_col_series(df: pd.DataFrame, col_letter: str | None) -> list[str | N
             f"Huruf kolom '{col_letter.upper()}' (indeks {idx + 1}) melebihi jumlah kolom CSV ({df.shape[1]} kolom)."
         )
     return df.iloc[:, idx].tolist()
+
+
+def parse_lat_lon(lat_raw: Any, lon_raw: Any) -> tuple[float | None, float | None]:
+    """Mem-parsing koordinat latitude & longitude (termasuk format gabungan 'lat, lon')."""
+    lat_s = clean_str(lat_raw)
+    lon_s = clean_str(lon_raw)
+    if lat_s and not lon_s and "," in lat_s:
+        parts = [p.strip() for p in lat_s.split(",")]
+        if len(parts) == 2:
+            lat_s, lon_s = parts[0], parts[1]
+    if not lat_s or not lon_s:
+        return None, None
+    try:
+        lat = float(lat_s.replace(",", "."))
+        lon = float(lon_s.replace(",", "."))
+        if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
+            return lat, lon
+    except ValueError:
+        pass
+    return None, None
+
+
+def get_next_loc_id_generator(cursor):
+    """Generator sekuensial loc_id baru berdasarkan angka terbesar di store_location."""
+    cursor.execute(
+        """
+        SELECT COALESCE(
+            MAX(NULLIF(REGEXP_REPLACE(loc_id, '[^0-9]', '', 'g'), '')::BIGINT),
+            0
+        )
+        FROM store_location
+        """
+    )
+    max_num = cursor.fetchone()[0] or 0
+
+    cursor.execute("SELECT loc_id FROM store_location WHERE loc_id IS NOT NULL LIMIT 1")
+    sample = cursor.fetchone()
+    sample_id = str(sample[0]).strip() if sample and sample[0] else "LOC_00001"
+    match = re.match(r"^([^0-9]*)([0-9]+)$", sample_id)
+    if match:
+        prefix, digits = match.group(1), match.group(2)
+        pad_len = max(len(digits), 5)
+    else:
+        prefix, pad_len = "LOC_", 5
+
+    counter = int(max_num)
+
+    def next_id() -> str:
+        nonlocal counter
+        counter += 1
+        return f"{prefix}{str(counter).zfill(pad_len)}"
+
+    return next_id

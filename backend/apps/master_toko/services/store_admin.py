@@ -2,6 +2,7 @@ from datetime import date, datetime
 from django.db import connections, transaction
 from django.utils import timezone
 from apps.accounts.models import User
+from apps.master_toko.services.analytics import resolve_hierarchy_rows
 
 
 def _to_iso(val) -> str | None:
@@ -14,37 +15,22 @@ def _to_iso(val) -> str | None:
 
 
 
-def _build_branch_hierarchy_lookup() -> dict[str, dict]:
+def _build_branch_hierarchy_lookup(user: User | None = None) -> dict[str, dict]:
     """
-    Resolusi rantai hierarki SM -> RLM -> LOCAM -> CABANG dari database default (SQLite)
-    agar setiap cabang memiliki info hierarki tanpa query lintas database.
+    Resolusi rantai hierarki SM -> RLM -> LOCAM -> CABANG menggunakan Single Source of Truth
+    analytics.resolve_hierarchy_rows().
     """
-    cabang_users = (
-        User.objects
-        .filter(role=User.RoleChoices.CABANG)
-        .select_related("manager__manager__manager")
-    )
+    actor = user or User(role=User.RoleChoices.SUPERADMIN, is_superadmin=True, username="SYSTEM")
+    scoped_rows, _ = resolve_hierarchy_rows(actor)
     lookup: dict[str, dict] = {}
-    for u in cabang_users:
-        code = (u.kode_cabang or u.username or "").strip().upper()
-        if not code:
-            continue
-        locam_u = u.manager if u.manager and u.manager.role == User.RoleChoices.LOCAM else None
-        rlm_u = (
-            locam_u.manager
-            if locam_u and locam_u.manager and locam_u.manager.role == User.RoleChoices.RLM
-            else (u.manager if u.manager and u.manager.role == User.RoleChoices.RLM else None)
-        )
-        sm_u = (
-            rlm_u.manager
-            if rlm_u and rlm_u.manager and rlm_u.manager.role == User.RoleChoices.SM
-            else None
-        )
-        lookup[code] = {
-            "sm": sm_u.username if sm_u else "-",
-            "rlm": rlm_u.username if rlm_u else "-",
-            "locam": locam_u.username if locam_u else "-",
-        }
+    for row in scoped_rows:
+        code = (row.get("CABANG") or "").strip().upper()
+        if code:
+            lookup[code] = {
+                "sm": row.get("SM") or "-",
+                "rlm": row.get("RLM") or "-",
+                "locam": row.get("LOCAM") or "-",
+            }
     return lookup
 
 

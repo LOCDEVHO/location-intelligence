@@ -33,86 +33,68 @@ def process_mutate_store_csv(
         for col in PROFILE_INHERITABLE_COLS
     }
 
-    valid_indices: list[tuple[int, str, str]] = []
+    mutated_items: list[dict] = []
+    not_found_old_kdtk: list[str] = []
     skipped_reasons: list[str] = []
     skipped_invalid_rows = 0
     actor_nik = getattr(user, "nik", None)
-
-    for i in range(len(df)):
-        csv_row_num = csv_rows[i]
-        kdtk_old = clean_str(old_kdtk_vals[i], uppercase=True)
-        kdtk_new = clean_str(new_kdtk_vals[i], uppercase=True)
-
-        if kdtk_old in {"KDTK", "KDTK_OLD", "KDTK LAMA"}:
-            continue
-
-        if not kdtk_old or not kdtk_new or kdtk_old == kdtk_new:
-            skipped_invalid_rows += 1
-            if len(skipped_reasons) < 15:
-                skipped_reasons.append(
-                    f"Baris {csv_row_num}: KDTK Lama/Baru kosong atau identik (old={kdtk_old!r}, new={kdtk_new!r})."
-                )
-            continue
-
-        if len(kdtk_old) > 20 or len(kdtk_new) > 20:
-            raise ValueError(
-                f"Baris {csv_row_num}: panjang KDTK melebihi 20 karakter (old='{kdtk_old[:25]}', new='{kdtk_new[:25]}'). "
-                f"Periksa huruf kolom atau pemisah (delimiter) CSV."
-            )
-
-        valid_indices.append((i, kdtk_old, kdtk_new))
-
-    all_lookup_kdtks = list({k for _, old_k, new_k in valid_indices for k in (old_k, new_k)})
-    mutated_items: list[dict] = []
-    not_found_old_kdtk: list[str] = []
 
     select_cols_sql = ", ".join(f'"{c}"' for c in PROFILE_INHERITABLE_COLS)
 
     with transaction.atomic(using="master_toko_db"):
         with connections["master_toko_db"].cursor() as cursor:
-            existing_profiles: dict[str, tuple[str, str, dict[str, Any]]] = {}
-            if all_lookup_kdtks:
+            for i in range(len(df)):
+                csv_row_num = csv_rows[i]
+                kdtk_old = clean_str(old_kdtk_vals[i], uppercase=True)
+                kdtk_new = clean_str(new_kdtk_vals[i], uppercase=True)
+
+                if kdtk_old in {"KDTK", "KDTK_OLD", "KDTK LAMA"}:
+                    continue
+
+                if not kdtk_old or not kdtk_new or kdtk_old == kdtk_new:
+                    skipped_invalid_rows += 1
+                    if len(skipped_reasons) < 15:
+                        skipped_reasons.append(
+                            f"Baris {csv_row_num}: KDTK Lama/Baru kosong atau identik (old={kdtk_old!r}, new={kdtk_new!r})."
+                        )
+                    continue
+
+                if len(kdtk_old) > 20 or len(kdtk_new) > 20:
+                    raise ValueError(
+                        f"Baris {csv_row_num}: panjang KDTK melebihi 20 karakter (old='{kdtk_old[:25]}', new='{kdtk_new[:25]}')."
+                    )
+
                 cursor.execute(
                     f"""
-                    SELECT UPPER(TRIM(kdtk)) AS kdtk_norm, kdtk, TRIM(loc_id), {select_cols_sql}
+                    SELECT TRIM(loc_id), {select_cols_sql}
                     FROM store_profile
-                    WHERE kdtk = ANY(%s) OR UPPER(TRIM(kdtk)) = ANY(%s)
+                    WHERE TRIM(UPPER(kdtk)) = %s
+                    LIMIT 1
                     """,
-                    [all_lookup_kdtks, all_lookup_kdtks],
+                    [kdtk_old],
                 )
-                for row in cursor.fetchall():
-                    k_norm = row[0]
-                    k_raw = row[1]
-                    loc_id = str(row[2]).strip() if row[2] else ""
-                    attrs = dict(zip(PROFILE_INHERITABLE_COLS, row[3:]))
-                    if k_norm:
-                        existing_profiles[k_norm] = (k_raw, loc_id, attrs)
-
-            old_updates: list[tuple[Any, Any, str]] = []
-            new_updates: list[list[Any]] = []
-            new_inserts: list[list[Any]] = []
-
-            update_cols = [
-                "loc_id", "predecessor", "is_current", "updated_by_id",
-                *PROFILE_INHERITABLE_COLS,
-            ]
-            insert_cols = [
-                "kdtk", "loc_id", "predecessor", "is_current", "created_by_id", "updated_by_id",
-                *PROFILE_INHERITABLE_COLS,
-            ]
-
-            for i, kdtk_old, kdtk_new in valid_indices:
-                csv_row_num = csv_rows[i]
-                old_entry = existing_profiles.get(kdtk_old)
-                if not old_entry or not old_entry[1]:
+                old_row = cursor.fetchone()
+                if not old_row or not old_row[0]:
                     not_found_old_kdtk.append(kdtk_old)
                     if len(skipped_reasons) < 15:
                         skipped_reasons.append(f"Baris {csv_row_num}: KDTK Lama '{kdtk_old}' tidak ditemukan di store_profile.")
                     continue
 
-                old_k_raw, loc_id, old_attrs = old_entry
+                loc_id = str(old_row[0]).strip()
+                old_attrs = dict(zip(PROFILE_INHERITABLE_COLS, old_row[1:]))
+
                 mutasiout_csv = clean_date(prof_series["mutasiout"][i]) if "mutasiout" in prof_series else None
-                old_updates.append((mutasiout_csv, actor_nik, old_k_raw))
+                cursor.execute(
+                    """
+                    UPDATE store_profile
+                    SET is_current = FALSE,
+                        mutasiout = COALESCE(%s, mutasiout),
+                        updated_by_id = %s,
+                        updated_at = NOW()
+                    WHERE TRIM(UPPER(kdtk)) = %s
+                    """,
+                    [mutasiout_csv, actor_nik, kdtk_old],
+                )
 
                 new_payload: dict[str, Any] = {
                     "kdtk": kdtk_new,
@@ -126,12 +108,28 @@ def process_mutate_store_csv(
                     csv_val = coerce_profile_field(col, prof_series[col][i])
                     new_payload[col] = csv_val if csv_val is not None else old_attrs.get(col)
 
-                if kdtk_new in existing_profiles:
-                    new_k_raw = existing_profiles[kdtk_new][0]
-                    new_updates.append([new_payload[c] for c in update_cols] + [new_k_raw])
+                cursor.execute(
+                    "SELECT 1 FROM store_profile WHERE TRIM(UPPER(kdtk)) = %s LIMIT 1",
+                    [kdtk_new],
+                )
+                already_exists = cursor.fetchone() is not None
+
+                if already_exists:
+                    update_cols = [c for c in new_payload.keys() if c not in {"kdtk", "created_by_id"}]
+                    set_clause = ", ".join(f'"{c}" = %s' for c in update_cols) + ", updated_at = NOW()"
+                    cursor.execute(
+                        f'UPDATE store_profile SET {set_clause} WHERE TRIM(UPPER(kdtk)) = %s',
+                        [new_payload[c] for c in update_cols] + [kdtk_new],
+                    )
                 else:
-                    new_inserts.append([new_payload[c] for c in insert_cols])
-                    existing_profiles[kdtk_new] = (kdtk_new, loc_id, new_payload)
+                    cols = list(new_payload.keys()) + ["created_at", "updated_at"]
+                    placeholders = ["%s"] * len(new_payload) + ["NOW()", "NOW()"]
+                    sql_cols = ", ".join(f'"{c}"' for c in cols)
+                    sql_vals = ", ".join(placeholders)
+                    cursor.execute(
+                        f"INSERT INTO store_profile ({sql_cols}) VALUES ({sql_vals})",
+                        list(new_payload.values()),
+                    )
 
                 mutated_items.append(
                     {
@@ -140,36 +138,6 @@ def process_mutate_store_csv(
                         "loc_id": loc_id,
                         "store_name": new_payload.get("store_name"),
                     }
-                )
-
-            if old_updates:
-                cursor.executemany(
-                    """
-                    UPDATE store_profile
-                    SET is_current = FALSE,
-                        mutasiout = COALESCE(%s, mutasiout),
-                        updated_by_id = %s,
-                        updated_at = NOW()
-                    WHERE kdtk = %s
-                    """,
-                    old_updates,
-                )
-
-            if new_updates:
-                set_clause = ", ".join(f'"{c}" = %s' for c in update_cols) + ", updated_at = NOW()"
-                cursor.executemany(
-                    f"UPDATE store_profile SET {set_clause} WHERE kdtk = %s",
-                    new_updates,
-                )
-
-            if new_inserts:
-                cols_with_ts = insert_cols + ["updated_at"]
-                placeholders = ["%s"] * len(insert_cols) + ["NOW()"]
-                sql_cols = ", ".join(f'"{c}"' for c in cols_with_ts)
-                sql_vals = ", ".join(placeholders)
-                cursor.executemany(
-                    f"INSERT INTO store_profile ({sql_cols}) VALUES ({sql_vals})",
-                    new_inserts,
                 )
 
     if not mutated_items and (not_found_old_kdtk or skipped_reasons):
