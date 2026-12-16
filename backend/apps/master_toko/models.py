@@ -196,12 +196,19 @@ class FactSpdWeekly(models.Model):
 
 
 class FactLease(models.Model):
-    pk = models.CompositePrimaryKey("kdtk", "periode")
+    pk = models.CompositePrimaryKey("kdtk", "periode_sewa")
     kdtk = models.CharField(max_length=20)
-    periode = models.DateField()
-    investasi = models.FloatField(null=True, blank=True)
+    periode_sewa = models.DateField()
+    estimasi_opsi = models.FloatField(null=True, blank=True)
+    estimasi_jatuh_tempo_opsi = models.DateField(null=True, blank=True)
+    ppn = models.FloatField(null=True, blank=True)
+    total_investasi_pph = models.FloatField(null=True, blank=True)
+    total_investasi_pph_ppn = models.FloatField(null=True, blank=True)
     nilai_sipil = models.FloatField(null=True, blank=True)
+    ebitda_investasi = models.FloatField(null=True, blank=True)
+    payback = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     jenis_bangunan = models.CharField(max_length=100, null=True, blank=True)
+    kepemilikan = models.CharField(max_length=50, null=True, blank=True)
     sewa_per_tahun = models.FloatField(null=True, blank=True)
     sewa_murah = models.FloatField(null=True, blank=True)
     sewa_wajar = models.FloatField(null=True, blank=True)
@@ -209,11 +216,12 @@ class FactLease(models.Model):
     sipil_murah = models.FloatField(null=True, blank=True)
     sipil_wajar = models.FloatField(null=True, blank=True)
     sipil_mahal = models.FloatField(null=True, blank=True)
+    is_current = models.BooleanField(default=True)
 
     class Meta:
         managed = False
         db_table = "fact_lease"
-        ordering = ["-periode", "kdtk"]
+        ordering = ["-periode_sewa", "kdtk"]
 
     def __str__(self):
-        return f"LEASE {self.kdtk} @ {self.periode}"
+        return f"LEASE {self.kdtk} @ {self.periode_sewa}"

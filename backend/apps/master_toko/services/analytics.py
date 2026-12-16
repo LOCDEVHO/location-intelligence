@@ -581,10 +581,11 @@ def get_dashboard_breakdown_data(
     latest_lease AS (
         SELECT DISTINCT ON (UPPER(TRIM(kdtk)))
             UPPER(TRIM(kdtk)) AS kdtk,
-            investasi
+            total_investasi_pph_ppn AS investasi
         FROM fact_lease
-        WHERE investasi IS NOT NULL
-        ORDER BY UPPER(TRIM(kdtk)), periode DESC
+        WHERE is_current = TRUE
+          AND total_investasi_pph_ppn IS NOT NULL
+        ORDER BY UPPER(TRIM(kdtk)), periode_sewa DESC
     ),
     toko_base AS (
         SELECT
@@ -1357,10 +1358,11 @@ def get_drilldown_stores_data(
     latest_lease AS (
         SELECT DISTINCT ON (UPPER(TRIM(kdtk)))
             UPPER(TRIM(kdtk)) AS kdtk,
-            investasi
+            total_investasi_pph_ppn AS investasi
         FROM fact_lease
-        WHERE investasi IS NOT NULL
-        ORDER BY UPPER(TRIM(kdtk)), periode DESC
+        WHERE is_current = TRUE
+          AND total_investasi_pph_ppn IS NOT NULL
+        ORDER BY UPPER(TRIM(kdtk)), periode_sewa DESC
     ),
     spd_slice AS (
         SELECT kdtk, {spd_select_cols}
