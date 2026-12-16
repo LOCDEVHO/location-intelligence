@@ -57,9 +57,9 @@ export class ErrorBoundary extends React.Component<
         <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
           <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-lg overflow-hidden">
             <div className="h-1.5 w-full flex">
-              <div className="w-1/3 bg-[#0066B3]" />
-              <div className="w-1/3 bg-[#FFCC00]" />
-              <div className="w-1/3 bg-[#E31E24]" />
+              <div className="w-1/3 bg-brand-blue" />
+              <div className="w-1/3 bg-brand-yellow" />
+              <div className="w-1/3 bg-brand-red" />
             </div>
 
             <div className="p-8 text-center">
@@ -89,7 +89,7 @@ export class ErrorBoundary extends React.Component<
                 <button
                   type="button"
                   onClick={this.handleReload}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#0066B3] hover:bg-[#005291] text-white text-xs font-bold uppercase tracking-wider shadow-xs transition cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-brand-blue hover:bg-[#005291] text-white text-xs font-bold uppercase tracking-wider shadow-xs transition cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Muat Ulang Halaman</span>
