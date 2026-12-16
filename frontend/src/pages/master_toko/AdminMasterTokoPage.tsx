@@ -47,13 +47,20 @@ export const AdminMasterTokoPage: React.FC<{ defaultSection?: AdminSectionKey }>
     return <Navigate to="/login" replace />;
   }
 
-  if (!user.is_superadmin && !user.is_admin) {
+  const isAdminOrSuperadmin = Boolean(user.is_superadmin || user.is_admin);
+  const isCabang = user.role === 'CABANG';
+
+  if (!isAdminOrSuperadmin && !isCabang) {
     return <Navigate to="/403" replace />;
   }
 
-  const activeSection = (tab || defaultSection) as AdminSectionKey;
+  const activeSection = (tab || (isCabang ? 'store' : defaultSection)) as AdminSectionKey;
   if (!VALID_SECTIONS.includes(activeSection)) {
-    return <Navigate to="/master-toko/admin/resume" replace />;
+    return <Navigate to={isCabang ? '/master-toko/admin/store' : '/master-toko/admin/resume'} replace />;
+  }
+
+  if (isCabang && activeSection !== 'store') {
+    return <Navigate to="/403" replace />;
   }
 
   return (

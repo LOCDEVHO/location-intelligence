@@ -134,6 +134,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     }`;
 
   const canManageAdmin = Boolean(user?.is_superadmin || user?.is_admin);
+  const isCabangRole = user?.role === 'CABANG';
 
   return (
     <aside
@@ -347,17 +348,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           </div>
 
           {/* =============================================================== */}
-          {/* SECTION 3: ADMINISTRATOR (VISIBILITY: SUPERADMIN & ADMIN)       */}
+          {/* SECTION 3: ADMINISTRATOR (ADMIN+ FULL | CABANG: EDIT MASTER TOKO) */}
           {/* =============================================================== */}
-          {canManageAdmin && (
+          {(canManageAdmin || isCabangRole) && (
             <div className="pt-3 border-t border-slate-100 space-y-1">
               {!isCollapsed && (
                 <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
-                  ADMINISTRATOR
+                  {canManageAdmin ? 'ADMINISTRATOR' : 'MASTER TOKO CABANG'}
                 </p>
               )}
 
-              {/* 1. Master Toko (Dropdown: 5 sub-menu) */}
+              {/* 1. Master Toko (Dropdown: 5 sub-menu untuk Admin+, 1 sub-menu untuk Cabang) */}
               <div>
                 <button
                   type="button"
@@ -388,30 +389,36 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                       <FileEdit className="w-3.5 h-3.5 shrink-0" />
                       <span>Edit Master Toko</span>
                     </NavLink>
-                    <NavLink to="/master-toko/admin/toko-baru" onClick={onCloseMobile} className={subLinkClass}>
-                      <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>Upload Toko Baru</span>
-                    </NavLink>
-                    <NavLink to="/master-toko/admin/toko-tutup" onClick={onCloseMobile} className={subLinkClass}>
-                      <XCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>Upload Toko Tutup</span>
-                    </NavLink>
-                    <NavLink to="/master-toko/admin/mutasi-toko" onClick={onCloseMobile} className={subLinkClass}>
-                      <FolderSync className="w-3.5 h-3.5 shrink-0" />
-                      <span>Upload Mutasi KDTK</span>
-                    </NavLink>
-                    <NavLink
-                      to="/master-toko/admin/trend-new-store"
-                      onClick={onCloseMobile}
-                      className={subLinkClass}
-                    >
-                      <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-                      <span>Trend New Store</span>
-                    </NavLink>
+                    {canManageAdmin && (
+                      <>
+                        <NavLink to="/master-toko/admin/toko-baru" onClick={onCloseMobile} className={subLinkClass}>
+                          <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Upload Toko Baru</span>
+                        </NavLink>
+                        <NavLink to="/master-toko/admin/toko-tutup" onClick={onCloseMobile} className={subLinkClass}>
+                          <XCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>Upload Toko Tutup</span>
+                        </NavLink>
+                        <NavLink to="/master-toko/admin/mutasi-toko" onClick={onCloseMobile} className={subLinkClass}>
+                          <FolderSync className="w-3.5 h-3.5 shrink-0" />
+                          <span>Upload Mutasi KDTK</span>
+                        </NavLink>
+                        <NavLink
+                          to="/master-toko/admin/trend-new-store"
+                          onClick={onCloseMobile}
+                          className={subLinkClass}
+                        >
+                          <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                          <span>Trend New Store</span>
+                        </NavLink>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
 
+              {canManageAdmin && (
+                <>
               {/* 2. Master Buka Toko (Dropdown: 4 sub-menu) */}
               <div>
                 <button
@@ -519,6 +526,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                 <FileSpreadsheet className="w-4 h-4 shrink-0 text-brand-blue" />
                 {!isCollapsed && <span className="truncate">Master PNL</span>}
               </NavLink>
+                </>
+              )}
             </div>
           )}
 

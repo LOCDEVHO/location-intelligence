@@ -74,11 +74,41 @@ export interface AdminStoreProfileForm {
   cooler: number | string | null;
 }
 
+export interface AdminStoreLeaseItem {
+  kdtk: string;
+  periode_sewa: string;
+  estimasi_opsi: string | null;
+  estimasi_jatuh_tempo_opsi: string | null;
+  total_investasi_pph_ppn: number | null;
+  ppn: number | null;
+  total_investasi_pph: number | null;
+  ebitda_investasi: number | null;
+  payback: number | null;
+  nilai_sipil: number | null;
+  jenis_bangunan: string;
+  sewa_per_tahun: number | null;
+  sewa_murah: number | null;
+  sewa_wajar: number | null;
+  sewa_mahal: number | null;
+  sipil_murah: number | null;
+  sipil_wajar: number | null;
+  sipil_mahal: number | null;
+  kepemilikan: string;
+  is_current: boolean;
+}
+
+export interface AdminStoreLeaseOptions {
+  jenis_bangunan: string[];
+  kepemilikan: string[];
+}
+
 export interface AdminStoreDetailResponse {
   detail?: string;
   context: AdminStoreContext;
   location: AdminStoreLocationForm;
   profile: AdminStoreProfileForm;
+  leases?: AdminStoreLeaseItem[];
+  lease_options?: AdminStoreLeaseOptions;
   branches: BranchOption[];
 }
 
