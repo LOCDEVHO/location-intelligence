@@ -73,6 +73,7 @@ from apps.master_toko.services.store_admin import (
     get_admin_store_detail,
     get_all_branches_list,
     get_store_branch_code,
+    delete_single_lease_row,
     insert_new_lease_period,
     search_admin_stores,
     update_admin_store,
@@ -353,6 +354,35 @@ class AdminStoreLeaseUpdateAPIView(APIView):
         return Response(
             {
                 "detail": f"Data sewa {kdtk.upper()} periode {periode_sewa} berhasil disimpan.",
+                "leases": leases,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def delete(self, request, kdtk: str, periode_sewa: str):
+        denied = _authorize_store_cabang_access(request.user, kdtk)
+        if denied is not None:
+            return denied
+
+        try:
+            leases = delete_single_lease_row(
+                kdtk=kdtk,
+                periode_sewa_raw=periode_sewa,
+                updated_by_nik=request.user.nik,
+            )
+        except LookupError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal menghapus baris sewa: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "detail": f"Data sewa {kdtk.upper()} periode {periode_sewa} berhasil dihapus.",
                 "leases": leases,
             },
             status=status.HTTP_200_OK,

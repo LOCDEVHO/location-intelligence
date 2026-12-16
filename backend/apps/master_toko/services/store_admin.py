@@ -663,3 +663,82 @@ def insert_new_lease_period(
             )
 
     return get_store_leases(kdtk_clean)
+
+
+def delete_single_lease_row(
+    kdtk: str,
+    periode_sewa_raw: str,
+    updated_by_nik: int,
+) -> list[dict]:
+    """
+    Menghapus satu baris periode sewa dari fact_lease.
+    Jika baris yang dihapus berstatus is_current = TRUE, otomatis promosikan periode terbaru yang tersisa menjadi is_current = TRUE.
+    """
+    kdtk_clean = (kdtk or "").strip().upper()
+    periode_date = coerce_lease_field("periode_sewa", periode_sewa_raw)
+    if not kdtk_clean or not periode_date:
+        raise ValueError("KDTK dan periode_sewa tidak valid.")
+
+    periode_str = periode_date.strftime("%Y-%m-%d")
+    conn = connections["master_toko_db"]
+    with transaction.atomic(using="master_toko_db"):
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT kdtk, is_current
+                FROM fact_lease
+                WHERE UPPER(TRIM(kdtk)) = %s
+                  AND periode_sewa = %s
+                LIMIT 1;
+                """,
+                [kdtk_clean, periode_str],
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise LookupError(
+                    f"Data sewa KDTK '{kdtk_clean}' untuk periode '{periode_str}' tidak ditemukan."
+                )
+
+            db_kdtk, was_current = row[0], bool(row[1])
+            cursor.execute(
+                """
+                DELETE FROM fact_lease
+                WHERE kdtk = %s
+                  AND periode_sewa = %s;
+                """,
+                [db_kdtk, periode_str],
+            )
+
+            if was_current:
+                cursor.execute(
+                    """
+                    SELECT periode_sewa
+                    FROM fact_lease
+                    WHERE kdtk = %s
+                    ORDER BY periode_sewa DESC
+                    LIMIT 1;
+                    """,
+                    [db_kdtk],
+                )
+                latest_remaining = cursor.fetchone()
+                if latest_remaining:
+                    cursor.execute(
+                        """
+                        UPDATE fact_lease
+                        SET is_current = TRUE
+                        WHERE kdtk = %s
+                          AND periode_sewa = %s;
+                        """,
+                        [db_kdtk, latest_remaining[0]],
+                    )
+
+            cursor.execute(
+                """
+                UPDATE store_profile
+                SET updated_by_id = %s, updated_at = %s
+                WHERE UPPER(TRIM(kdtk)) = %s;
+                """,
+                [updated_by_nik, timezone.now(), kdtk_clean],
+            )
+
+    return get_store_leases(kdtk_clean)
