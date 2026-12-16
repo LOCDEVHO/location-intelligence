@@ -111,6 +111,59 @@ def sync_fact_lease_scd2(
     all_cols_sql = ", ".join(FACT_LEASE_ALL_COLS)
     set_sql = ",\n                    ".join(set_clauses)
 
+    conn = connections[using]
+    if conn.vendor != "postgresql":
+        with transaction.atomic(using=using):
+            with conn.cursor() as cursor:
+                if current_targets:
+                    for kdtk, new_periode in current_targets:
+                        cursor.execute(
+                            "SELECT periode_sewa FROM fact_lease WHERE kdtk = %s AND is_current = 1;",
+                            [kdtk],
+                        )
+                        existing_active = cursor.fetchone()
+                        if existing_active and str(existing_active[0])[:10] != new_periode.strftime("%Y-%m-%d"):
+                            cursor.execute(
+                                "UPDATE fact_lease SET is_current = 0 WHERE kdtk = %s AND is_current = 1;",
+                                [kdtk],
+                            )
+                            deactivated_count += cursor.rowcount
+
+                all_cols_sql = ", ".join(FACT_LEASE_ALL_COLS)
+                placeholders = ", ".join(["%s"] * len(FACT_LEASE_ALL_COLS))
+                update_sets = ", ".join(
+                    f"{col} = COALESCE(excluded.{col}, fact_lease.{col})"
+                    for col in UPDATABLE_LEASE_COLS
+                ) + ", is_current = excluded.is_current"
+
+                for r in cleaned_rows:
+                    vals = []
+                    for col in FACT_LEASE_ALL_COLS:
+                        v = r.get(col)
+                        if isinstance(v, date):
+                            vals.append(v.strftime("%Y-%m-%d"))
+                        elif isinstance(v, bool):
+                            vals.append(1 if v else 0)
+                        elif v is not None and hasattr(v, "__float__") and not isinstance(v, (int, float)):
+                            vals.append(float(v))
+                        else:
+                            vals.append(v)
+                    cursor.execute(
+                        f"""
+                        INSERT INTO fact_lease ({all_cols_sql})
+                        VALUES ({placeholders})
+                        ON CONFLICT (kdtk, periode_sewa) DO UPDATE SET {update_sets};
+                        """,
+                        vals,
+                    )
+                    upserted_count += cursor.rowcount
+
+        return {
+            "processed": len(cleaned_rows),
+            "deactivated": deactivated_count,
+            "upserted": upserted_count,
+        }
+
     with transaction.atomic(using=using):
         with conn.cursor() as cursor:
             # 1. Nonaktifkan baris aktif lama jika periode_sewa baru berbeda (SCD Type 2)

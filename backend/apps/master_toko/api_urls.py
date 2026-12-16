@@ -22,6 +22,8 @@ from apps.master_toko.api_views import (
     AdminSpdCsvUploadAPIView,
     AdminSpdWeeklyCsvUploadAPIView,
     AdminStoreDetailUpdateAPIView,
+    AdminStoreLeaseCreateAPIView,
+    AdminStoreLeaseUpdateAPIView,
     AdminStoreSearchAPIView,
 )
 
@@ -60,5 +62,18 @@ urlpatterns += [
         "admin/master-toko/upload-pnl/",
         AdminPnlCsvUploadAPIView.as_view(),
         name="api_admin_upload_pnl",
+    ),
+]
+
+urlpatterns += [
+    path(
+        "admin/master-toko/stores/<str:kdtk>/leases/",
+        AdminStoreLeaseCreateAPIView.as_view(),
+        name="api_admin_store_lease_create",
+    ),
+    path(
+        "admin/master-toko/stores/<str:kdtk>/leases/<str:periode_sewa>/",
+        AdminStoreLeaseUpdateAPIView.as_view(),
+        name="api_admin_store_lease_update",
     ),
 ]

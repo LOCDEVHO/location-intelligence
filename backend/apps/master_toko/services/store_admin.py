@@ -1,8 +1,31 @@
 from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
 from django.db import connections, transaction
 from django.utils import timezone
+
 from apps.accounts.models import User
 from apps.master_toko.services.analytics import resolve_hierarchy_rows
+from apps.master_toko.services.csv_helpers import (
+    FACT_LEASE_ALL_COLS,
+    VALID_JENIS_BANGUNAN,
+    VALID_KEPEMILIKAN,
+    coerce_lease_field,
+)
+from apps.master_toko.services.lease_sync import sync_fact_lease_scd2
+
+REQUIRED_NEW_LEASE_FIELDS: tuple[str, ...] = (
+    "periode_sewa",
+    "estimasi_opsi",
+    "estimasi_jatuh_tempo_opsi",
+    "total_investasi_pph_ppn",
+    "ebitda_investasi",
+)
+
+EDITABLE_LEASE_FIELDS: tuple[str, ...] = tuple(
+    c for c in FACT_LEASE_ALL_COLS if c not in ("kdtk", "periode_sewa", "is_current")
+)
 
 
 def _to_iso(val) -> str | None:
@@ -14,13 +37,20 @@ def _to_iso(val) -> str | None:
     return s or None
 
 
+def _to_float(val) -> float | None:
+    if val is None:
+        return None
+    if isinstance(val, Decimal):
+        return float(val)
+    return float(val)
+
 
 def _build_branch_hierarchy_lookup(user: User | None = None) -> dict[str, dict]:
     """
     Resolusi rantai hierarki SM -> RLM -> LOCAM -> CABANG menggunakan Single Source of Truth
     analytics.resolve_hierarchy_rows().
     """
-    actor = user or User(role=User.RoleChoices.SUPERADMIN, is_superadmin=True, username="SYSTEM")
+    actor = user or User(role=User.RoleChoices.SUPERADMIN, is_superuser=True, username="SYSTEM")
     scoped_rows, _ = resolve_hierarchy_rows(actor)
     lookup: dict[str, dict] = {}
     for row in scoped_rows:
@@ -34,15 +64,49 @@ def _build_branch_hierarchy_lookup(user: User | None = None) -> dict[str, dict]:
     return lookup
 
 
-def get_all_branches_list() -> list[dict]:
+def get_store_branch_code(kdtk: str) -> str | None:
+    """Mengambil branch_id milik kdtk dari master_toko_db (mengembalikan '' jika toko ada tapi cabang kosong, None jika kdtk tidak ada)."""
+    kdtk_clean = (kdtk or "").strip().upper()
+    if not kdtk_clean:
+        return None
     with connections["master_toko_db"].cursor() as cursor:
         cursor.execute(
             """
-            SELECT TRIM(branch_id) AS branch_id, name, region
-            FROM public.branch
-            ORDER BY TRIM(branch_id) ASC;
-            """
+            SELECT TRIM(sl.branch_id)
+            FROM store_profile sp
+            LEFT JOIN store_location sl ON sp.loc_id = sl.loc_id
+            WHERE UPPER(TRIM(sp.kdtk)) = %s
+            LIMIT 1;
+            """,
+            [kdtk_clean],
         )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        return (row[0] or "").strip().upper()
+
+
+def get_all_branches_list(allowed_branch_id: str | None = None) -> list[dict]:
+    branch_filter = (allowed_branch_id or "").strip().upper()
+    with connections["master_toko_db"].cursor() as cursor:
+        if branch_filter:
+            cursor.execute(
+                """
+                SELECT TRIM(branch_id) AS branch_id, name, region
+                FROM branch
+                WHERE UPPER(TRIM(branch_id)) = %s
+                ORDER BY TRIM(branch_id) ASC;
+                """,
+                [branch_filter],
+            )
+        else:
+            cursor.execute(
+                """
+                SELECT TRIM(branch_id) AS branch_id, name, region
+                FROM branch
+                ORDER BY TRIM(branch_id) ASC;
+                """
+            )
         return [
             {"branch_id": r[0], "name": r[1], "region": r[2]}
             for r in cursor.fetchall()
@@ -110,6 +174,60 @@ def search_admin_stores(q: str = "", branch_id: str = "", limit: int = 30) -> li
     ]
 
 
+def get_store_leases(kdtk: str) -> list[dict]:
+    """Mengambil seluruh histori kontrak sewa & investasi milik kdtk (is_current DESC, periode_sewa DESC)."""
+    kdtk_clean = (kdtk or "").strip().upper()
+    if not kdtk_clean:
+        return []
+
+    cols_sql = ", ".join(FACT_LEASE_ALL_COLS)
+    with connections["master_toko_db"].cursor() as cursor:
+        cursor.execute(
+            f"""
+            SELECT {cols_sql}
+            FROM fact_lease
+            WHERE UPPER(TRIM(kdtk)) = %s
+            ORDER BY is_current DESC, periode_sewa DESC;
+            """,
+            [kdtk_clean],
+        )
+        rows = cursor.fetchall()
+
+    results: list[dict] = []
+    for row in rows:
+        item = dict(zip(FACT_LEASE_ALL_COLS, row))
+        payback_val = item.get("payback")
+        results.append(
+            {
+                "kdtk": item["kdtk"],
+                "periode_sewa": _to_iso(item["periode_sewa"])[:10] if item["periode_sewa"] else None,
+                "estimasi_opsi": _to_iso(item["estimasi_opsi"])[:10] if item["estimasi_opsi"] else None,
+                "estimasi_jatuh_tempo_opsi": (
+                    _to_iso(item["estimasi_jatuh_tempo_opsi"])[:10]
+                    if item["estimasi_jatuh_tempo_opsi"]
+                    else None
+                ),
+                "total_investasi_pph_ppn": _to_float(item["total_investasi_pph_ppn"]),
+                "ppn": _to_float(item["ppn"]),
+                "total_investasi_pph": _to_float(item["total_investasi_pph"]),
+                "ebitda_investasi": _to_float(item["ebitda_investasi"]),
+                "payback": round(float(payback_val), 2) if payback_val is not None else None,
+                "nilai_sipil": _to_float(item["nilai_sipil"]),
+                "jenis_bangunan": item["jenis_bangunan"] or "",
+                "sewa_per_tahun": _to_float(item["sewa_per_tahun"]),
+                "sewa_murah": _to_float(item["sewa_murah"]),
+                "sewa_wajar": _to_float(item["sewa_wajar"]),
+                "sewa_mahal": _to_float(item["sewa_mahal"]),
+                "sipil_murah": _to_float(item["sipil_murah"]),
+                "sipil_wajar": _to_float(item["sipil_wajar"]),
+                "sipil_mahal": _to_float(item["sipil_mahal"]),
+                "kepemilikan": item["kepemilikan"] or "",
+                "is_current": bool(item["is_current"]),
+            }
+        )
+    return results
+
+
 def get_admin_store_detail(kdtk: str) -> dict | None:
     kdtk_clean = (kdtk or "").strip().upper()
     if not kdtk_clean:
@@ -169,7 +287,6 @@ def get_admin_store_detail(kdtk: str) -> dict | None:
     hier_lookup = _build_branch_hierarchy_lookup()
     hier = hier_lookup.get(branch_code, {"sm": "-", "rlm": "-", "locam": "-"})
 
-    # Audit terakhir (ambil yang paling baru antara store_profile dan store_location)
     prof_upd_at = row[22]
     prof_upd_by = row[23]
     loc_upd_at = row[30]
@@ -206,6 +323,7 @@ def get_admin_store_detail(kdtk: str) -> dict | None:
             "locam": hier["locam"],
             "branch_id": branch_code,
             "branch_name": row[32] or branch_code,
+            "status": row[25] or "ACTIVE",
             "updated_at": _to_iso(last_updated_at),
             "updated_by_id": last_updated_by_id,
             "updated_by_name": updated_by_name,
@@ -239,6 +357,11 @@ def get_admin_store_detail(kdtk: str) -> dict | None:
             "modis": row[20],
             "cooler": row[21],
         },
+        "leases": get_store_leases(row[0]),
+        "lease_options": {
+            "jenis_bangunan": list(VALID_JENIS_BANGUNAN),
+            "kepemilikan": list(VALID_KEPEMILIKAN),
+        },
     }
 
 
@@ -254,15 +377,18 @@ def update_admin_store(
     """
     kdtk_clean = (kdtk or "").strip().upper()
     now_ts = timezone.now()
+    conn = connections["master_toko_db"]
+    is_postgres = conn.vendor == "postgresql"
 
     with transaction.atomic(using="master_toko_db"):
-        with connections["master_toko_db"].cursor() as cursor:
+        with conn.cursor() as cursor:
+            lock_suffix = "FOR UPDATE" if is_postgres else ""
             cursor.execute(
-                """
+                f"""
                 SELECT sp.kdtk, sp.loc_id
                 FROM store_profile sp
                 WHERE UPPER(TRIM(sp.kdtk)) = %s
-                FOR UPDATE;
+                {lock_suffix};
                 """,
                 [kdtk_clean],
             )
@@ -272,7 +398,17 @@ def update_admin_store(
 
             db_kdtk, db_loc_id = found[0], found[1]
 
-            # 1. Update store_location jika ada payload
+            if location_data:
+                # Hindari UPDATE redundan pada store_location jika hanya branch_id yang dikirim dan nilainya identik
+                if set(location_data.keys()) == {"branch_id"}:
+                    cursor.execute(
+                        "SELECT UPPER(TRIM(branch_id)) FROM store_location WHERE loc_id = %s LIMIT 1;",
+                        [db_loc_id],
+                    )
+                    cur_b = cursor.fetchone()
+                    if cur_b and cur_b[0] == str(location_data["branch_id"] or "").strip().upper():
+                        location_data = {}
+
             if location_data:
                 loc_fields_map = {
                     "branch_id": "branch_id",
@@ -292,7 +428,7 @@ def update_admin_store(
                         if key == "branch_id" and val:
                             val = str(val).strip().upper()
                             cursor.execute(
-                                "SELECT name FROM public.branch WHERE UPPER(TRIM(branch_id)) = %s LIMIT 1;",
+                                "SELECT name FROM branch WHERE UPPER(TRIM(branch_id)) = %s LIMIT 1;",
                                 [val],
                             )
                             b_row = cursor.fetchone()
@@ -326,7 +462,6 @@ def update_admin_store(
                         [branch_name_sync, db_kdtk],
                     )
 
-            # 2. Update store_profile jika ada payload
             if profile_data:
                 prof_fields_map = {
                     "store_name": "store_name",
@@ -372,3 +507,159 @@ def update_admin_store(
                     )
 
     return get_admin_store_detail(db_kdtk)
+
+
+def update_single_lease_row(
+    kdtk: str,
+    periode_sewa_raw: str,
+    payload: dict[str, Any],
+    updated_by_nik: int,
+) -> list[dict]:
+    """
+    Memperbarui nilai kolom pada baris fact_lease (kdtk, periode_sewa) yang sudah ada (Flow Save).
+    Menggunakan coerce_lease_field dari csv_helpers.py untuk validasi domain & tipe data.
+    """
+    kdtk_clean = (kdtk or "").strip().upper()
+    periode_date = coerce_lease_field("periode_sewa", periode_sewa_raw)
+    if not kdtk_clean or not periode_date:
+        raise ValueError("KDTK dan periode_sewa tidak valid.")
+
+    set_clauses: list[str] = []
+    params: list[Any] = []
+
+    for col in EDITABLE_LEASE_FIELDS:
+        if col in payload:
+            coerced = coerce_lease_field(col, payload[col])
+            if isinstance(coerced, Decimal):
+                coerced = float(coerced)
+            set_clauses.append(f"{col} = %s")
+            params.append(coerced)
+
+    if not set_clauses:
+        raise ValueError("Tidak ada kolom sewa yang dikirim untuk diperbarui.")
+
+    conn = connections["master_toko_db"]
+    with transaction.atomic(using="master_toko_db"):
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT kdtk
+                FROM fact_lease
+                WHERE UPPER(TRIM(kdtk)) = %s
+                  AND periode_sewa = %s;
+                """,
+                [kdtk_clean, periode_date.strftime("%Y-%m-%d")],
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise LookupError(
+                    f"Data sewa KDTK '{kdtk_clean}' untuk periode '{periode_date}' tidak ditemukan."
+                )
+
+            db_kdtk = row[0]
+            params.extend([db_kdtk, periode_date.strftime("%Y-%m-%d")])
+            cursor.execute(
+                f"""
+                UPDATE fact_lease
+                SET {", ".join(set_clauses)}
+                WHERE kdtk = %s
+                  AND periode_sewa = %s;
+                """,
+                params,
+            )
+
+            cursor.execute(
+                """
+                UPDATE store_profile
+                SET updated_by_id = %s, updated_at = %s
+                WHERE UPPER(TRIM(kdtk)) = %s;
+                """,
+                [updated_by_nik, timezone.now(), kdtk_clean],
+            )
+
+    return get_store_leases(kdtk_clean)
+
+
+def insert_new_lease_period(
+    kdtk: str,
+    payload: dict[str, Any],
+    updated_by_nik: int,
+) -> list[dict]:
+    """
+    Menambahkan periode sewa baru dengan alur SCD Type 2 (Flow Add -> Insert):
+    1. Validasi ketat 5 kolom wajib: periode_sewa, estimasi_opsi, estimasi_jatuh_tempo_opsi,
+       total_investasi_pph_ppn, dan ebitda_investasi.
+    2. Pastikan periode_sewa belum terdaftar pada kdtk tersebut.
+    3. Jalankan sync_fact_lease_scd2() untuk menonaktifkan baris lama (is_current = FALSE)
+       dan menyisipkan baris baru dengan is_current = TRUE secara atomik.
+    """
+    kdtk_clean = (kdtk or "").strip().upper()
+    if not kdtk_clean:
+        raise ValueError("KDTK tidak valid.")
+
+    missing_labels = []
+    coerced_payload: dict[str, Any] = {"kdtk": kdtk_clean, "is_current": True}
+
+    for req_col in REQUIRED_NEW_LEASE_FIELDS:
+        raw_val = payload.get(req_col)
+        coerced_val = coerce_lease_field(req_col, raw_val)
+        if coerced_val is None or coerced_val == "":
+            missing_labels.append(req_col)
+        else:
+            coerced_payload[req_col] = coerced_val
+
+    if missing_labels:
+        raise ValueError(
+            f"Kolom wajib berikut harus diisi: {', '.join(missing_labels)}."
+        )
+
+    for opt_col in EDITABLE_LEASE_FIELDS:
+        if opt_col not in coerced_payload and opt_col in payload:
+            coerced_payload[opt_col] = coerce_lease_field(opt_col, payload.get(opt_col))
+
+    new_periode: date = coerced_payload["periode_sewa"]
+
+    with transaction.atomic(using="master_toko_db"):
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute(
+                "SELECT kdtk FROM store_profile WHERE UPPER(TRIM(kdtk)) = %s LIMIT 1;",
+                [kdtk_clean],
+            )
+            sp_row = cursor.fetchone()
+            if not sp_row:
+                raise LookupError(f"Toko dengan KDTK '{kdtk_clean}' tidak ditemukan.")
+            coerced_payload["kdtk"] = sp_row[0]
+
+            cursor.execute(
+                """
+                SELECT 1
+                FROM fact_lease
+                WHERE UPPER(TRIM(kdtk)) = %s
+                  AND periode_sewa = %s
+                LIMIT 1;
+                """,
+                [kdtk_clean, new_periode.strftime("%Y-%m-%d")],
+            )
+            if cursor.fetchone():
+                raise ValueError(
+                    f"Periode sewa {new_periode.isoformat()} sudah ada untuk KDTK '{kdtk_clean}'. "
+                    "Gunakan tombol Save pada baris tersebut untuk memperbarui data."
+                )
+
+        sync_fact_lease_scd2(
+            [coerced_payload],
+            using="master_toko_db",
+            default_is_current=True,
+        )
+
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE store_profile
+                SET updated_by_id = %s, updated_at = %s
+                WHERE UPPER(TRIM(kdtk)) = %s;
+                """,
+                [updated_by_nik, timezone.now(), kdtk_clean],
+            )
+
+    return get_store_leases(kdtk_clean)

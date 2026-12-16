@@ -503,3 +503,159 @@ class FactLeaseScd2SyncTests(TestCase):
             self.assertEqual(len(rows), 2)
             self.assertEqual((str(rows[0][0])[:10], bool(rows[0][1]), rows[0][2], rows[0][3]), ("2025-01-01", False, "Landlord", "Ruko/Rukan"))
             self.assertEqual((str(rows[1][0])[:10], bool(rows[1][1]), rows[1][2], rows[1][3]), ("2026-06-01", True, "Indomaret", "BOT/Tanah kosong"))
+
+
+class AdminStoreCabangAndLeaseApiTests(TestCase):
+    databases = {"default", "master_toko_db"}
+
+    def setUp(self):
+        from django.db import connections
+        from rest_framework.test import APIClient
+        from apps.accounts.models import User
+
+        self.client = APIClient()
+        self.user_cab_bdg = User.objects.create_user(
+            username="cab_bdg_test",
+            nik=6666001122,
+            email="bdg@example.com",
+            password="Password123!",
+            role=User.RoleChoices.CABANG,
+            kode_cabang="BDG",
+        )
+        self.user_ho = User.objects.create_user(
+            username="ho_viewer_test",
+            nik=5555001122,
+            email="ho@example.com",
+            password="Password123!",
+            role=User.RoleChoices.HO,
+        )
+
+        with connections["master_toko_db"].cursor() as c:
+            c.execute("DELETE FROM fact_lease WHERE kdtk IN ('KB01', 'KJ01');")
+            c.execute("DELETE FROM store_profile WHERE kdtk IN ('KB01', 'KJ01');")
+            c.execute("DELETE FROM store_location WHERE loc_id IN ('LOCB01', 'LOCJ01');")
+            c.execute("DELETE FROM branch WHERE branch_id IN ('BDG', 'JKT');")
+
+            c.execute("INSERT INTO branch (branch_id, name, region) VALUES ('BDG', 'BANDUNG', 'REG 1'), ('JKT', 'JAKARTA', 'REG 1');")
+            c.execute(
+                """
+                INSERT INTO store_location (loc_id, branch_id, status)
+                VALUES ('LOCB01', 'BDG', 'ACTIVE'), ('LOCJ01', 'JKT', 'ACTIVE');
+                """
+            )
+            c.execute(
+                """
+                INSERT INTO store_profile (kdtk, loc_id, store_name, is_current)
+                VALUES ('KB01', 'LOCB01', 'TOKO BANDUNG 1', TRUE),
+                       ('KJ01', 'LOCJ01', 'TOKO JAKARTA 1', TRUE);
+                """
+            )
+            c.execute(
+                """
+                INSERT INTO fact_lease (
+                    kdtk, periode_sewa, total_investasi_pph_ppn, ebitda_investasi,
+                    jenis_bangunan, kepemilikan, is_current
+                )
+                VALUES ('KB01', '2025-01-01', 900000000, 30000000, 'Ruko/Rukan', 'Landlord', TRUE);
+                """
+            )
+
+    def tearDown(self):
+        from django.db import connections
+        with connections["master_toko_db"].cursor() as c:
+            c.execute("DELETE FROM fact_lease WHERE kdtk IN ('KB01', 'KJ01');")
+            c.execute("DELETE FROM store_profile WHERE kdtk IN ('KB01', 'KJ01');")
+            c.execute("DELETE FROM store_location WHERE loc_id IN ('LOCB01', 'LOCJ01');")
+            c.execute("DELETE FROM branch WHERE branch_id IN ('BDG', 'JKT');")
+
+    def test_cabang_rbac_scoping_and_cross_branch_forbidden(self):
+        # 1. Role HO ditolak (403)
+        self.client.force_authenticate(user=self.user_ho)
+        res_ho = self.client.get("/api/v1/admin/master-toko/stores/")
+        self.assertEqual(res_ho.status_code, 403)
+
+        # 2. Role CABANG BDG hanya melihat toko BDG & cabang dikunci otomatis
+        self.client.force_authenticate(user=self.user_cab_bdg)
+        res_search = self.client.get("/api/v1/admin/master-toko/stores/")
+        self.assertEqual(res_search.status_code, 200)
+        self.assertEqual(res_search.data["locked_branch_id"], "BDG")
+        kdtks = [item["kdtk"] for item in res_search.data["results"]]
+        self.assertEqual(kdtks, ["KB01"])
+
+        # 3. Akses GET & PATCH ke toko cabang lain (KJ01 - JKT) ditolak 403
+        res_other_get = self.client.get("/api/v1/admin/master-toko/stores/KJ01/")
+        self.assertEqual(res_other_get.status_code, 403)
+
+        res_other_patch = self.client.patch(
+            "/api/v1/admin/master-toko/stores/KJ01/",
+            {"profile": {"store_name": "HACKED"}},
+            format="json",
+        )
+        self.assertEqual(res_other_patch.status_code, 403)
+
+        # 4. PATCH ke toko cabang sendiri (KB01 - BDG) sukses
+        res_own_patch = self.client.patch(
+            "/api/v1/admin/master-toko/stores/KB01/",
+            {"profile": {"store_name": "TOKO BANDUNG 1 REVISI"}},
+            format="json",
+        )
+        self.assertEqual(res_own_patch.status_code, 200)
+        self.assertEqual(res_own_patch.data["profile"]["store_name"], "TOKO BANDUNG 1 REVISI")
+        self.assertEqual(res_own_patch.data["context"]["status"], "ACTIVE")
+
+    def test_lease_row_update_and_scd2_insert_validation(self):
+        self.client.force_authenticate(user=self.user_cab_bdg)
+
+        # 1. Flow Save: edit baris sewa eksisting (KB01 @ 2025-01-01)
+        res_save = self.client.patch(
+            "/api/v1/admin/master-toko/stores/KB01/leases/2025-01-01/",
+            {
+                "sewa_per_tahun": 125000000,
+                "payback": 30.256,
+                "kepemilikan": "Indomaret",
+            },
+            format="json",
+        )
+        self.assertEqual(res_save.status_code, 200)
+        self.assertEqual(len(res_save.data["leases"]), 1)
+        self.assertEqual(res_save.data["leases"][0]["sewa_per_tahun"], 125000000.0)
+        self.assertEqual(res_save.data["leases"][0]["payback"], 30.26)
+        self.assertEqual(res_save.data["leases"][0]["kepemilikan"], "Indomaret")
+
+        # 2. Flow Insert gagal jika 5 kolom wajib tidak lengkap
+        res_invalid = self.client.post(
+            "/api/v1/admin/master-toko/stores/KB01/leases/",
+            {
+                "periode_sewa": "2026-07-01",
+                "estimasi_opsi": "2031-07-01",
+                # kurang estimasi_jatuh_tempo_opsi, total_investasi_pph_ppn, ebitda_investasi
+            },
+            format="json",
+        )
+        self.assertEqual(res_invalid.status_code, 400)
+
+        # 3. Flow Insert valid: baris lama menjadi is_current=False, baris baru is_current=True
+        res_insert = self.client.post(
+            "/api/v1/admin/master-toko/stores/KB01/leases/",
+            {
+                "periode_sewa": "2026-07-01",
+                "estimasi_opsi": "2031-07-01",
+                "estimasi_jatuh_tempo_opsi": "2031-12-31",
+                "total_investasi_pph_ppn": 1350000000,
+                "ppn": 135000000,
+                "total_investasi_pph": 1215000000,
+                "ebitda_investasi": 45000000,
+                "payback": 30.0,
+                "jenis_bangunan": "BOT/Tanah kosong",
+                "kepemilikan": "Landlord",
+            },
+            format="json",
+        )
+        self.assertEqual(res_insert.status_code, 201)
+        leases = res_insert.data["leases"]
+        self.assertEqual(len(leases), 2)
+        # Urutan: is_current DESC, periode_sewa DESC
+        self.assertEqual(leases[0]["periode_sewa"], "2026-07-01")
+        self.assertTrue(leases[0]["is_current"])
+        self.assertEqual(leases[1]["periode_sewa"], "2025-01-01")
+        self.assertFalse(leases[1]["is_current"])

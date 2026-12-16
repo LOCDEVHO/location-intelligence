@@ -54,7 +54,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
-from apps.accounts.permissions import IsAdminOrSuperadmin
+from apps.accounts.permissions import IsAdminOrSuperadmin, IsCabangOrAdminOrSuperadmin
 from apps.master_toko.models import ResumePerformance
 from apps.master_toko.serializers import (
     AdminStorePatchSerializer,
@@ -72,8 +72,11 @@ from apps.master_toko.services.bulk_csv_updater import (
 from apps.master_toko.services.store_admin import (
     get_admin_store_detail,
     get_all_branches_list,
+    get_store_branch_code,
+    insert_new_lease_period,
     search_admin_stores,
     update_admin_store,
+    update_single_lease_row,
 )
 
 
@@ -140,46 +143,118 @@ class AdminResumePerformanceDeleteAPIView(APIView):
         )
 
 
+def _get_scoped_cabang_code(user: User) -> str | None:
+    """Mengembalikan kode_cabang wajib jika user berperan CABANG; None jika SUPERADMIN/ADMIN."""
+    if user.role == User.RoleChoices.CABANG:
+        return (user.kode_cabang or "").strip().upper()
+    return None
+
+
+def _authorize_store_cabang_access(user: User, kdtk: str) -> Response | None:
+    """Memvalidasi akses cabang atas KDTK. Mengembalikan Response 403/404 jika ditolak, None jika valid."""
+    scoped_branch = _get_scoped_cabang_code(user)
+    if scoped_branch is None:
+        return None
+    if not scoped_branch:
+        return Response(
+            {"detail": "Akun Cabang Anda belum memiliki kode_cabang yang terkonfigurasi."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    store_branch = get_store_branch_code(kdtk)
+    if store_branch is None:
+        return Response(
+            {"detail": f"Toko dengan KDTK '{kdtk.upper()}' tidak ditemukan."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if store_branch != scoped_branch:
+        return Response(
+            {
+                "detail": f"Akses ditolak: Toko {kdtk.upper()} terdaftar pada cabang '{store_branch}', "
+                f"bukan cabang Anda ('{scoped_branch}')."
+            },
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return None
+
+
 class AdminStoreSearchAPIView(APIView):
-    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
+    permission_classes = [permissions.IsAuthenticated, IsCabangOrAdminOrSuperadmin]
 
     def get(self, request):
         q = request.query_params.get("q", "")
-        branch_id = request.query_params.get("branch_id", "")
+        requested_branch = (request.query_params.get("branch_id", "") or "").strip().upper()
         limit = int(request.query_params.get("limit", 30))
 
-        stores = search_admin_stores(q=q, branch_id=branch_id, limit=limit)
-        branches = get_all_branches_list()
+        scoped_branch = _get_scoped_cabang_code(request.user)
+        if scoped_branch is not None:
+            if not scoped_branch:
+                return Response(
+                    {"detail": "Akun Cabang Anda belum memiliki kode_cabang."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if requested_branch and requested_branch != scoped_branch:
+                return Response(
+                    {"detail": f"Akses ditolak: Anda hanya dapat melihat data cabang '{scoped_branch}'."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            effective_branch = scoped_branch
+        else:
+            effective_branch = requested_branch
+
+        stores = search_admin_stores(q=q, branch_id=effective_branch, limit=limit)
+        branches = get_all_branches_list(allowed_branch_id=scoped_branch)
         return Response(
             {
                 "count": len(stores),
                 "results": stores,
                 "branches": branches,
+                "locked_branch_id": scoped_branch,
             }
         )
 
 
 class AdminStoreDetailUpdateAPIView(APIView):
-    permission_classes = [permissions.IsAuthenticated, IsAdminOrSuperadmin]
+    permission_classes = [permissions.IsAuthenticated, IsCabangOrAdminOrSuperadmin]
 
     def get(self, request, kdtk: str):
+        denied = _authorize_store_cabang_access(request.user, kdtk)
+        if denied is not None:
+            return denied
+
         detail = get_admin_store_detail(kdtk)
         if not detail:
             return Response(
                 {"detail": f"Toko dengan KDTK '{kdtk.upper()}' tidak ditemukan."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        detail["branches"] = get_all_branches_list()
+        scoped_branch = _get_scoped_cabang_code(request.user)
+        detail["branches"] = get_all_branches_list(allowed_branch_id=scoped_branch)
+        detail["locked_branch_id"] = scoped_branch
         return Response(detail)
 
     def patch(self, request, kdtk: str):
-        serializer = AdminStorePatchSerializer(data=request.data)
+        denied = _authorize_store_cabang_access(request.user, kdtk)
+        if denied is not None:
+            return denied
+
+        serializer = AdminStorePatchSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+
+        loc_payload = dict(serializer.validated_data.get("location") or {})
+        scoped_branch = _get_scoped_cabang_code(request.user)
+        if scoped_branch is not None:
+            target_branch = (loc_payload.get("branch_id") or "").strip().upper()
+            if target_branch and target_branch != scoped_branch:
+                return Response(
+                    {"detail": f"Akses ditolak: Akun Cabang tidak dapat memindahkan toko ke cabang '{target_branch}'."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            loc_payload["branch_id"] = scoped_branch
 
         try:
             updated = update_admin_store(
                 kdtk=kdtk,
-                location_data=serializer.validated_data.get("location") or {},
+                location_data=loc_payload,
                 profile_data=serializer.validated_data.get("profile") or {},
                 updated_by_nik=request.user.nik,
             )
@@ -187,7 +262,7 @@ class AdminStoreDetailUpdateAPIView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
             return Response(
-                {"detail": f"Gagal memproses CSV siklus hidup toko: {exc}"},
+                {"detail": f"Gagal memperbarui data Master Toko: {exc}"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -197,12 +272,90 @@ class AdminStoreDetailUpdateAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        updated["branches"] = get_all_branches_list()
+        updated["branches"] = get_all_branches_list(allowed_branch_id=scoped_branch)
+        updated["locked_branch_id"] = scoped_branch
         return Response(
             {
                 "detail": f"Data Master Toko {kdtk.upper()} berhasil diperbarui.",
                 **updated,
             }
+        )
+
+
+class AdminStoreLeaseCreateAPIView(APIView):
+    """POST /api/v1/admin/master-toko/stores/<kdtk>/leases/ -> Insert periode sewa baru (SCD Type 2)."""
+
+    permission_classes = [permissions.IsAuthenticated, IsCabangOrAdminOrSuperadmin]
+
+    def post(self, request, kdtk: str):
+        denied = _authorize_store_cabang_access(request.user, kdtk)
+        if denied is not None:
+            return denied
+
+        if not isinstance(request.data, dict):
+            return Response({"detail": "Payload JSON tidak valid."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            leases = insert_new_lease_period(
+                kdtk=kdtk,
+                payload=request.data,
+                updated_by_nik=request.user.nik,
+            )
+        except LookupError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal menyisipkan periode sewa baru: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "detail": f"Periode sewa baru untuk {kdtk.upper()} berhasil ditambahkan (SCD Type 2).",
+                "leases": leases,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AdminStoreLeaseUpdateAPIView(APIView):
+    """PATCH /api/v1/admin/master-toko/stores/<kdtk>/leases/<periode_sewa>/ -> Save perubahan baris sewa."""
+
+    permission_classes = [permissions.IsAuthenticated, IsCabangOrAdminOrSuperadmin]
+
+    def patch(self, request, kdtk: str, periode_sewa: str):
+        denied = _authorize_store_cabang_access(request.user, kdtk)
+        if denied is not None:
+            return denied
+
+        if not isinstance(request.data, dict):
+            return Response({"detail": "Payload JSON tidak valid."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            leases = update_single_lease_row(
+                kdtk=kdtk,
+                periode_sewa_raw=periode_sewa,
+                payload=request.data,
+                updated_by_nik=request.user.nik,
+            )
+        except LookupError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Gagal memperbarui baris sewa: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "detail": f"Data sewa {kdtk.upper()} periode {periode_sewa} berhasil disimpan.",
+                "leases": leases,
+            },
+            status=status.HTTP_200_OK,
         )
 
 

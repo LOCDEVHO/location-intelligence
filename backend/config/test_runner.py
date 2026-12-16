@@ -93,6 +93,66 @@ UNMANAGED_TABLES_STATEMENTS = [
     )
     """,
     """
+CREATE TABLE IF NOT EXISTS branch (
+    branch_id VARCHAR(20) PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    region VARCHAR(50) NULL
+)
+""",
+"""
+CREATE TABLE IF NOT EXISTS store_location (
+    loc_id VARCHAR(30) PRIMARY KEY,
+    branch_id VARCHAR(20) NOT NULL REFERENCES branch(branch_id),
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    province VARCHAR(100) NULL,
+    regency VARCHAR(100) NULL,
+    district VARCHAR(100) NULL,
+    village VARCHAR(100) NULL,
+    alamat TEXT NULL,
+    kelurahan VARCHAR(100) NULL,
+    kecamatan VARCHAR(100) NULL,
+    kota VARCHAR(100) NULL,
+    provinsi VARCHAR(100) NULL,
+    latitude DOUBLE PRECISION NULL,
+    longitude DOUBLE PRECISION NULL,
+    tglbuka DATE NULL,
+    tgltutup DATE NULL,
+    tokotutup VARCHAR(100) NULL,
+    updated_by_id BIGINT NULL,
+    updated_at TIMESTAMP NULL
+)
+""",
+"""
+CREATE TABLE IF NOT EXISTS store_profile (
+    kdtk VARCHAR(20) PRIMARY KEY,
+    loc_id VARCHAR(30) NOT NULL REFERENCES store_location(loc_id),
+    predecessor VARCHAR(20) NULL,
+    kdtk_old VARCHAR(20) NULL,
+    branch_name VARCHAR(150) NULL,
+    dc VARCHAR(50) NULL,
+    store_name VARCHAR(200) NOT NULL,
+    store_format VARCHAR(50) NULL,
+    store_type VARCHAR(50) NULL,
+    class VARCHAR(50) NULL,
+    subclass VARCHAR(50) NULL,
+    domain VARCHAR(100) NULL,
+    subdomain VARCHAR(100) NULL,
+    socioclass VARCHAR(50) NULL,
+    spdrab NUMERIC(18, 2) NULL,
+    spdrab_dry NUMERIC(18, 2) NULL,
+    spdrab_coffee NUMERIC(18, 2) NULL,
+    spdrab_noncoffee NUMERIC(18, 2) NULL,
+    tglbuka DATE NULL,
+    tglpkm DATE NULL,
+    tgltutup DATE NULL,
+    modis INTEGER NULL,
+    cooler INTEGER NULL,
+    updated_by_id BIGINT NULL,
+    updated_at TIMESTAMP NULL,
+    is_current BOOLEAN NOT NULL DEFAULT TRUE
+)
+""",
+    """
     CREATE TABLE IF NOT EXISTS fact_lease (
         kdtk VARCHAR(20) NOT NULL,
         periode_sewa DATE NOT NULL,
