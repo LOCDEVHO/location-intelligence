@@ -222,3 +222,131 @@ def get_next_loc_id_generator(cursor):
         return f"{prefix}{str(counter).zfill(pad_len)}"
 
     return next_id
+
+
+# ==============================================================================
+# HELPERS & CONSTANTS: FACT_LEASE (SCD TYPE 2)
+# ==============================================================================
+
+VALID_JENIS_BANGUNAN: tuple[str, ...] = (
+    "BOT/Tanah kosong",
+    "Ruang usaha",
+    "Ruko/Rukan",
+    "Rumah tinggal",
+)
+
+VALID_KEPEMILIKAN: tuple[str, ...] = (
+    "Landlord",
+    "Indomaret",
+)
+
+FACT_LEASE_ALL_COLS: tuple[str, ...] = (
+    "kdtk",
+    "periode_sewa",
+    "estimasi_opsi",
+    "estimasi_jatuh_tempo_opsi",
+    "ppn",
+    "total_investasi_pph",
+    "total_investasi_pph_ppn",
+    "nilai_sipil",
+    "ebitda_investasi",
+    "payback",
+    "jenis_bangunan",
+    "kepemilikan",
+    "sewa_per_tahun",
+    "sewa_murah",
+    "sewa_wajar",
+    "sewa_mahal",
+    "sipil_murah",
+    "sipil_wajar",
+    "sipil_mahal",
+    "is_current",
+)
+
+LEASE_DATE_COLS: set[str] = {
+    "periode_sewa",
+    "estimasi_opsi",
+    "estimasi_jatuh_tempo_opsi",
+}
+
+LEASE_FLOAT_COLS: set[str] = {
+    "ppn",
+    "total_investasi_pph",
+    "total_investasi_pph_ppn",
+    "nilai_sipil",
+    "ebitda_investasi",
+    "sewa_per_tahun",
+    "sewa_murah",
+    "sewa_wajar",
+    "sewa_mahal",
+    "sipil_murah",
+    "sipil_wajar",
+    "sipil_mahal",
+}
+
+
+def normalize_jenis_bangunan(raw_val: Any) -> str | None:
+    s = clean_str(raw_val)
+    if s is None or s in {"-", "0"}:
+        return None
+    low = s.lower()
+    if low in {"bot/tanah kosong", "bot / tanah kosong", "bot"}:
+        return "BOT/Tanah kosong"
+    if low == "ruang usaha":
+        return "Ruang usaha"
+    if low in {"ruko/rukan", "ruko/ruang usaha", "ruko/rumah toko", "ruko"}:
+        return "Ruko/Rukan"
+    if low == "rumah tinggal":
+        return "Rumah tinggal"
+    if s in VALID_JENIS_BANGUNAN:
+        return s
+    raise ValueError(f"Nilai jenis_bangunan tidak valid: {s!r}")
+
+
+def normalize_kepemilikan(raw_val: Any) -> str | None:
+    s = clean_str(raw_val)
+    if s is None or s in {"-", "0"}:
+        return None
+    low = s.lower()
+    if low in {"sewa", "landlord"}:
+        return "Landlord"
+    if low in {"milik sendiri", "indomaret"}:
+        return "Indomaret"
+    if s in VALID_KEPEMILIKAN:
+        return s
+    raise ValueError(f"Nilai kepemilikan tidak valid: {s!r}")
+
+
+def clean_float(val: Any) -> float | None:
+    dec = clean_decimal(val)
+    if dec is None:
+        return None
+    return float(dec)
+
+
+def coerce_lease_field(col_name: str, raw_val: Any) -> Any:
+    if col_name == "kdtk":
+        return clean_str(raw_val, uppercase=True)
+    if col_name in LEASE_DATE_COLS:
+        return clean_date(raw_val)
+    if col_name == "payback":
+        dec = clean_decimal(raw_val)
+        return round(dec, 2) if dec is not None else None
+    if col_name in LEASE_FLOAT_COLS:
+        return clean_float(raw_val)
+    if col_name == "jenis_bangunan":
+        return normalize_jenis_bangunan(raw_val)
+    if col_name == "kepemilikan":
+        return normalize_kepemilikan(raw_val)
+    if col_name == "is_current":
+        if raw_val is None or (isinstance(raw_val, float) and pd.isna(raw_val)):
+            return True
+        if isinstance(raw_val, bool):
+            return raw_val
+        s = str(raw_val).strip().lower()
+        if s in {"true", "1", "yes", "y", "t"}:
+            return True
+        if s in {"false", "0", "no", "n", "f"}:
+            return False
+        raise ValueError(f"Nilai is_current tidak valid: {raw_val!r}")
+    return clean_str(raw_val)

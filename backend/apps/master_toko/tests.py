@@ -407,3 +407,99 @@ class StoreLifecycleCsvTests(TestCase):
         self.assertIn(Decimal("15000000"), insert_params)
         self.assertIn(18, insert_params)
         self.assertIn("INDO PASTEUR RENOVASI", insert_params)
+
+
+class FactLeaseScd2SyncTests(TestCase):
+    databases = {"default", "master_toko_db"}
+
+    def setUp(self):
+        from django.db import connections
+        with connections["master_toko_db"].cursor() as c:
+            c.execute("DELETE FROM fact_lease WHERE kdtk IN ('T901', 'T902');")
+
+    def tearDown(self):
+        from django.db import connections
+        with connections["master_toko_db"].cursor() as c:
+            c.execute("DELETE FROM fact_lease WHERE kdtk IN ('T901', 'T902');")
+
+    def test_scd2_insert_transition_and_partial_coalesce(self):
+        from datetime import date
+        from decimal import Decimal
+        from django.db import connections
+        from apps.master_toko.services.lease_sync import sync_fact_lease_scd2
+
+        # 1. Insert awal periode 2025-01-01 dengan mapping kepemilikan & jenis_bangunan
+        res1 = sync_fact_lease_scd2([
+            {
+                "kdtk": "t901",
+                "periode_sewa": "2025-01-01",
+                "estimasi_opsi": "2030-01-01",
+                "estimasi_jatuh_tempo_opsi": "2030-06-01",
+                "ppn": "110,000,000",
+                "total_investasi_pph": "1,000,000,000",
+                "total_investasi_pph_ppn": "1,110,000,000",
+                "nilai_sipil": "450,000,000",
+                "ebitda_investasi": "35,000,000",
+                "payback": "31.714",
+                "jenis_bangunan": "Ruko/Ruang Usaha",
+                "kepemilikan": "sewa",
+            }
+        ])
+        self.assertEqual(res1["processed"], 1)
+        self.assertEqual(res1["deactivated"], 0)
+
+        # 2. Update parsial pada periode yang sama (2025-01-01): kolom lama tidak boleh tertimpa NULL
+        res2 = sync_fact_lease_scd2([
+            {
+                "kdtk": "T901",
+                "periode_sewa": "2025-01-01",
+                "sewa_per_tahun": "150,000,000",
+            }
+        ])
+        self.assertEqual(res2["processed"], 1)
+        self.assertEqual(res2["deactivated"], 0)
+
+        with connections["master_toko_db"].cursor() as c:
+            c.execute(
+                """
+                SELECT periode_sewa, total_investasi_pph_ppn, sewa_per_tahun,
+                       payback, jenis_bangunan, kepemilikan, is_current
+                FROM fact_lease
+                WHERE kdtk = 'T901';
+                """
+            )
+            row = c.fetchone()
+            self.assertEqual(str(row[0])[:10], "2025-01-01")
+            self.assertEqual(row[1], 1110000000.0)
+            self.assertEqual(row[2], 150000000.0)
+            self.assertAlmostEqual(float(row[3]), 31.71, places=2)
+            self.assertEqual(row[4], "Ruko/Rukan")
+            self.assertEqual(row[5], "Landlord")
+            self.assertTrue(row[6])
+
+        # 3. Periode sewa baru (2026-06-01): baris 2025-01-01 otomatis menjadi is_current = False
+        res3 = sync_fact_lease_scd2([
+            {
+                "kdtk": "T901",
+                "periode_sewa": "2026-06-01",
+                "total_investasi_pph_ppn": "1,250,000,000",
+                "kepemilikan": "Milik sendiri",
+                "jenis_bangunan": "BOT/Tanah kosong",
+            }
+        ])
+        self.assertEqual(res3["processed"], 1)
+        self.assertEqual(res3["deactivated"], 1)
+
+        with connections["master_toko_db"].cursor() as c:
+            c.execute(
+                """
+                SELECT periode_sewa, is_current, kepemilikan, jenis_bangunan
+                FROM fact_lease
+                WHERE kdtk = 'T901'
+                ORDER BY periode_sewa ASC;
+                """
+            )
+            rows = c.fetchall()
+            self.assertEqual(len(rows), 2)
+            self.assertEqual((str(rows[0][0])[:10], bool(rows[0][1]), rows[0][2], rows[0][3]), ("2025-01-01", False, "Landlord", "Ruko/Rukan"))
+            self.assertEqual((str(rows[1][0])[:10], bool(rows[1][1]), rows[1][2], rows[1][3]), ("2026-06-01", True, "Indomaret", "BOT/Tanah kosong"))

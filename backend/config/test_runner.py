@@ -92,6 +92,36 @@ UNMANAGED_TABLES_STATEMENTS = [
         UNIQUE (session_id, kdtk)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS fact_lease (
+        kdtk VARCHAR(20) NOT NULL,
+        periode_sewa DATE NOT NULL,
+        estimasi_opsi DATE NULL,
+        estimasi_jatuh_tempo_opsi DATE NULL,
+        ppn DOUBLE PRECISION NULL,
+        total_investasi_pph DOUBLE PRECISION NULL,
+        total_investasi_pph_ppn DOUBLE PRECISION NULL,
+        nilai_sipil DOUBLE PRECISION NULL,
+        ebitda_investasi DOUBLE PRECISION NULL,
+        payback NUMERIC(10, 2) NULL,
+        jenis_bangunan VARCHAR(100) NULL CHECK (jenis_bangunan IS NULL OR jenis_bangunan IN ('BOT/Tanah kosong', 'Ruang usaha', 'Ruko/Rukan', 'Rumah tinggal')),
+        kepemilikan VARCHAR(50) NULL CHECK (kepemilikan IS NULL OR kepemilikan IN ('Landlord', 'Indomaret')),
+        sewa_per_tahun DOUBLE PRECISION NULL,
+        sewa_murah DOUBLE PRECISION NULL,
+        sewa_wajar DOUBLE PRECISION NULL,
+        sewa_mahal DOUBLE PRECISION NULL,
+        sipil_murah DOUBLE PRECISION NULL,
+        sipil_wajar DOUBLE PRECISION NULL,
+        sipil_mahal DOUBLE PRECISION NULL,
+        is_current BOOLEAN NOT NULL DEFAULT TRUE,
+        PRIMARY KEY (kdtk, periode_sewa)
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_fact_lease_kdtk_current
+        ON fact_lease (kdtk)
+        WHERE is_current = TRUE
+    """,
 ]
 
 
