@@ -10,7 +10,7 @@ export const DashboardPlaceholder: React.FC<{ title: string }> = ({ title }) => 
         <div>
           <h2 className="text-base font-extrabold text-slate-900">{title}</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Global Layout React + JWT Auth aktif. Cakupan akses: <span className="font-bold text-[#0066B3]">{user?.role}</span>
+            Global Layout React + JWT Auth aktif. Cakupan akses: <span className="font-bold text-brand-blue">{user?.role}</span>
           </p>
         </div>
         <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">

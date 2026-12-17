@@ -11,9 +11,8 @@ import {
   type ChartOptions,
 } from 'chart.js';
 import { Line } from 'react-chartjs-2';
-import { RefreshCw, RotateCcw, ShieldAlert } from 'lucide-react';
+import { RefreshCw, ShieldAlert } from 'lucide-react';
 import apiClient from '../../api/client';
-import { useAuth } from '../../context/AuthContext';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend);
 
@@ -107,21 +106,10 @@ function formatMonthYearUpper(isoDate: string | null | undefined): string {
 }
 
 export const DashboardResumePage: React.FC = () => {
-  const { user } = useAuth();
   const [data, setData] = useState<ResumeResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [selectedBulanGo, setSelectedBulanGo] = useState<string[]>([]);
-  const [selectedPeriodeSpd, setSelectedPeriodeSpd] = useState<string>('');
-  const [selectedPeriodePnl, setSelectedPeriodePnl] = useState<string>('');
-
-  // Tampilkan kontrol filter hanya untuk superadmin agar role lain mengikuti state controller yang aktif.
-  const isSuperadmin = Boolean(
-    data?.is_superadmin ||
-      user?.is_superadmin ||
-      String(user?.role || '').toUpperCase() === 'SUPERADMIN'
-  );
 
   const fetchResume = useCallback(async (query?: ResumeFilterQuery) => {
     setLoading(true);
@@ -148,11 +136,6 @@ export const DashboardResumePage: React.FC = () => {
 
       setData(payload);
 
-      const active = payload.new_store?.active_filters;
-      setSelectedBulanGo(active?.bulan_go ?? []);
-      setSelectedPeriodeSpd(active?.periode_spd ?? '');
-      setSelectedPeriodePnl(active?.periode_pnl ?? '');
-
       if (payload.supabase_error) {
         setErrorMsg(`Koneksi Supabase Master Toko gagal: ${payload.supabase_error}`);
       } else if (!payload.trend_data || !payload.new_store) {
@@ -176,29 +159,6 @@ export const DashboardResumePage: React.FC = () => {
     fetchResume();
   }, [fetchResume]);
 
-  const handleToggleBulanGo = (val: string) => {
-    setSelectedBulanGo((prev) =>
-      prev.includes(val) ? prev.filter((item) => item !== val) : [...prev, val]
-    );
-  };
-
-  const handleApplySuperadminFilters = () => {
-    if (!isSuperadmin) return;
-    fetchResume({
-      bulanGo: selectedBulanGo,
-      periodeSpd: selectedPeriodeSpd || undefined,
-      periodePnl: selectedPeriodePnl || undefined,
-    });
-  };
-
-  const handleResetSuperadminFilters = () => {
-    if (!isSuperadmin) return;
-    setSelectedBulanGo([]);
-    setSelectedPeriodeSpd('');
-    setSelectedPeriodePnl('');
-    fetchResume({ resetFilters: true });
-  };
-
   const chartSeries = data?.trend_data?.chart_series ?? [];
   const tableRows = data?.trend_data?.table_rows ?? [];
   const monthLabels = data?.trend_data?.month_labels ?? [
@@ -217,9 +177,6 @@ export const DashboardResumePage: React.FC = () => {
   ];
   const newStoreRows = data?.new_store?.rows ?? [];
   const newStoreTotal = data?.new_store?.total ?? null;
-  const bulanGoOptions = data?.new_store?.bulan_go_options ?? [];
-  const spdPeriodeOptions = data?.new_store?.spd_periode_options ?? [];
-  const pnlPeriodeOptions = data?.new_store?.pnl_periode_options ?? [];
 
   const chartData = useMemo(() => {
     const palette = [
@@ -469,112 +426,6 @@ export const DashboardResumePage: React.FC = () => {
         </div>
 
         <div className="p-4 sm:p-5 space-y-4">
-          {isSuperadmin && (
-            <div className="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-800">
-                  Controller Filter Superadmin (Berlaku untuk Seluruh Role)
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleResetSuperadminFilters}
-                    disabled={loading}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer disabled:opacity-50"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Reset Default
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleApplySuperadminFilters}
-                    disabled={loading}
-                    className="px-3 py-1.5 rounded-lg bg-[#0079C2] text-white text-xs font-bold hover:bg-[#0066A4] transition cursor-pointer disabled:opacity-50"
-                  >
-                    Terapkan Filter
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* Filter Bulan GO (Multi-select) */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Bulan GO (Multi-Select)
-                  </label>
-                  <div className="max-h-28 overflow-y-auto p-2 rounded-lg bg-white border border-slate-300 flex flex-wrap gap-1.5">
-                    {bulanGoOptions.length > 0 ? (
-                      bulanGoOptions.map((bgo) => {
-                        const checked = selectedBulanGo.includes(bgo);
-                        return (
-                          <button
-                            key={bgo}
-                            type="button"
-                            onClick={() => handleToggleBulanGo(bgo)}
-                            className={`px-2 py-1 rounded text-[11px] font-semibold border transition cursor-pointer ${
-                              checked
-                                ? 'bg-[#0079C2] text-white border-[#0079C2]'
-                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-400'
-                            }`}
-                          >
-                            {formatMonthYearUpper(bgo)}
-                          </button>
-                        );
-                      })
-                    ) : (
-                      <span className="text-[11px] text-slate-400">Tidak ada opsi Bulan GO</span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Filter Periode SPD */}
-                <div>
-                  <label
-                    htmlFor="resume-periode-spd"
-                    className="block text-[11px] font-bold text-slate-700 mb-1"
-                  >
-                    Periode SPD
-                  </label>
-                  <select
-                    id="resume-periode-spd"
-                    value={selectedPeriodeSpd}
-                    onChange={(e) => setSelectedPeriodeSpd(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800"
-                  >
-                    <option value="">Terbaru (Cut-Off Otomatis)</option>
-                    {spdPeriodeOptions.map((per) => (
-                      <option key={per} value={per}>
-                        {formatMonthYearUpper(per)} ({per})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Filter Periode PNL */}
-                <div>
-                  <label
-                    htmlFor="resume-periode-pnl"
-                    className="block text-[11px] font-bold text-slate-700 mb-1"
-                  >
-                    Periode PNL
-                  </label>
-                  <select
-                    id="resume-periode-pnl"
-                    value={selectedPeriodePnl}
-                    onChange={(e) => setSelectedPeriodePnl(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800"
-                  >
-                    <option value="">Terbaru (Cut-Off Otomatis)</option>
-                    {pnlPeriodeOptions.map((per) => (
-                      <option key={per} value={per}>
-                        {formatMonthYearUpper(per)} ({per})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-          )}
 
           {loading ? (
             <div className="py-10 text-center text-xs text-slate-400">

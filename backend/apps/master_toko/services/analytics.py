@@ -163,7 +163,7 @@ def resolve_hierarchy_rows(user: User) -> tuple[list[dict], list[str]]:
 
 def get_filter_period_options(allowed_branches: list[str]) -> dict:
     if not allowed_branches:
-        return {"periode_options": [], "bulan_go_options": [], "weekly_month_options": []}
+        return {"periode_options": [], "bulan_go_options": [], "weekly_month_options": [], "merged_spd_options": []}
 
     with connections["master_toko_db"].cursor() as cursor:
         cursor.execute(
@@ -491,6 +491,7 @@ def _build_hierarchy_tables(
                 )
                 item["spd_over_count"] = item["over"]
                 item["spd_under_count"] = item["under"]
+                item["total_pnl"] = round(float(item.get("pnl_over_sum", 0.0)) + float(item.get("pnl_under_sum", 0.0)), 2)
                 item["avg_spdrab"] = (
                     round(item["total_spdrab_sum"] / item["stores_with_spdrab"], 2)
                     if item["stores_with_spdrab"] > 0
@@ -532,6 +533,7 @@ def _build_hierarchy_tables(
             )
             tot_summary["spd_over_count"] = tot_summary["over"]
             tot_summary["spd_under_count"] = tot_summary["under"]
+            tot_summary["total_pnl"] = round(float(tot_summary.get("pnl_over_sum", 0.0)) + float(tot_summary.get("pnl_under_sum", 0.0)), 2)
             tot_summary["avg_spdrab"] = (
                 round(tot_summary["total_spdrab_sum"] / tot_summary["stores_with_spdrab"], 2)
                 if tot_summary["stores_with_spdrab"] > 0
@@ -554,6 +556,43 @@ def _build_hierarchy_tables(
     return tables
 
 
+
+VALID_INVESTASI_RANGES = (
+    "OVERALL",
+    "UNDER 2M",
+    "2M s/d 2.5M",
+    "2.5M s/d 3M",
+    "UPPER 3M",
+)
+
+
+def normalize_investasi_range(val: str | None) -> str:
+    if not val:
+        return "OVERALL"
+    s = " ".join(str(val).strip().split()).upper()
+    mapping = {
+        "OVERALL": "OVERALL",
+        "ALL": "OVERALL",
+        "UNDER 2M": "UNDER 2M",
+        "2M S/D 2.5M": "2M s/d 2.5M",
+        "2.5M S/D 3M": "2.5M s/d 3M",
+        "UPPER 3M": "UPPER 3M",
+    }
+    return mapping.get(s, "OVERALL")
+
+
+def _investasi_range_sql(col_expr: str, inv_range: str) -> str:
+    if inv_range == "UNDER 2M":
+        return f"({col_expr} IS NOT NULL AND {col_expr} < 2000000000)"
+    if inv_range == "2M s/d 2.5M":
+        return f"({col_expr} IS NOT NULL AND {col_expr} >= 2000000000 AND {col_expr} < 2500000000)"
+    if inv_range == "2.5M s/d 3M":
+        return f"({col_expr} IS NOT NULL AND {col_expr} >= 2500000000 AND {col_expr} <= 3000000000)"
+    if inv_range == "UPPER 3M":
+        return f"({col_expr} IS NOT NULL AND {col_expr} > 3000000000)"
+    return "TRUE"
+
+
 def get_dashboard_breakdown_data(
     user: User,
     periode_spd: str | None = None,
@@ -562,6 +601,7 @@ def get_dashboard_breakdown_data(
     rlm_list: list[str] | None = None,
     locam_list: list[str] | None = None,
     cabang_list: list[str] | None = None,
+    investasi_range: str | None = None,
 ) -> dict:
     """
     Agregasi performa New Store Reguler dalam 4 tab:
@@ -581,6 +621,8 @@ def get_dashboard_breakdown_data(
     rlm_clean = _norm_codes(rlm_list)
     locam_clean = _norm_codes(locam_list)
     cabang_clean = _norm_codes(cabang_list)
+    inv_range_clean = normalize_investasi_range(investasi_range)
+    inv_where_sql = _investasi_range_sql('nilai_investasi', inv_range_clean)
 
     filtered_branch_rows = all_branch_rows
     if sm_clean:
@@ -626,8 +668,11 @@ def get_dashboard_breakdown_data(
     if not target_branches:
         return {
             "active_periode_spd": periode_clean or (periode_options[0] if periode_options else None),
+            "active_modis_periode": modis_periode_clean or (periode_options[0] if periode_options else None),
             "active_bulan_go": bulan_go_clean,
             "is_all_bulan_go": is_all_bulan_go,
+            "active_investasi_range": inv_range_clean,
+            "investasi_range_options": list(VALID_INVESTASI_RANGES),
             "granularity": granularity,
             "periode_options": periode_options,
             "merged_spd_options": merged_spd_options,
@@ -851,6 +896,7 @@ def get_dashboard_breakdown_data(
         COALESCE(SUM(spd), 0)::double precision AS ext_14,
         COUNT(spd)::int AS ext_15
     FROM toko_eval
+    WHERE {inv_where_sql}
     GROUP BY cabang
 
     UNION ALL
@@ -1025,6 +1071,8 @@ def get_dashboard_breakdown_data(
         "granularity": granularity,
         "active_bulan_go": bulan_go_clean,
         "is_all_bulan_go": is_all_bulan_go,
+        "active_investasi_range": inv_range_clean,
+        "investasi_range_options": list(VALID_INVESTASI_RANGES),
         "periode_options": periode_options,
         "merged_spd_options": merged_spd_options,
         "bulan_go_options": bulan_go_12,
@@ -1125,7 +1173,7 @@ def get_dashboard_trend_data(
 
         if max_spd_str:
             max_dt = datetime.strptime(max_spd_str[:10], "%Y-%m-%d").date()
-            y6, m6 = _subtract_months(max_dt.year, max_dt.month, 6)
+            y6, m6 = _subtract_months(max_dt.year, max_dt.month, 5)
             default_go_iso = f"{y6:04d}-{m6:02d}-01"
             bulan_go_clean = [default_go_iso]
             if default_go_iso not in bulan_go_opts:
@@ -1357,6 +1405,7 @@ def get_drilldown_stores_data(
     modis: str | None = None,
     status: str | None = None,
     under_bucket: str | None = None,
+    investasi_range: str | None = None,
 ) -> dict:
     """
     Endpoint reusable untuk Drilldown daftar toko dari Overview, Breakdown (4 tab), dan Trend (Monthly & Weekly).
@@ -1469,6 +1518,10 @@ def get_drilldown_stores_data(
     if domain_clean:
         extra_wheres.append("domain = %s")
         extra_params.append(domain_clean)
+
+    inv_range_dd = normalize_investasi_range(investasi_range)
+    if inv_range_dd != "OVERALL":
+        extra_wheres.append(_investasi_range_sql("investasi", inv_range_dd))
 
     if status_clean == "OVER":
         extra_wheres.append("is_opened = 1 AND is_over = 1")
@@ -1826,7 +1879,11 @@ def get_resume_new_store_performance(
         bulan_go_filter_sql = "AND DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])"
         query_params.append(effective_bulan_go)
 
-    spd_table = "fact_spd_weekly" if eval_mode == "weekly" else "fact_spd_monthly"
+    spd_table = (
+        resolve_eval_source_table(valid_spd)
+        if valid_spd
+        else ("fact_spd_weekly" if eval_mode == "weekly" else "fact_spd_monthly")
+    )
     sql = f"""
     WITH ref AS (
         SELECT
@@ -1979,6 +2036,7 @@ def get_dashboard_drilldown_stores_data(
     modis: str | None = None,
     status: str | None = None,
     under_bucket: str | None = None,
+    investasi_range: str | None = None,
 ) -> dict:
     """Wrapper DRY ke get_drilldown_stores_data sebagai Single Source of Truth drilldown."""
     return get_drilldown_stores_data(
@@ -1996,4 +2054,5 @@ def get_dashboard_drilldown_stores_data(
         modis=modis,
         status=status,
         under_bucket=under_bucket,
+        investasi_range=investasi_range,
     )
