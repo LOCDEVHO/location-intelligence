@@ -6,6 +6,7 @@ import {
   Building2,
   CalendarClock,
   Car,
+  CheckSquare,
   ChevronRight,
   ClipboardList,
   Compass,
@@ -46,6 +47,7 @@ interface SidebarProps {
 
 const MASTER_TOKO_SUB_PATHS = [
   '/master-toko/admin/store',
+  '/master-toko/admin/approval',
   '/master-toko/admin/toko-baru',
   '/master-toko/admin/toko-tutup',
   '/master-toko/admin/mutasi-toko',
@@ -135,6 +137,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
   const canManageAdmin = Boolean(user?.is_superadmin || user?.is_admin);
   const isCabangRole = user?.role === 'CABANG';
+  const canApproveEditToko = Boolean(user?.is_superadmin || user?.role === 'LOCAM');
 
   return (
     <aside
@@ -350,7 +353,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
           {/* =============================================================== */}
           {/* SECTION 3: ADMINISTRATOR (ADMIN+ FULL | CABANG: EDIT MASTER TOKO) */}
           {/* =============================================================== */}
-          {(canManageAdmin || isCabangRole) && (
+          {(canManageAdmin || isCabangRole || canApproveEditToko) && (
             <div className="pt-3 border-t border-slate-100 space-y-1">
               {!isCollapsed && (
                 <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase">
@@ -389,6 +392,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                       <FileEdit className="w-3.5 h-3.5 shrink-0" />
                       <span>Edit Master Toko</span>
                     </NavLink>
+                    {canApproveEditToko && (
+                      <NavLink to="/master-toko/admin/approval" onClick={onCloseMobile} className={subLinkClass}>
+                        <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+                        <span>Approval Edit Toko</span>
+                      </NavLink>
+                    )}
+
                     {canManageAdmin && (
                       <>
                         <NavLink to="/master-toko/admin/toko-baru" onClick={onCloseMobile} className={subLinkClass}>

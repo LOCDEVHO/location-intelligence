@@ -77,3 +77,51 @@ urlpatterns += [
         name="api_admin_store_lease_update",
     ),
 ]
+
+from apps.master_toko.api_views import (
+    StoreEditRequestApproveAPIView,
+    StoreEditRequestDetailAPIView,
+    StoreEditRequestListCreateAPIView,
+    StoreEditRequestPublishAPIView,
+    StoreEditRequestRejectAPIView,
+    StoreEditRequestRevertAPIView,
+    StoreEditRequestSubmitDraftAPIView,
+)
+
+urlpatterns += [
+    path(
+        "admin/master-toko/store-edit-requests/",
+        StoreEditRequestListCreateAPIView.as_view(),
+        name="api_store_edit_request_list_create",
+    ),
+    path(
+        "admin/master-toko/store-edit-requests/<int:request_id>/",
+        StoreEditRequestDetailAPIView.as_view(),
+        name="api_store_edit_request_detail",
+    ),
+    path(
+        "admin/master-toko/store-edit-requests/<int:request_id>/approve/",
+        StoreEditRequestApproveAPIView.as_view(),
+        name="api_store_edit_request_approve",
+    ),
+    path(
+        "admin/master-toko/store-edit-requests/<int:request_id>/reject/",
+        StoreEditRequestRejectAPIView.as_view(),
+        name="api_store_edit_request_reject",
+    ),
+    path(
+        "admin/master-toko/store-edit-requests/<int:request_id>/submit-draft/",
+        StoreEditRequestSubmitDraftAPIView.as_view(),
+        name="api_store_edit_request_submit_draft",
+    ),
+    path(
+        "admin/master-toko/store-edit-requests/<int:request_id>/publish/",
+        StoreEditRequestPublishAPIView.as_view(),
+        name="api_store_edit_request_publish",
+    ),
+    path(
+        "admin/master-toko/store-edit-requests/<int:request_id>/revert/",
+        StoreEditRequestRevertAPIView.as_view(),
+        name="api_store_edit_request_revert",
+    ),
+]
