@@ -5,6 +5,66 @@ import type { ResumePerformanceItem } from '../../../types/adminMasterToko';
 
 export const ResumePerformanceTab: React.FC = () => {
   const [items, setItems] = useState<ResumePerformanceItem[]>([]);
+
+  // State Controller Filter Superadmin (dipindahkan dari /dashboard/resume)
+  const [ctrlData, setCtrlData] = useState<any>(null);
+  const [ctrlBulanGo, setCtrlBulanGo] = useState<string>('');
+  const [ctrlPeriodeSpd, setCtrlPeriodeSpd] = useState<string>('');
+  const [ctrlPeriodePnl, setCtrlPeriodePnl] = useState<string>('');
+  const [ctrlSaving, setCtrlSaving] = useState<boolean>(false);
+  const [ctrlMsg, setCtrlMsg] = useState<string | null>(null);
+
+  const [ctrlError, setCtrlError] = useState<string | null>(null);
+
+  const loadControllerOptions = async () => {
+    setCtrlError(null);
+    try {
+      const res = await apiClient.get('/dashboard/resume/');
+      const ns = res.data?.new_store || res.data || {};
+      setCtrlData(ns);
+      const af = ns?.active_filters || res.data?.active_filters || {};
+      setCtrlBulanGo(Array.isArray(af.bulan_go) && af.bulan_go.length > 0 ? af.bulan_go[0] : '');
+      setCtrlPeriodeSpd(af.periode_spd || '');
+      setCtrlPeriodePnl(af.periode_pnl || '');
+    } catch (err: any) {
+      const status = err?.response?.status;
+      const detail = err?.response?.data?.detail || err?.message || 'Gagal memuat opsi controller';
+      setCtrlError(status ? `HTTP ${status}: ${detail}` : String(detail));
+      setCtrlData((prev: any) => prev || {
+        bulan_go_options: [],
+        spd_periode_options: [],
+        pnl_periode_options: [],
+      });
+    }
+  };
+
+  useEffect(() => {
+    loadControllerOptions();
+  }, []);
+
+  const handleSaveController = async (clearFilters = false) => {
+    setCtrlSaving(true);
+    setCtrlMsg(null);
+    try {
+      if (clearFilters) {
+        await apiClient.get('/dashboard/resume/?reset_filters=1');
+      } else {
+        const params = new URLSearchParams();
+        if (ctrlBulanGo) params.append('bulan_go', ctrlBulanGo);
+        if (ctrlPeriodeSpd) params.set('periode_spd', ctrlPeriodeSpd);
+        if (ctrlPeriodePnl) params.set('periode_pnl', ctrlPeriodePnl);
+        const q = params.toString();
+        await apiClient.get(q ? `/dashboard/resume/?${q}` : '/dashboard/resume/');
+      }
+      setCtrlMsg(clearFilters ? 'Controller direset ke default.' : 'Controller berhasil diterapkan ke seluruh role.');
+      await loadControllerOptions();
+    } catch {
+      setCtrlMsg('Gagal menyimpan Controller Filter.');
+    } finally {
+      setCtrlSaving(false);
+    }
+  };
+
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -105,7 +165,110 @@ export const ResumePerformanceTab: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Form Tambah / Update */}
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs h-fit">
+              
+
+            {/* 2. Controller Filter Superadmin */}
+      <div className="bg-white rounded-xl border border-blue-200 shadow-sm p-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Controller Filter Superadmin
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Pengaturan Bulan GO, Periode SPD, dan Periode PNL di sini akan diterapkan otomatis pada Dashboard Resume seluruh role.
+            </p>
+          </div>
+          {ctrlMsg && (
+            <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+              {ctrlMsg}
+            </span>
+          )}
+        </div>
+
+        {ctrlError && (
+          <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            Opsi controller belum dimuat dari server ({ctrlError}). Anda tetap dapat mencoba terapkan/reset atau klik Refresh.
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+          <div className="flex flex-col">
+            <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+              Bulan GO (Global)
+            </label>
+            <select
+              value={ctrlBulanGo}
+              onChange={(e) => setCtrlBulanGo(e.target.value)}
+              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
+            >
+              <option value="">Default (6 Bulan Terakhir)</option>
+              {(ctrlData?.bulan_go_options || []).map((b: string) => (
+                <option key={b} value={b}>{b}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col">
+            <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+              Periode SPD (Global)
+            </label>
+            <select
+              value={ctrlPeriodeSpd}
+              onChange={(e) => setCtrlPeriodeSpd(e.target.value)}
+              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
+            >
+              <option value="">Default (Terbaru)</option>
+              {(ctrlData?.spd_periode_options || []).map((p: string) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col">
+            <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+              Periode PNL (Global)
+            </label>
+            <select
+              value={ctrlPeriodePnl}
+              onChange={(e) => setCtrlPeriodePnl(e.target.value)}
+              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
+            >
+              <option value="">Default (Terbaru)</option>
+              {(ctrlData?.pnl_periode_options || []).map((p: string) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-2 mt-4">
+          <button
+            type="button"
+            onClick={() => loadControllerOptions()}
+            disabled={ctrlSaving}
+            className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+          >
+            Refresh Opsi
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSaveController(true)}
+            disabled={ctrlSaving}
+            className="h-9 px-4 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+          >
+            Reset Default
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSaveController(false)}
+            disabled={ctrlSaving}
+            className="h-9 px-4 rounded-lg bg-brand-blue text-xs font-semibold text-white hover:bg-[#005291] cursor-pointer disabled:opacity-50"
+          >
+            {ctrlSaving ? 'Menyimpan...' : 'Terapkan ke Semua Role'}
+          </button>
+        </div>
+      </div>
+      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs h-fit">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3]">
               {editingPeriode ? `Edit Periode ${editingPeriode}` : 'Input / Update Periode'}

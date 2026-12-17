@@ -229,7 +229,7 @@ export const DrilldownStoreListPage: React.FC = () => {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cari KDTK / Nama Toko / Cabang / SM..."
-              className="w-full h-9 rounded-lg border border-slate-300 pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none"
+              className="w-full h-9 rounded-lg border border-slate-300 pl-8 pr-3 text-xs font-medium text-slate-800 focus:border-brand-blue focus:outline-none"
             />
           </div>
 
@@ -251,7 +251,7 @@ export const DrilldownStoreListPage: React.FC = () => {
                   onClick={() => setStatusFilter(st)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                     active
-                      ? 'bg-[#0066B3] text-white'
+                      ? 'bg-brand-blue text-white'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
@@ -292,7 +292,7 @@ export const DrilldownStoreListPage: React.FC = () => {
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Store className="w-4 h-4 text-[#0066B3]" />
+            <Store className="w-4 h-4 text-brand-blue" />
             <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
               Daftar Toko — {selectedEntityTitle}
             </h2>
@@ -347,12 +347,12 @@ export const DrilldownStoreListPage: React.FC = () => {
                   return (
                     <tr key={row.kdtk} className="hover:bg-blue-50/40 transition-colors">
                       {/* 1. KDTK */}
-                      <td className="sticky left-0 z-10 bg-white px-3 py-2.5 font-mono font-bold text-[#0066B3] border-r border-slate-200">
+                      <td className="sticky left-0 z-10 bg-white px-3 py-2.5 font-mono font-bold text-brand-blue border-r border-slate-200">
                         {row.kdtk}
                       </td>
 
                       {/* 2. NAMA TOKO */}
-                      <td className="px-3 py-2.5 font-semibold text-slate-800 border-r border-slate-200 max-w-[240px] truncate">
+                      <td className="px-3 py-2.5 font-semibold text-slate-800 border-r border-slate-200 max-w-60 truncate">
                         {row.store_name}
                       </td>
 
@@ -412,7 +412,7 @@ export const DrilldownStoreListPage: React.FC = () => {
                           onClick={() =>
                             navigate(`/store-analysis/overview/${encodeURIComponent(row.kdtk)}`)
                           }
-                          className="inline-flex items-center gap-1 rounded-md bg-[#0066B3] hover:bg-[#005291] px-2.5 py-1 text-[11px] font-bold text-white transition cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-md bg-brand-blue hover:bg-[#005291] px-2.5 py-1 text-[11px] font-bold text-white transition cursor-pointer"
                         >
                           <span>DETAIL</span>
                           <ExternalLink className="w-3 h-3" />
