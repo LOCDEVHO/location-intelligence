@@ -1,3 +1,6 @@
+import { ApprovalEditDetailReviewPage } from './pages/master_toko/admin/ApprovalEditDetailReviewPage';
+import { ApprovalEditTokoPage } from './pages/master_toko/admin/ApprovalEditTokoPage';
+import { StoreEditDetailPage } from './pages/master_toko/admin/StoreEditDetailPage';
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { registerServerErrorHandler } from './api/client';
@@ -156,7 +159,10 @@ export function App() {
                 path="/master-toko/admin/trend-new-store"
                 element={<AdminMasterTokoPage defaultSection="resume" />}
               />
-              <Route path="/master-toko/admin/:tab" element={<AdminMasterTokoPage />} />
+              <Route path="/master-toko/admin/approval" element={<ApprovalEditTokoPage />} />
+            <Route path="/master-toko/admin/approval/:requestId" element={<ApprovalEditDetailReviewPage />} />
+            <Route path="/master-toko/admin/store/:kdtk/edit" element={<StoreEditDetailPage />} />
+            <Route path="/master-toko/admin/:tab" element={<AdminMasterTokoPage />} />
 
               <Route path="/master-buka-toko" element={<Navigate to="/master-buka-toko/gm" replace />} />
               <Route path="/master-buka-toko/gm" element={<GrandMapPage />} />

@@ -56,6 +56,7 @@ const formatMonthLabel = (isoDate: string) => {
   return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }).toUpperCase();
 };
 
+
 export const OverviewPage: React.FC = () => {
   const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
@@ -187,7 +188,7 @@ export const OverviewPage: React.FC = () => {
       />
 
       {/* Card 1: Header */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5">
+      <div className="rounded-xl border border-slate-200 shadow-sm p-4 md:p-5">
         <h1 className="text-lg md:text-xl font-bold text-slate-900">
           Dashboard — Overview
         </h1>
@@ -197,7 +198,7 @@ export const OverviewPage: React.FC = () => {
       </div>
 
       {/* Card 2: Filter Bar (2 row x 2 grid) */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-4 space-y-3">
+      <div className="rounded-xl border border-slate-200 shadow-sm px-5 py-4 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
           {/* Row 1, Col 1: Bulan GO (Multi-Select Dropdown) */}
           <MultiSelectDropdown
@@ -225,7 +226,7 @@ export const OverviewPage: React.FC = () => {
             <select
               value={draftPeriode}
               onChange={(e) => setDraftPeriode(e.target.value)}
-              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
+              className="h-9 w-full rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
             >
               {data?.merged_spd_options && data.merged_spd_options.length > 0
                 ? data.merged_spd_options.map((opt) => (
@@ -289,7 +290,7 @@ export const OverviewPage: React.FC = () => {
       {(data?.tables || []).map((tbl) => (
         <div
           key={tbl.level}
-          className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
+          className="rounded-xl border border-slate-200 shadow-sm overflow-hidden"
         >
           <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
@@ -308,7 +309,7 @@ export const OverviewPage: React.FC = () => {
                     <th
                       key={col}
                       rowSpan={2}
-                      className={`px-3 py-2 text-left font-bold border-r border-slate-200 ${
+                      className={`px-3 py-2 text-center font-bold border-r border-slate-200 ${
                         idx === 0 ? 'sticky left-0 z-10 bg-slate-100' : ''
                       }`}
                     >
@@ -317,49 +318,49 @@ export const OverviewPage: React.FC = () => {
                   ))}
                   <th
                     colSpan={3}
-                    className="px-3 py-1.5 text-center font-bold border-r border-slate-200 bg-blue-50/70 text-blue-900"
+                    className="align-middle px-3 py-1.5 text-center font-bold border-r border-slate-200 bg-blue-50/70 text-blue-900"
                   >
                     JUMLAH TOKO
                   </th>
                   <th
                     colSpan={6}
-                    className="px-3 py-1.5 text-center font-bold border-r border-slate-200 bg-amber-50/70 text-amber-900"
+                    className="align-middle px-3 py-1.5 text-center font-bold border-r border-slate-200 bg-amber-50/70 text-amber-900"
                   >
                     PROPORSIONAL UNDER
                   </th>
                   <th
                     rowSpan={2}
-                    className="px-3 py-2 text-right font-bold bg-emerald-50/70 text-emerald-900"
+                    className="align-middle px-3 py-2 text-center font-bold bg-emerald-50/70 text-emerald-900"
                   >
                     % OVER
                   </th>
                 </tr>
                 <tr className="bg-slate-50 text-slate-600 border-b border-slate-300">
-                  <th className="px-3 py-1.5 text-right font-semibold border-r border-slate-200 text-emerald-700">
+                  <th style={{ backgroundColor: '#266210', color: '#FFFFFF' }} className="align-middle px-3 py-1.5 text-center font-semibold border-r border-slate-200 text-emerald-700">
                     OVER
                   </th>
-                  <th className="px-3 py-1.5 text-right font-semibold border-r border-slate-200 text-red-700">
+                  <th style={{ backgroundColor: '#8E1523', color: '#FFFFFF' }} className="align-middle px-3 py-1.5 text-center font-semibold border-r border-slate-200 text-red-700">
                     UNDER
                   </th>
-                  <th className="px-3 py-1.5 text-right font-bold border-r border-slate-200 text-slate-900">
+                  <th className="align-middle px-3 py-1.5 text-center font-bold border-r border-slate-200 text-slate-900">
                     TOTAL
                   </th>
-                  <th style={UNDER_BUCKET_STYLES.A} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
+                  <th style={UNDER_BUCKET_STYLES.A} className="align-middle px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                     A(1-10%)
                   </th>
-                  <th style={UNDER_BUCKET_STYLES.B} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
+                  <th style={UNDER_BUCKET_STYLES.B} className="align-middle px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                     B(11-20%)
                   </th>
-                  <th style={UNDER_BUCKET_STYLES.C} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
+                  <th style={UNDER_BUCKET_STYLES.C} className="align-middle px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                     C(21-30%)
                   </th>
-                  <th style={UNDER_BUCKET_STYLES.D} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
+                  <th style={UNDER_BUCKET_STYLES.D} className="align-middle px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                     D(31-40%)
                   </th>
-                  <th style={UNDER_BUCKET_STYLES.E} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
+                  <th style={UNDER_BUCKET_STYLES.E} className="align-middle px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                     E(41-50%)
                   </th>
-                  <th style={UNDER_BUCKET_STYLES.F} className="px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
+                  <th style={UNDER_BUCKET_STYLES.F} className="align-middle px-2.5 py-1.5 text-center font-bold border-r border-slate-200">
                     F(&gt;50%)
                   </th>
                 </tr>
@@ -392,25 +393,25 @@ export const OverviewPage: React.FC = () => {
                     <td className="px-3 py-2 text-right font-bold text-slate-900 border-r border-slate-200">
                       {renderMetricValue(row.total, () => openDrilldownPage(row))}
                     </td>
-                    <td style={UNDER_BUCKET_STYLES.A} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
+                    <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                       {renderMetricValue(row.u_0_10, () => openDrilldownPage(row, { underBucket: 'A' }))}
                     </td>
-                    <td style={UNDER_BUCKET_STYLES.B} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
+                    <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                       {renderMetricValue(row.u_10_20, () => openDrilldownPage(row, { underBucket: 'B' }))}
                     </td>
-                    <td style={UNDER_BUCKET_STYLES.C} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
+                    <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                       {renderMetricValue(row.u_20_30, () => openDrilldownPage(row, { underBucket: 'C' }))}
                     </td>
-                    <td style={UNDER_BUCKET_STYLES.D} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
+                    <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                       {renderMetricValue(row.u_30_40, () => openDrilldownPage(row, { underBucket: 'D' }))}
                     </td>
-                    <td style={UNDER_BUCKET_STYLES.E} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
+                    <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                       {renderMetricValue(row.u_40_50, () => openDrilldownPage(row, { underBucket: 'E' }))}
                     </td>
-                    <td style={UNDER_BUCKET_STYLES.F} className="px-2.5 py-2 text-center font-semibold border-r border-slate-200">
+                    <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                       {renderMetricValue(row.u_gt_50, () => openDrilldownPage(row, { underBucket: 'F' }))}
                     </td>
-                    <td className="px-3 py-2 text-right font-bold text-slate-900 bg-slate-50/50">
+                    <td className="px-3 py-2 text-right font-bold text-slate-900 ">
                       {row.pct_over}
                     </td>
                   </tr>
@@ -423,7 +424,7 @@ export const OverviewPage: React.FC = () => {
                 >
                   <td
                     colSpan={tbl.hierarchy_cols.length}
-                    className="sticky left-0 z-10 bg-slate-100 px-3 py-2 text-left border-r border-slate-200"
+                    className="sticky left-0 z-10 px-3 py-2 text-left border-r border-slate-200"
                   >
                     TOTAL {tbl.level === 'CABANG' ? 'CABANG' : tbl.level}
                   </td>
@@ -436,25 +437,25 @@ export const OverviewPage: React.FC = () => {
                   <td className="px-3 py-2 text-right border-r border-slate-200">
                     {renderMetricValue(tbl.total.total, () => openDrilldownPage(null))}
                   </td>
-                  <td style={UNDER_BUCKET_STYLES.A} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
+                  <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                     {renderMetricValue(tbl.total.u_0_10, () => openDrilldownPage(null, { underBucket: 'A' }))}
                   </td>
-                  <td style={UNDER_BUCKET_STYLES.B} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
+                  <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                     {renderMetricValue(tbl.total.u_10_20, () => openDrilldownPage(null, { underBucket: 'B' }))}
                   </td>
-                  <td style={UNDER_BUCKET_STYLES.C} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
+                  <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                     {renderMetricValue(tbl.total.u_20_30, () => openDrilldownPage(null, { underBucket: 'C' }))}
                   </td>
-                  <td style={UNDER_BUCKET_STYLES.D} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
+                  <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                     {renderMetricValue(tbl.total.u_30_40, () => openDrilldownPage(null, { underBucket: 'D' }))}
                   </td>
-                  <td style={UNDER_BUCKET_STYLES.E} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
+                  <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                     {renderMetricValue(tbl.total.u_40_50, () => openDrilldownPage(null, { underBucket: 'E' }))}
                   </td>
-                  <td style={UNDER_BUCKET_STYLES.F} className="px-2.5 py-2 text-center font-bold border-r border-slate-200">
+                  <td className="px-2.5 py-2 text-center font-semibold text-slate-900 border-r border-slate-200">
                     {renderMetricValue(tbl.total.u_gt_50, () => openDrilldownPage(null, { underBucket: 'F' }))}
                   </td>
-                  <td className="px-3 py-2 text-right bg-emerald-50/70 text-emerald-900">
+                  <td className="px-3 py-2 text-right text-emerald-900">
                     {tbl.total.pct_over}
                   </td>
                 </tr>

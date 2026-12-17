@@ -68,9 +68,10 @@ class DashboardPhase2Tests(TestCase):
         )
         self.client = APIClient()
 
+    @patch("apps.master_toko.services.analytics.get_merged_evaluation_periods", return_value=[{"value": "2026-10-01", "label": "OCT 2026", "source": "monthly"}])
     @patch("apps.master_toko.services.analytics.connections")
     @patch("apps.master_toko.services.analytics.Branch")
-    def test_breakdown_4_tabs_investment_hierarchy_and_modis(self, mock_branch, mock_conns):
+    def test_breakdown_4_tabs_investment_hierarchy_and_modis(self, mock_branch, mock_conns, _mock_merged):
         mock_branch.objects.using.return_value.values_list.return_value = ["TGR1"]
 
         # 3 cursor calls: periode_options, weekly_month_options, bulan_go_options, lalu query_breakdown
@@ -80,12 +81,12 @@ class DashboardPhase2Tests(TestCase):
                 [(date(2026, 10, 1),)],
                 [(date(2026, 9, 1),)],
                 [
-                    ("STORE_TYPE", "RUKO", date(2026, 10, 1), 2, 1, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-                    ("DOMAIN", "PERUMAHAN", date(2026, 10, 1), 2, 1, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-                    ("INVESTASI_CABANG", "TGR1", date(2026, 10, 1), 2, 1, 3, 0, 0, 0, 0, 0, 0, 1500000000.0, 1000000000.0, 500000000.0, 3),
-                    ("MODIS", "DRY", date(2026, 10, 1), 2, 1, 3, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0),
-                    ("MODIS", "COFFEE", date(2026, 10, 1), 1, 2, 3, 1, 1, 0, 0, 0, 0, 2, 0, 0, 0),
-                    ("MODIS", "NON-COFFEE", date(2026, 10, 1), 3, 0, 3, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0),
+                    ("STORE_TYPE", "RUKO", date(2026, 10, 1), 2, 1, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    ("DOMAIN", "PERUMAHAN", date(2026, 10, 1), 2, 1, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    ("INVESTASI_CABANG", "TGR1", date(2026, 10, 1), 2, 1, 3, 0, 0, 0, 0, 0, 0, 1500000000.0, 1000000000.0, 500000000.0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    ("MODIS", "DRY", date(2026, 10, 1), 2, 1, 3, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    ("MODIS", "COFFEE", date(2026, 10, 1), 1, 2, 3, 1, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    ("MODIS", "NON-COFFEE", date(2026, 10, 1), 3, 0, 3, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
                 ],
             ]
         )
@@ -106,9 +107,10 @@ class DashboardPhase2Tests(TestCase):
         self.assertEqual(modis_labels, ["DRY", "COFFEE", "NON-COFFEE"])
         self.assertEqual(res["by_modis"]["rows"][2]["pct_over"], "100.00%")
 
+    @patch("apps.master_toko.services.analytics.get_merged_evaluation_periods", return_value=[{"value": "2026-10-01", "label": "OCT 2026", "source": "monthly"}])
     @patch("apps.master_toko.services.analytics.connections")
     @patch("apps.master_toko.services.analytics.Branch")
-    def test_trend_monthly_and_weekly(self, mock_branch, mock_conns):
+    def test_trend_monthly_and_weekly(self, mock_branch, mock_conns, _mock_merged):
         mock_branch.objects.using.return_value.values_list.return_value = ["TGR1"]
 
         dummy_cursor = _DummyCursorContext(

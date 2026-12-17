@@ -121,6 +121,7 @@ class DashboardBreakdownAPIView(APIView):
             rlm_list=request.query_params.getlist("rlm"),
             locam_list=request.query_params.getlist("locam"),
             cabang_list=request.query_params.getlist("cabang"),
+            investasi_range=request.query_params.get("investasi_range"),
         )
         return Response(data)
 
@@ -138,6 +139,7 @@ class DashboardDrilldownStoresAPIView(APIView):
             rlm_list=request.query_params.getlist("rlm"),
             locam_list=request.query_params.getlist("locam"),
             cabang_list=request.query_params.getlist("cabang"),
+            investasi_range=request.query_params.get("investasi_range"),
             store_type=request.query_params.get("store_type"),
             domain=request.query_params.get("domain"),
             modis=request.query_params.get("modis"),

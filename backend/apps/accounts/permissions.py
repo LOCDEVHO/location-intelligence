@@ -33,3 +33,14 @@ class IsCabangOrAdminOrSuperadmin(BasePermission):
         if not (user and user.is_authenticated):
             return False
         return bool(user.is_superadmin or user.is_admin or user.role == user.RoleChoices.CABANG)
+
+class IsLocamOrSuperadmin(BasePermission):
+    """Mengizinkan Superadmin dan LOCAM (khusus review & approval Edit Master Toko)."""
+
+    message = "Hanya LOCAM atau Superadmin yang diizinkan mengakses endpoint approval ini."
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not (user and user.is_authenticated):
+            return False
+        return bool(user.is_superadmin or user.role == user.RoleChoices.LOCAM)

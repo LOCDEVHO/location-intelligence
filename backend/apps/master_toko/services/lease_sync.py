@@ -273,13 +273,52 @@ def sync_fact_lease_scd2(
                     writer.writerow(row_vals)
                 buf.seek(0)
 
-                cursor.copy_from(
-                    buf,
-                    "tmp_fact_lease_sync",
-                    sep="\t",
-                    null=r"\N",
-                    columns=FACT_LEASE_ALL_COLS,
-                )
+                buf.seek(0)
+
+
+                if hasattr(cursor, 'copy_from'):
+
+
+                    cursor.copy_from(buf, "tmp_fact_lease_sync", sep='\t', null=r'\N', columns=FACT_LEASE_ALL_COLS)
+
+
+                else:
+
+
+                    cols_sql = ', '.join(FACT_LEASE_ALL_COLS)
+
+
+                    placeholders = ', '.join(['%s'] * len(FACT_LEASE_ALL_COLS))
+
+
+                    rows_to_insert = [
+
+
+                        [None if cell == r'\N' else cell for cell in line.split('\t')]
+
+
+                        for line in buf.getvalue().splitlines()
+
+
+                        if line.strip()
+
+
+                    ]
+
+
+                    if rows_to_insert:
+
+
+                        cursor.executemany(
+
+
+                            f'INSERT INTO ' + "tmp_fact_lease_sync" + f' ({cols_sql}) VALUES ({placeholders})',
+
+
+                            rows_to_insert,
+
+
+                        )
 
                 cursor.execute(
                     f"""

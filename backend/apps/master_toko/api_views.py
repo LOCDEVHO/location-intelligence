@@ -673,3 +673,167 @@ class AdminUploadMutateStoreCsvAPIView(APIView):
                 {"detail": f"Gagal memproses CSV Mutasi / TO Toko: {exc}"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+# ==============================================================================
+# 2-STAGE APPROVAL WORKFLOW: EDIT MASTER TOKO
+# ==============================================================================
+from apps.accounts.permissions import IsLocamOrSuperadmin
+from apps.master_toko.services.store_edit_workflow import (
+    WorkflowConflictError,
+    WorkflowNotFoundError,
+    WorkflowPermissionError,
+    WorkflowStateError,
+    approve_store_edit_request,
+    create_store_edit_request,
+    get_store_edit_request_detail,
+    list_store_edit_requests,
+    publish_store_edit_request,
+    reject_store_edit_request,
+    revert_store_edit_request,
+    serialize_request,
+    submit_store_edit_draft,
+)
+
+
+def _workflow_error_response(exc: Exception) -> Response:
+    if isinstance(exc, WorkflowPermissionError):
+        return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+    if isinstance(exc, WorkflowNotFoundError):
+        return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+    if isinstance(exc, WorkflowConflictError):
+        return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+    if isinstance(exc, WorkflowStateError):
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class StoreEditRequestListCreateAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        items = list_store_edit_requests(
+            user=request.user,
+            status_filter=request.query_params.get("status", ""),
+            branch_id=request.query_params.get("branch_id", ""),
+            kdtk=request.query_params.get("kdtk", ""),
+            limit=int(request.query_params.get("limit", 100)),
+        )
+        return Response(
+            {
+                "count": len(items),
+                "results": [serialize_request(r, include_payloads=False) for r in items],
+            }
+        )
+
+    def post(self, request):
+        kdtk = (request.data.get("kdtk") or "").strip().upper()
+        if not kdtk:
+            return Response({"detail": "Field kdtk wajib diisi."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            req = create_store_edit_request(user=request.user, kdtk=kdtk)
+        except Exception as exc:
+            return _workflow_error_response(exc)
+        return Response(
+            {
+                "detail": f"Request edit toko {req.kdtk} berhasil diajukan (status: {req.status}).",
+                "item": serialize_request(req, include_payloads=True),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class StoreEditRequestDetailAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, request_id: int):
+        try:
+            req = get_store_edit_request_detail(user=request.user, request_id=request_id)
+        except Exception as exc:
+            return _workflow_error_response(exc)
+        return Response(serialize_request(req, include_payloads=True))
+
+
+class StoreEditRequestApproveAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsLocamOrSuperadmin]
+
+    def post(self, request, request_id: int):
+        try:
+            req = approve_store_edit_request(user=request.user, request_id=request_id)
+        except Exception as exc:
+            return _workflow_error_response(exc)
+        return Response(
+            {
+                "detail": f"Request #{req.id} ({req.kdtk}) berhasil di-approve (status: ALLOWED).",
+                "item": serialize_request(req, include_payloads=True),
+            }
+        )
+
+
+class StoreEditRequestRejectAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsLocamOrSuperadmin]
+
+    def post(self, request, request_id: int):
+        reason = request.data.get("reason") or ""
+        try:
+            req = reject_store_edit_request(user=request.user, request_id=request_id, reason=reason)
+        except Exception as exc:
+            return _workflow_error_response(exc)
+        return Response(
+            {
+                "detail": f"Request #{req.id} ({req.kdtk}) telah di-reject.",
+                "item": serialize_request(req, include_payloads=True),
+            }
+        )
+
+
+class StoreEditRequestSubmitDraftAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, request_id: int):
+        draft_payload = {
+            "location": request.data.get("location") or {},
+            "profile": request.data.get("profile") or {},
+        }
+        try:
+            req = submit_store_edit_draft(user=request.user, request_id=request_id, draft_payload=draft_payload)
+        except Exception as exc:
+            return _workflow_error_response(exc)
+        return Response(
+            {
+                "detail": f"Draft perubahan toko {req.kdtk} berhasil dikirim untuk review final (status: EDITED).",
+                "item": serialize_request(req, include_payloads=True),
+            }
+        )
+
+
+class StoreEditRequestPublishAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsLocamOrSuperadmin]
+
+    def post(self, request, request_id: int):
+        try:
+            req = publish_store_edit_request(user=request.user, request_id=request_id)
+        except Exception as exc:
+            return _workflow_error_response(exc)
+        return Response(
+            {
+                "detail": f"Perubahan toko {req.kdtk} (Request #{req.id}) berhasil di-PUBLISH ke Master Toko.",
+                "item": serialize_request(req, include_payloads=True),
+            }
+        )
+
+
+class StoreEditRequestRevertAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsLocamOrSuperadmin]
+
+    def post(self, request, request_id: int):
+        reason = request.data.get("reason") or ""
+        try:
+            req = revert_store_edit_request(user=request.user, request_id=request_id, reason=reason)
+        except Exception as exc:
+            return _workflow_error_response(exc)
+        return Response(
+            {
+                "detail": f"Draft Request #{req.id} ({req.kdtk}) telah di-revert.",
+                "item": serialize_request(req, include_payloads=True),
+            }
+        )

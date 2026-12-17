@@ -113,7 +113,8 @@ export const TrendPage: React.FC = () => {
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (filterBarRef.current && !filterBarRef.current.contains(e.target as Node)) {
+      const target = e.target as HTMLElement | null;
+      if (!target || !target.closest('[data-dropdown-container="true"]')) {
         setOpenDropdown(null);
       }
     };
@@ -517,16 +518,16 @@ export const TrendPage: React.FC = () => {
 
       {/* CARD 2: Filter & Filter Aktif dalam 1 Container */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-4">
-        <div ref={filterBarRef} className="flex flex-wrap items-end gap-3">
+        <div ref={filterBarRef} className="grid grid-cols-1 lg:grid-cols-4 gap-3 items-end w-full">
           {/* Multi-select Bulan GO */}
-          <div className="relative flex flex-col">
+          <div data-dropdown-container="true" className="relative flex flex-col lg:col-span-4">
             <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
               Bulan GO
             </label>
             <button
               type="button"
               onClick={() => setOpenDropdown(openDropdown === 'BULAN_GO' ? null : 'BULAN_GO')}
-              className="h-9 min-w-48.75 flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+              className="h-9 w-full flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
             >
               <span className="flex items-center gap-1.5 truncate">
                 <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -582,7 +583,7 @@ export const TrendPage: React.FC = () => {
 
           {/* Multi-select Periode Bulan (khusus Tab Weekly) */}
           {activeTab === 'weekly' && (
-            <div className="relative flex flex-col">
+            <div data-dropdown-container="true" className="relative flex flex-col lg:col-span-4">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                 Periode Bulan
               </label>
@@ -591,7 +592,7 @@ export const TrendPage: React.FC = () => {
                 onClick={() =>
                   setOpenDropdown(openDropdown === 'PERIODE_BULAN' ? null : 'PERIODE_BULAN')
                 }
-                className="h-9 min-w-47.5 flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                className="h-9 w-full flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
               >
                 <span className="flex items-center gap-1.5 truncate">
                   <CalendarRange className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -656,14 +657,14 @@ export const TrendPage: React.FC = () => {
             const displayLabel = lvl === 'CABANG' ? 'CAB' : lvl;
 
             return (
-              <div key={lvl} className="relative flex flex-col">
+              <div key={lvl} data-dropdown-container="true" className="relative flex flex-col lg:col-span-2">
                 <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                   {displayLabel}
                 </label>
                 <button
                   type="button"
                   onClick={() => setOpenDropdown(isOpen ? null : lvl)}
-                  className="h-9 min-w-33.75 flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  className="h-9 w-full flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
                 >
                   <span className="truncate">
                     {selected.length === 0
@@ -724,14 +725,16 @@ export const TrendPage: React.FC = () => {
             );
           })}
 
-          <button
-            type="button"
-            onClick={handleApplyFilter}
-            className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-brand-blue px-4 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
-          >
-            <Filter className="w-3.5 h-3.5" />
-            Filter
-          </button>
+          <div className="lg:col-span-4 flex justify-end pt-1">
+            <button
+              type="button"
+              onClick={handleApplyFilter}
+              className="h-9 w-full lg:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-blue px-6 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
+            >
+              <Filter className="w-3.5 h-3.5" />
+              Filter
+            </button>
+          </div>
         </div>
 
         {/* Filter Aktif Chips di dalam Card Container yang sama */}

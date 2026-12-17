@@ -182,6 +182,43 @@ CREATE TABLE IF NOT EXISTS store_profile (
         ON fact_lease (kdtk)
         WHERE is_current = TRUE
     """,
+    """
+    CREATE TABLE IF NOT EXISTS store_edit_requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kdtk VARCHAR(20) NOT NULL,
+        loc_id VARCHAR(50) NULL,
+        store_name VARCHAR(200) NULL,
+        branch_id VARCHAR(20) NOT NULL,
+        requester_role VARCHAR(20) NOT NULL,
+        requested_by_nik BIGINT NOT NULL,
+        requested_by_name VARCHAR(150) NULL,
+        requested_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED' CHECK (
+            status IN ('REQUESTED', 'ALLOWED', 'EDITED', 'PUBLISHED', 'REJECTED', 'REVERTED')
+        ),
+        before_snapshot TEXT NULL,
+        draft_payload TEXT NULL,
+        changed_fields TEXT NULL,
+        reviewed_by_nik BIGINT NULL,
+        reviewed_by_name VARCHAR(150) NULL,
+        reviewed_at TIMESTAMP NULL,
+        submitted_at TIMESTAMP NULL,
+        published_by_nik BIGINT NULL,
+        published_by_name VARCHAR(150) NULL,
+        published_at TIMESTAMP NULL,
+        rejection_reason TEXT NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_active_store_edit_request_per_kdtk
+        ON store_edit_requests (kdtk)
+        WHERE status IN ('REQUESTED', 'ALLOWED', 'EDITED')
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_store_edit_req_branch_status
+        ON store_edit_requests (branch_id, status, requested_at DESC)
+    """,
 ]
 
 

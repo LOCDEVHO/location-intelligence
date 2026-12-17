@@ -225,3 +225,58 @@ class FactLease(models.Model):
 
     def __str__(self):
         return f"LEASE {self.kdtk} @ {self.periode_sewa}"
+
+class StoreEditRequest(models.Model):
+    class StatusChoices(models.TextChoices):
+        REQUESTED = "REQUESTED", "Requested"
+        ALLOWED = "ALLOWED", "Allowed"
+        EDITED = "EDITED", "Edited"
+        PUBLISHED = "PUBLISHED", "Published"
+        REJECTED = "REJECTED", "Rejected"
+        REVERTED = "REVERTED", "Reverted"
+
+    ACTIVE_STATUSES = (
+        StatusChoices.REQUESTED,
+        StatusChoices.ALLOWED,
+        StatusChoices.EDITED,
+    )
+    TERMINAL_STATUSES = (
+        StatusChoices.PUBLISHED,
+        StatusChoices.REJECTED,
+        StatusChoices.REVERTED,
+    )
+
+    kdtk = models.CharField(max_length=20, db_index=True)
+    loc_id = models.CharField(max_length=50, null=True, blank=True)
+    store_name = models.CharField(max_length=200, null=True, blank=True)
+    branch_id = models.CharField(max_length=20, db_index=True)
+    requester_role = models.CharField(max_length=20)
+    requested_by_nik = models.BigIntegerField()
+    requested_by_name = models.CharField(max_length=150, null=True, blank=True)
+    requested_at = models.DateTimeField()
+    status = models.CharField(
+        max_length=20,
+        choices=StatusChoices.choices,
+        default=StatusChoices.REQUESTED,
+        db_index=True,
+    )
+    before_snapshot = models.JSONField(null=True, blank=True)
+    draft_payload = models.JSONField(null=True, blank=True)
+    changed_fields = models.JSONField(null=True, blank=True)
+    reviewed_by_nik = models.BigIntegerField(null=True, blank=True)
+    reviewed_by_name = models.CharField(max_length=150, null=True, blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    published_by_nik = models.BigIntegerField(null=True, blank=True)
+    published_by_name = models.CharField(max_length=150, null=True, blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(null=True, blank=True)
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "store_edit_requests"
+        ordering = ["-requested_at", "-id"]
+
+    def __str__(self):
+        return f"REQ#{self.id} {self.kdtk} ({self.status})"
