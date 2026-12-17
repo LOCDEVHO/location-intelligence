@@ -225,7 +225,7 @@ export const OverviewPage: React.FC = () => {
             <select
               value={draftPeriode}
               onChange={(e) => setDraftPeriode(e.target.value)}
-              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
             >
               {data?.merged_spd_options && data.merged_spd_options.length > 0
                 ? data.merged_spd_options.map((opt) => (
@@ -246,7 +246,7 @@ export const OverviewPage: React.FC = () => {
             <button
               type="button"
               onClick={handleApplyFilter}
-              className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-[#0066B3] px-5 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
+              className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-brand-blue px-5 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
             >
               <Filter className="w-3.5 h-3.5" />
               Filter
