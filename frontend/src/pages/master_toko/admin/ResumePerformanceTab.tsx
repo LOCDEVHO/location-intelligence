@@ -163,7 +163,7 @@ export const ResumePerformanceTab: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="w-full space-y-6">
         {/* Form Tambah / Update */}
               
 
@@ -330,7 +330,7 @@ export const ResumePerformanceTab: React.FC = () => {
         </div>
 
         {/* Tabel Riwayat Tersimpan */}
-        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
             <div>
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
