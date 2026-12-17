@@ -2,6 +2,11 @@ from datetime import datetime
 from django.db import connections
 from apps.accounts.models import User
 from apps.master_toko.models import Branch, ResumePerformance
+from apps.reports.services.nsa_eval_period import (
+    get_merged_evaluation_periods,
+    resolve_eval_source_table,
+    to_iso_date,
+)
 
 
 def normalize_month_list(raw_values: list[str] | None) -> list[str]:
@@ -203,10 +208,12 @@ def get_filter_period_options(allowed_branches: list[str]) -> dict:
         )
         bulan_go_options = [r[0].strftime("%Y-%m-%d") for r in cursor.fetchall() if r[0]]
 
+    merged_spd_options = get_merged_evaluation_periods()
     return {
         "periode_options": periode_options,
         "bulan_go_options": bulan_go_options,
         "weekly_month_options": weekly_month_options,
+        "merged_spd_options": merged_spd_options,
     }
 
 
@@ -235,7 +242,10 @@ def get_dashboard_overview_data(
     allowed_branches = sorted({r["CABANG"] for r in branch_rows})
 
     filter_options = get_filter_period_options(allowed_branches)
-    periode_clean = normalize_single_month(periode_spd)
+    periode_clean = normalize_single_date(periode_spd) or normalize_single_month(periode_spd)
+    spd_table = resolve_eval_source_table(periode_clean) if periode_clean else "fact_spd_monthly"
+    granularity = "weekly" if spd_table == "fact_spd_weekly" else "monthly"
+
     bulan_go_clean, _ = _resolve_bulan_go_filter(
         bulan_go_list, filter_options["bulan_go_options"], default_last_6=True
     )
@@ -243,16 +253,17 @@ def get_dashboard_overview_data(
     if not allowed_branches:
         return {
             "active_periode_spd": periode_clean,
+            "granularity": granularity,
             "active_bulan_go": bulan_go_clean,
             "levels": levels_to_show,
             "tables": [],
             **filter_options,
         }
 
-    query_branch_agg = """
+    query_branch_agg = f"""
     WITH params AS (
         SELECT
-            COALESCE(%s::date, (SELECT MAX(periode) FROM fact_spd_monthly)) AS target_spd_periode
+            COALESCE(%s::date, (SELECT MAX(periode) FROM {spd_table})) AS target_spd_periode
     ),
     toko_eval AS (
         SELECT
@@ -268,7 +279,7 @@ def get_dashboard_overview_data(
         FROM store_profile sp
         JOIN store_location sl ON sp.loc_id = sl.loc_id
         CROSS JOIN params p
-        LEFT JOIN fact_spd_monthly spd
+        LEFT JOIN {spd_table} spd
             ON sp.kdtk = spd.kdtk AND spd.periode = p.target_spd_periode
         WHERE sl.status = 'ACTIVE'
           AND sp.is_current = TRUE
@@ -397,6 +408,7 @@ def get_dashboard_overview_data(
 
     return {
         "active_periode_spd": resolved_periode,
+        "granularity": granularity,
         "active_bulan_go": bulan_go_clean,
         "levels": levels_to_show,
         "tables": tables,
@@ -430,6 +442,12 @@ def _build_hierarchy_tables(
             "stores_with_payback",
             "total_nilai_sipil",
             "total_sewa_per_tahun",
+            "pnl_over_sum",
+            "pnl_under_sum",
+            "total_spdrab_sum",
+            "stores_with_spdrab",
+            "total_spd_act_sum",
+            "stores_with_spd_act",
         ])
 
     tables = []
@@ -471,6 +489,18 @@ def _build_hierarchy_tables(
                     if item["stores_with_payback"] > 0
                     else 0.0
                 )
+                item["spd_over_count"] = item["over"]
+                item["spd_under_count"] = item["under"]
+                item["avg_spdrab"] = (
+                    round(item["total_spdrab_sum"] / item["stores_with_spdrab"], 2)
+                    if item["stores_with_spdrab"] > 0
+                    else 0.0
+                )
+                item["avg_spd_act"] = (
+                    round(item["total_spd_act_sum"] / item["stores_with_spd_act"], 2)
+                    if item["stores_with_spd_act"] > 0
+                    else 0.0
+                )
             rows_out.append(item)
             for k_metric in metric_keys:
                 tot_summary[k_metric] += item[k_metric]
@@ -498,6 +528,18 @@ def _build_hierarchy_tables(
             tot_summary["avg_payback"] = (
                 round(tot_summary["total_payback_sum"] / tot_summary["stores_with_payback"], 2)
                 if tot_summary["stores_with_payback"] > 0
+                else 0.0
+            )
+            tot_summary["spd_over_count"] = tot_summary["over"]
+            tot_summary["spd_under_count"] = tot_summary["under"]
+            tot_summary["avg_spdrab"] = (
+                round(tot_summary["total_spdrab_sum"] / tot_summary["stores_with_spdrab"], 2)
+                if tot_summary["stores_with_spdrab"] > 0
+                else 0.0
+            )
+            tot_summary["avg_spd_act"] = (
+                round(tot_summary["total_spd_act_sum"] / tot_summary["stores_with_spd_act"], 2)
+                if tot_summary["stores_with_spd_act"] > 0
                 else 0.0
             )
 
@@ -555,8 +597,13 @@ def get_dashboard_breakdown_data(
     filter_options = get_filter_period_options(all_allowed_branches)
     bulan_go_12 = filter_options["bulan_go_options"][:12]
     periode_options = filter_options["periode_options"]
+    merged_spd_options = filter_options.get("merged_spd_options", [])
 
-    periode_clean = normalize_single_month(periode_spd)
+    periode_clean = normalize_single_date(periode_spd) or normalize_single_month(periode_spd)
+    spd_table = resolve_eval_source_table(periode_clean) if periode_clean else "fact_spd_monthly"
+    granularity = "weekly" if spd_table == "fact_spd_weekly" else "monthly"
+    # Pengecualian WAJIB: Tab Modis SELALU pakai fact_spd_monthly
+    modis_periode_clean = periode_clean if granularity == "monthly" else None
     bulan_go_clean, is_all_bulan_go = _resolve_bulan_go_filter(
         bulan_go_list, bulan_go_12, default_last_6=True
     )
@@ -581,7 +628,9 @@ def get_dashboard_breakdown_data(
             "active_periode_spd": periode_clean or (periode_options[0] if periode_options else None),
             "active_bulan_go": bulan_go_clean,
             "is_all_bulan_go": is_all_bulan_go,
+            "granularity": granularity,
             "periode_options": periode_options,
+            "merged_spd_options": merged_spd_options,
             "bulan_go_options": bulan_go_12,
             "levels": levels_to_show,
             "hierarchy_rows": all_branch_rows,
@@ -593,10 +642,12 @@ def get_dashboard_breakdown_data(
             "by_modis": {"row_count": 0, "rows": [], "total": None},
         }
 
-    query_breakdown = """
+    query_breakdown = f"""
     WITH params AS (
         SELECT
-            COALESCE(%s::date, (SELECT MAX(periode) FROM fact_spd_monthly)) AS target_spd_periode
+            COALESCE(%s::date, (SELECT MAX(periode) FROM {spd_table})) AS target_spd_periode,
+            COALESCE(%s::date, (SELECT MAX(periode) FROM fact_spd_monthly)) AS target_modis_periode,
+            (SELECT MAX(periode) FROM fact_pnl) AS target_pnl_periode
     ),
     latest_lease AS (
         SELECT DISTINCT ON (UPPER(TRIM(kdtk)))
@@ -620,21 +671,26 @@ def get_dashboard_breakdown_data(
             COALESCE(sp.spdrab, 0) AS spdrab,
             COALESCE(spd.spd, 0) AS spd,
             COALESCE(sp.spdrab_dry, 0) AS spdrab_dry,
-            COALESCE(spd.spd_dry, 0) AS spd_dry,
+            COALESCE(spdm.spd_dry, 0) AS spd_dry,
             COALESCE(sp.spdrab_coffee, 0) AS spdrab_coffee,
-            COALESCE(spd.spd_coffee, 0) AS spd_coffee,
+            COALESCE(spdm.spd_coffee, 0) AS spd_coffee,
             COALESCE(sp.spdrab_noncoffee, 0) AS spdrab_noncoffee,
-            COALESCE(spd.spd_noncoffee, 0) AS spd_noncoffee,
+            COALESCE(spdm.spd_noncoffee, 0) AS spd_noncoffee,
             ll.investasi AS nilai_investasi,
             ll.ebitda_investasi,
             ll.payback,
             ll.nilai_sipil,
-            ll.sewa_per_tahun
+            ll.sewa_per_tahun,
+            pnl.pnl AS pnl_val
         FROM store_profile sp
         JOIN store_location sl ON sp.loc_id = sl.loc_id
         CROSS JOIN params p
-        LEFT JOIN fact_spd_monthly spd
+        LEFT JOIN {spd_table} spd
             ON sp.kdtk = spd.kdtk AND spd.periode = p.target_spd_periode
+        LEFT JOIN fact_spd_monthly spdm
+            ON sp.kdtk = spdm.kdtk AND spdm.periode = p.target_modis_periode
+        LEFT JOIN fact_pnl pnl
+            ON sp.kdtk = pnl.kdtk AND pnl.periode = p.target_pnl_periode
         LEFT JOIN latest_lease ll
             ON UPPER(TRIM(sp.kdtk)) = ll.kdtk
         WHERE sl.status = 'ACTIVE'
@@ -721,7 +777,13 @@ def get_dashboard_breakdown_data(
         0::double precision AS ext_6,
         0::int AS ext_7,
         0::double precision AS ext_8,
-        0::double precision AS ext_9
+        0::double precision AS ext_9,
+        0::double precision AS ext_10,
+        0::double precision AS ext_11,
+        0::double precision AS ext_12,
+        0::int AS ext_13,
+        0::double precision AS ext_14,
+        0::int AS ext_15
     FROM toko_eval
     GROUP BY store_type
 
@@ -748,7 +810,13 @@ def get_dashboard_breakdown_data(
         0::double precision AS ext_6,
         0::int AS ext_7,
         0::double precision AS ext_8,
-        0::double precision AS ext_9
+        0::double precision AS ext_9,
+        0::double precision AS ext_10,
+        0::double precision AS ext_11,
+        0::double precision AS ext_12,
+        0::int AS ext_13,
+        0::double precision AS ext_14,
+        0::int AS ext_15
     FROM toko_eval
     GROUP BY domain
 
@@ -775,7 +843,13 @@ def get_dashboard_breakdown_data(
         COALESCE(SUM(payback), 0)::double precision AS ext_6,
         COUNT(payback)::int AS ext_7,
         COALESCE(SUM(nilai_sipil), 0)::double precision AS ext_8,
-        COALESCE(SUM(sewa_per_tahun), 0)::double precision AS ext_9
+        COALESCE(SUM(sewa_per_tahun), 0)::double precision AS ext_9,
+        COALESCE(SUM(pnl_val) FILTER (WHERE is_over = 1 AND pnl_val IS NOT NULL), 0)::double precision AS ext_10,
+        COALESCE(SUM(pnl_val) FILTER (WHERE is_under = 1 AND pnl_val IS NOT NULL), 0)::double precision AS ext_11,
+        COALESCE(SUM(spdrab), 0)::double precision AS ext_12,
+        COUNT(spdrab)::int AS ext_13,
+        COALESCE(SUM(spd), 0)::double precision AS ext_14,
+        COUNT(spd)::int AS ext_15
     FROM toko_eval
     GROUP BY cabang
 
@@ -802,7 +876,13 @@ def get_dashboard_breakdown_data(
         0::double precision AS ext_6,
         0::int AS ext_7,
         0::double precision AS ext_8,
-        0::double precision AS ext_9
+        0::double precision AS ext_9,
+        0::double precision AS ext_10,
+        0::double precision AS ext_11,
+        0::double precision AS ext_12,
+        0::int AS ext_13,
+        0::double precision AS ext_14,
+        0::int AS ext_15
     FROM modis_unpivot
     GROUP BY kategori;
     """
@@ -814,7 +894,7 @@ def get_dashboard_breakdown_data(
     with connections["master_toko_db"].cursor() as cursor:
         cursor.execute(
             query_breakdown,
-            [periode_clean, target_branches, bulan_go_clean, bulan_go_clean],
+            [periode_clean, modis_periode_clean, target_branches, bulan_go_clean, bulan_go_clean],
         )
         for row in cursor.fetchall():
             dim = row[0]
@@ -841,6 +921,12 @@ def get_dashboard_breakdown_data(
                     "stores_with_payback": row[18] or 0,
                     "total_nilai_sipil": round(float(row[19] or 0.0), 2),
                     "total_sewa_per_tahun": round(float(row[20] or 0.0), 2),
+                    "pnl_over_sum": round(float(row[21] or 0.0), 2),
+                    "pnl_under_sum": round(float(row[22] or 0.0), 2),
+                    "total_spdrab_sum": round(float(row[23] or 0.0), 2),
+                    "stores_with_spdrab": row[24] or 0,
+                    "total_spd_act_sum": round(float(row[25] or 0.0), 2),
+                    "stores_with_spd_act": row[26] or 0,
                 }
             else:
                 raw_by_dim[dim].append({
@@ -936,9 +1022,11 @@ def get_dashboard_breakdown_data(
 
     return {
         "active_periode_spd": resolved_periode,
+        "granularity": granularity,
         "active_bulan_go": bulan_go_clean,
         "is_all_bulan_go": is_all_bulan_go,
         "periode_options": periode_options,
+        "merged_spd_options": merged_spd_options,
         "bulan_go_options": bulan_go_12,
         "levels": levels_to_show,
         "hierarchy_rows": all_branch_rows,

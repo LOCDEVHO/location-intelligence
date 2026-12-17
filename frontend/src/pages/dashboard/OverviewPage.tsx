@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Filter, X } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Filter } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import apiClient from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { LoadingModal } from '../../components/layout/LoadingModal';
+import { MultiSelectDropdown } from '../../components/common/MultiSelectDropdown';
 
 interface OverviewRow {
   SM?: string;
@@ -36,6 +37,7 @@ interface OverviewResponse {
   levels: string[];
   tables: OverviewLevelTable[];
   periode_options: string[];
+  merged_spd_options?: Array<{ value: string; label: string; source?: string }>;
   bulan_go_options: string[];
 }
 
@@ -66,30 +68,8 @@ export const OverviewPage: React.FC = () => {
   const [appliedBulanGo, setAppliedBulanGo] = useState<string[]>([]);
   const [appliedAllBulanGo, setAppliedAllBulanGo] = useState<boolean>(false);
 
-  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-
-  const dropdownRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setDropdownOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, []);
 
   const fetchOverview = useCallback(
     async (periodeParam?: string, bulanGoParam?: string[], isAllBulanGo?: boolean) => {
@@ -138,21 +118,12 @@ export const OverviewPage: React.FC = () => {
     }
   }, [authLoading, user, fetchOverview]);
 
-  const toggleDraftBulanGo = (bulan: string) => {
-    setDraftAllBulanGo(false);
-    setDraftBulanGo((prev) =>
-      prev.includes(bulan) ? prev.filter((b) => b !== bulan) : [...prev, bulan].sort()
-    );
-  };
-
   const selectAllDraftBulanGo = () => {
     setDraftAllBulanGo(true);
     setDraftBulanGo([]);
-    setDropdownOpen(false);
   };
 
   const handleApplyFilter = () => {
-    setDropdownOpen(false);
     fetchOverview(draftPeriode, draftBulanGo, draftAllBulanGo);
   };
 
@@ -207,14 +178,6 @@ export const OverviewPage: React.FC = () => {
     );
   };
 
-  const bulanGoButtonLabel = draftAllBulanGo
-    ? 'Semua Bulan GO (ALL)'
-    : draftBulanGo.length === 0
-    ? 'Pilih Bulan GO'
-    : draftBulanGo.length === 1
-    ? formatMonthLabel(draftBulanGo[0])
-    : `${draftBulanGo.length} Bulan Dipilih`;
-
   return (
     <div className="space-y-6">
       <LoadingModal
@@ -233,70 +196,28 @@ export const OverviewPage: React.FC = () => {
         </p>
       </div>
 
-      {/* Card 2: Filter Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5">
-        <div className="flex flex-wrap items-end gap-3">
-          <div ref={dropdownRef} className="relative flex flex-col">
-            <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-              Bulan GO
-            </label>
-            <button
-              type="button"
-              onClick={() => setDropdownOpen((o) => !o)}
-              className="h-9 min-w-[215px] flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
-            >
-              <span className="flex items-center gap-1.5 truncate">
-                <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                {bulanGoButtonLabel}
-              </span>
-              {!draftAllBulanGo && draftBulanGo.length > 0 && (
-                <span
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDraftBulanGo([]);
-                    setDraftAllBulanGo(true);
-                  }}
-                  className="text-slate-400 hover:text-red-600 p-0.5"
-                  title="Reset ke Semua Bulan GO"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </span>
-              )}
-            </button>
+      {/* Card 2: Filter Bar (2 row x 2 grid) */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-4 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+          {/* Row 1, Col 1: Bulan GO (Multi-Select Dropdown) */}
+          <MultiSelectDropdown
+            label="Bulan GO"
+            options={(data?.bulan_go_options || []).map((b) => ({
+              value: b,
+              label: formatMonthLabel(b),
+            }))}
+            selectedValues={draftBulanGo}
+            isAllSelected={draftAllBulanGo}
+            allLabel="Semua Bulan GO (ALL)"
+            placeholder="Pilih Bulan GO"
+            onSelectAll={selectAllDraftBulanGo}
+            onChange={(vals) => {
+              setDraftAllBulanGo(false);
+              setDraftBulanGo(vals);
+            }}
+          />
 
-            {dropdownOpen && (
-              <div className="absolute left-0 top-full mt-1.5 z-30 w-64 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg p-1.5">
-                <button
-                  type="button"
-                  onClick={selectAllDraftBulanGo}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold rounded-lg mb-1 cursor-pointer ${
-                    draftAllBulanGo
-                      ? 'bg-blue-50 text-[#0066B3]'
-                      : 'text-[#0066B3] hover:bg-blue-50'
-                  }`}
-                >
-                  <span>Tampilkan Semua (ALL)</span>
-                  {draftAllBulanGo && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
-                </button>
-                <div className="border-t border-slate-100 my-1" />
-                {(data?.bulan_go_options || []).map((b) => {
-                  const checked = !draftAllBulanGo && draftBulanGo.includes(b);
-                  return (
-                    <button
-                      key={b}
-                      type="button"
-                      onClick={() => toggleDraftBulanGo(b)}
-                      className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
-                    >
-                      <span>{formatMonthLabel(b)}</span>
-                      {checked && <Check className="w-3.5 h-3.5 text-[#0066B3]" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
+          {/* Row 1, Col 2: Periode SPD (Merged Monthly + Weekly) */}
           <div className="flex flex-col">
             <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
               Periode SPD
@@ -304,28 +225,37 @@ export const OverviewPage: React.FC = () => {
             <select
               value={draftPeriode}
               onChange={(e) => setDraftPeriode(e.target.value)}
-              className="h-9 min-w-[140px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
+              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-[#0066B3] focus:outline-none cursor-pointer"
             >
-              {(data?.periode_options || []).map((p) => (
-                <option key={p} value={p}>
-                  {formatMonthLabel(p)}
-                </option>
-              ))}
+              {data?.merged_spd_options && data.merged_spd_options.length > 0
+                ? data.merged_spd_options.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))
+                : (data?.periode_options || []).map((p) => (
+                    <option key={p} value={p}>
+                      {formatMonthLabel(p)}
+                    </option>
+                  ))}
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={handleApplyFilter}
-            className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-[#0066B3] px-4 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
-          >
-            <Filter className="w-3.5 h-3.5" />
-            Filter
-          </button>
+          {/* Row 2: Action Button di pojok kanan */}
+          <div className="md:col-span-2 flex justify-end pt-1">
+            <button
+              type="button"
+              onClick={handleApplyFilter}
+              className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-[#0066B3] px-5 text-xs font-semibold text-white hover:bg-[#005291] shadow-xs transition-colors cursor-pointer"
+            >
+              <Filter className="w-3.5 h-3.5" />
+              Filter
+            </button>
+          </div>
         </div>
 
         {/* Filter Aktif dalam satu card container */}
-        <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-slate-100">
+        <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-slate-100">
           <span className="text-xs font-semibold text-slate-500 mr-1">Filter Aktif:</span>
           {data?.active_periode_spd && (
             <span className="inline-flex items-center rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
