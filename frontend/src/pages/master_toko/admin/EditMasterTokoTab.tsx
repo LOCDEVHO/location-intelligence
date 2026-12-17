@@ -28,7 +28,7 @@ const STATUS_BADGE_MAP: Record<StoreEditRequestStatus, { label: string; classNam
   },
   EDITED: {
     label: 'Edited',
-    className: 'bg-sky-50 text-[#0066B3] border border-sky-200',
+    className: 'bg-sky-50 text-brand-blue border border-sky-200',
   },
   PUBLISHED: {
     label: 'Published',
@@ -239,11 +239,11 @@ export const EditMasterTokoTab: React.FC = () => {
       {/* 1. HEADER */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#0066B3]">
+          <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-brand-blue">
             {isCabangRole ? `MASTER TOKO CABANG — ${lockedBranchCode}` : 'ADMINISTRATOR — MASTER TOKO'}
           </span>
           <h1 className="text-lg md:text-xl font-extrabold text-slate-900 mt-0.5 flex items-center gap-2">
-            <FileEdit className="w-5 h-5 text-[#0066B3]" /> Request Edit Master Toko
+            <FileEdit className="w-5 h-5 text-brand-blue" /> Request Edit Master Toko
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             Ajukan izin edit toko ke LOCAM / Superadmin. Tombol <strong>Edit</strong> akan aktif otomatis setelah status berubah menjadi <strong>Allowed</strong>.
@@ -252,7 +252,7 @@ export const EditMasterTokoTab: React.FC = () => {
 
         <div className="flex items-center gap-2">
           {isCabangRole && lockedBranchCode && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 text-[#0066B3] border border-sky-200 text-xs font-bold">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 text-brand-blue border border-sky-200 text-xs font-bold">
               <Lock className="w-3.5 h-3.5" /> Scope Cabang: {lockedBranchCode}
             </span>
           )}
@@ -272,7 +272,7 @@ export const EditMasterTokoTab: React.FC = () => {
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-            <Search className="w-4 h-4 text-[#0066B3]" /> Cari &amp; Pilih Toko (Multiselect)
+            <Search className="w-4 h-4 text-brand-blue" /> Cari &amp; Pilih Toko (Multiselect)
           </h2>
           <span className="text-[11px] text-slate-500">
             {searching ? 'Mencari toko...' : `${storeOptions.length} toko ditemukan`}
@@ -286,12 +286,12 @@ export const EditMasterTokoTab: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Ketik KDTK, LOC ID, atau Nama Toko..."
-              className="flex-1 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30 focus:border-[#0066B3]"
+              className="flex-1 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
             />
             <button
               type="submit"
               disabled={searching}
-              className="px-4 py-2 rounded-lg bg-[#0066B3] hover:bg-[#005291] text-white font-bold cursor-pointer transition shrink-0"
+              className="px-4 py-2 rounded-lg bg-brand-blue hover:bg-[#005291] text-white font-bold cursor-pointer transition shrink-0"
             >
               {searching ? '...' : 'Search'}
             </button>
@@ -306,7 +306,7 @@ export const EditMasterTokoTab: React.FC = () => {
                 setBranchFilter(nextBranch);
                 void fetchStoreOptions(searchQuery, nextBranch);
               }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
             >
               {!isCabangRole && <option value="">Semua Cabang</option>}
               {branches.map((b) => (
@@ -339,10 +339,10 @@ export const EditMasterTokoTab: React.FC = () => {
                       type="checkbox"
                       checked={isChecked}
                       onChange={() => toggleSelectStore(st)}
-                      className="w-4 h-4 rounded border-slate-300 text-[#0066B3] focus:ring-[#0066B3]"
+                      className="w-4 h-4 rounded border-slate-300 text-brand-blue focus:ring-brand-blue"
                     />
                     <div className="min-w-0">
-                      <span className="font-mono font-bold text-[#0066B3]">{st.kdtk}</span>
+                      <span className="font-mono font-bold text-brand-blue">{st.kdtk}</span>
                       <span className="mx-1.5 text-slate-300">-</span>
                       <span className="font-semibold text-slate-800">{st.store_name}</span>
                     </div>
@@ -358,7 +358,7 @@ export const EditMasterTokoTab: React.FC = () => {
 
         {/* Bar Horizontal Filter Aktif (Selected Chips) + Tombol Request */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
-          <div className="flex flex-wrap items-center gap-2 min-h-[34px]">
+          <div className="flex flex-wrap items-center gap-2 min-h-8.5">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider shrink-0">
               Filter Aktif ({selectedStores.length}):
             </span>
@@ -368,7 +368,7 @@ export const EditMasterTokoTab: React.FC = () => {
               selectedStores.map((st) => (
                 <span
                   key={st.kdtk}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 text-[#0066B3] border border-sky-200 text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 text-brand-blue border border-sky-200 text-xs font-semibold"
                 >
                   <span className="font-mono font-bold">{st.kdtk}</span> - {st.store_name}
                   <button
@@ -388,7 +388,7 @@ export const EditMasterTokoTab: React.FC = () => {
             type="button"
             disabled={selectedStores.length === 0 || submittingRequest}
             onClick={() => void handleBulkRequest()}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#0066B3] hover:bg-[#005291] disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer transition shrink-0 shadow-xs"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-brand-blue hover:bg-[#005291] disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer transition shrink-0 shadow-xs"
           >
             {submittingRequest ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -413,7 +413,7 @@ export const EditMasterTokoTab: React.FC = () => {
             {feedback.type === 'success' ? (
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
             ) : (
-              <AlertCircle className="w-4 h-4 shrink-0 text-[#E31E24] mt-0.5" />
+              <AlertCircle className="w-4 h-4 shrink-0 text-brand-red mt-0.5" />
             )}
             <span>{feedback.message}</span>
           </div>
@@ -445,12 +445,12 @@ export const EditMasterTokoTab: React.FC = () => {
               value={tableFilter}
               onChange={(e) => setTableFilter(e.target.value)}
               placeholder="Filter KDTK / Nama / Status..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
             />
           </div>
         </div>
 
-        <div className="overflow-x-auto max-h-[480px] overflow-y-auto">
+        <div className="overflow-x-auto max-h-120 overflow-y-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead className="sticky top-0 z-10 bg-slate-900 text-white text-[10px] font-extrabold uppercase tracking-wider">
               <tr>
@@ -484,7 +484,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   return (
                     <tr key={item.id} className="hover:bg-slate-50 transition">
                       <td className="py-3 px-4">
-                        <span className="font-mono font-bold text-[#0066B3]">{item.kdtk}</span>
+                        <span className="font-mono font-bold text-brand-blue">{item.kdtk}</span>
                         <span className="mx-1.5 text-slate-300">-</span>
                         <span className="font-semibold text-slate-800">{item.store_name || '-'}</span>
                       </td>
@@ -510,7 +510,7 @@ export const EditMasterTokoTab: React.FC = () => {
                           }
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                             canEdit
-                              ? 'bg-[#0066B3] hover:bg-[#005291] text-white cursor-pointer shadow-2xs'
+                              ? 'bg-brand-blue hover:bg-[#005291] text-white cursor-pointer shadow-2xs'
                               : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                           }`}
                         >

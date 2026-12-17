@@ -6,7 +6,10 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  Landmark,
   Layers,
+  Plus,
+  Trash2,
   Loader2,
   MapPin,
   Send,
@@ -45,6 +48,7 @@ export const StoreEditDetailPage: React.FC = () => {
   const [locForm, setLocForm] = useState<AdminStoreLocationForm | null>(null);
   const [profForm, setProfForm] = useState<AdminStoreProfileForm | null>(null);
   const [branches, setBranches] = useState<BranchOption[]>([]);
+  const [leases, setLeases] = useState<Array<Record<string, any>>>([]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -85,6 +89,7 @@ export const StoreEditDetailPage: React.FC = () => {
         setLocForm(data.location);
         setProfForm(data.profile);
         setBranches(data.branches || []);
+        setLeases(((data as unknown as { leases?: Array<Record<string, any>> }).leases) || []);
       } catch (err: unknown) {
         const msg =
           (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
@@ -152,6 +157,7 @@ export const StoreEditDetailPage: React.FC = () => {
           modis: toNullableInt(profForm.modis),
           cooler: toNullableInt(profForm.cooler),
         },
+        leases,
       };
 
       await apiClient.post(
@@ -168,6 +174,44 @@ export const StoreEditDetailPage: React.FC = () => {
     } finally {
       setSending(false);
     }
+  };
+
+  const handleAddLeaseRow = () => {
+    setLeases((prev) => [
+      {
+        periode_sewa: '',
+        estimasi_opsi: '',
+        estimasi_jatuh_tempo_opsi: '',
+        total_investasi_pph_ppn: '',
+        ppn: '',
+        total_investasi_pph: '',
+        ebitda_investasi: '',
+        payback: '',
+        nilai_sipil: '',
+        jenis_bangunan: '',
+        sewa_per_tahun: '',
+        kepemilikan: 'Landlord',
+        is_current: true,
+        _isNew: true,
+      },
+      ...prev.map((row) => ({ ...row, is_current: false })),
+    ]);
+  };
+
+  const handleLeaseChange = (index: number, field: string, value: string | boolean) => {
+    setLeases((prev) =>
+      prev.map((row, i) => (i === index ? { ...row, [field]: value } : row))
+    );
+  };
+
+  const handleRemoveNewLeaseRow = (index: number) => {
+    setLeases((prev) => {
+      const next = prev.filter((_, i) => i !== index);
+      if (next.length > 0 && !next.some((r) => r.is_current)) {
+        next[0] = { ...next[0], is_current: true };
+      }
+      return next;
+    });
   };
 
   if (loading) {
@@ -533,6 +577,192 @@ export const StoreEditDetailPage: React.FC = () => {
                 />
               </div>
             </div>
+          </div>
+
+          {/* 5. Kontrak Sewa & Investasi (fact_lease — Mode Draft) */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div>
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2">
+                  <Landmark className="w-4 h-4" /> Kontrak Sewa &amp; Investasi (fact_lease)
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Edit nilai baris eksisting atau klik <strong>Add</strong> untuk menambah periode sewa baru di memori draft. Semua perubahan terkirim sekaligus saat klik <strong>Send</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddLeaseRow}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-blue hover:bg-[#005291] text-white text-xs font-bold cursor-pointer transition"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Periode Sewa
+              </button>
+            </div>
+
+            {leases.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">
+                Belum ada data kontrak sewa &amp; investasi untuk toko ini. Klik <strong>Add Periode Sewa</strong> untuk menambahkan.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-900 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Periode Sewa</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Est. Opsi</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Periode Akhir Sewa</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Total Inv (PPh+PPN)</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">PPN</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Total Inv (PPh)</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">EBITDA Investasi</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Payback (bln)</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Nilai Sipil</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Sewa / Tahun</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Jenis Bangunan</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Kepemilikan</th>
+                      <th className="py-2.5 px-3 text-center whitespace-nowrap">Aktif</th>
+                      <th className="py-2.5 px-2 text-center whitespace-nowrap">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {leases.map((row, idx) => (
+                      <tr key={row._isNew ? `new-${idx}` : `${row.periode_sewa}-${idx}`} className={row.is_current ? 'bg-sky-50/40' : 'bg-white'}>
+                        <td className="p-2 min-w-[130px]">
+                          <input
+                            type="date"
+                            value={row.periode_sewa ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'periode_sewa', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[130px]">
+                          <input
+                            type="date"
+                            value={row.estimasi_opsi ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'estimasi_opsi', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[130px]">
+                          <input
+                            type="date"
+                            value={row.estimasi_jatuh_tempo_opsi ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'estimasi_jatuh_tempo_opsi', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[130px]">
+                          <input
+                            type="number"
+                            step="any"
+                            value={row.total_investasi_pph_ppn ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'total_investasi_pph_ppn', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[110px]">
+                          <input
+                            type="number"
+                            step="any"
+                            value={row.ppn ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'ppn', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[130px]">
+                          <input
+                            type="number"
+                            step="any"
+                            value={row.total_investasi_pph ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'total_investasi_pph', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[120px]">
+                          <input
+                            type="number"
+                            step="any"
+                            value={row.ebitda_investasi ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'ebitda_investasi', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[95px]">
+                          <input
+                            type="number"
+                            step="any"
+                            value={row.payback ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'payback', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[120px]">
+                          <input
+                            type="number"
+                            step="any"
+                            value={row.nilai_sipil ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'nilai_sipil', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[120px]">
+                          <input
+                            type="number"
+                            step="any"
+                            value={row.sewa_per_tahun ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'sewa_per_tahun', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[120px]">
+                          <input
+                            type="text"
+                            value={row.jenis_bangunan ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'jenis_bangunan', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                          />
+                        </td>
+                        <td className="p-2 min-w-[115px]">
+                          <select
+                            value={row.kepemilikan ?? 'Landlord'}
+                            onChange={(e) => handleLeaseChange(idx, 'kepemilikan', e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-300 rounded bg-white text-xs"
+                          >
+                            <option value="Landlord">Landlord</option>
+                            <option value="Indomaret">Indomaret</option>
+                          </select>
+                        </td>
+                        <td className="p-2 text-center">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              row.is_current
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {row.is_current ? 'TRUE' : 'FALSE'}
+                          </span>
+                        </td>
+                        <td className="p-2 text-center">
+                          {row._isNew ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveNewLeaseRow(idx)}
+                              title="Hapus baris baru"
+                              className="p-1 rounded hover:bg-red-50 text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           {/* Action Bar Bawah: 1 Tombol Utama "Send" */}

@@ -87,7 +87,7 @@ export const UploadSpdCsvTab: React.FC = () => {
   return (
     <div className="max-w-4xl space-y-5">
       <div className="p-4 rounded-xl bg-sky-50 border border-sky-200 flex items-start gap-3 text-xs text-sky-900">
-        <Info className="w-4 h-4 text-[#0066B3] shrink-0 mt-0.5" />
+        <Info className="w-4 h-4 text-brand-blue shrink-0 mt-0.5" />
         <div className="space-y-1">
           <p className="font-bold">Mendukung Upload Penuh maupun Parsial (COALESCE Upsert)</p>
           <p className="text-sky-800">
@@ -114,7 +114,7 @@ export const UploadSpdCsvTab: React.FC = () => {
           {feedback.type === 'success' ? (
             <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
           ) : (
-            <AlertCircle className="w-4 h-4 shrink-0 text-[#E31E24] mt-0.5" />
+            <AlertCircle className="w-4 h-4 shrink-0 text-brand-red mt-0.5" />
           )}
           <div className="space-y-1">
             <p>{feedback.message}</p>
@@ -143,7 +143,7 @@ export const UploadSpdCsvTab: React.FC = () => {
               required
               value={periode}
               onChange={(e) => setPeriode(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
             />
           </div>
 
@@ -156,14 +156,14 @@ export const UploadSpdCsvTab: React.FC = () => {
               accept=".csv,text/csv"
               required
               onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
-              className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-bold file:bg-[#0066B3]/10 file:text-[#0066B3] hover:file:bg-[#0066B3]/20"
+              className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-bold file:bg-brand-blue/10 file:text-brand-blue hover:file:bg-brand-blue/20"
             />
           </div>
         </div>
 
         <div className="border-t border-slate-100 pt-4">
           <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 mb-3 flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4 text-[#0066B3]" /> Mapping Kolom CSV (Huruf Kolom Excel atau Index 0-Based)
+            <FileSpreadsheet className="w-4 h-4 text-brand-blue" /> Mapping Kolom CSV (Huruf Kolom Excel atau Index 0-Based)
           </h4>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
@@ -175,7 +175,7 @@ export const UploadSpdCsvTab: React.FC = () => {
                 placeholder="Contoh: E"
                 value={colKdtk}
                 onChange={(e) => setColKdtk(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
               />
             </div>
 
@@ -186,7 +186,7 @@ export const UploadSpdCsvTab: React.FC = () => {
                 placeholder="Opsional (mis. T)"
                 value={colSpd}
                 onChange={(e) => setColSpd(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
               />
             </div>
 
@@ -197,7 +197,7 @@ export const UploadSpdCsvTab: React.FC = () => {
                 placeholder="Opsional (mis. V)"
                 value={colStd}
                 onChange={(e) => setColStd(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
               />
             </div>
 
@@ -208,7 +208,7 @@ export const UploadSpdCsvTab: React.FC = () => {
                 placeholder="Opsional (mis. S)"
                 value={colApc}
                 onChange={(e) => setColApc(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
               />
             </div>
 
@@ -219,7 +219,7 @@ export const UploadSpdCsvTab: React.FC = () => {
                 placeholder="Opsional"
                 value={colSpdDry}
                 onChange={(e) => setColSpdDry(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
               />
             </div>
 
@@ -230,7 +230,7 @@ export const UploadSpdCsvTab: React.FC = () => {
                 placeholder="Opsional"
                 value={colSpdCoffee}
                 onChange={(e) => setColSpdCoffee(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
               />
             </div>
 
@@ -241,7 +241,7 @@ export const UploadSpdCsvTab: React.FC = () => {
                 placeholder="Opsional"
                 value={colSpdNoncoffee}
                 onChange={(e) => setColSpdNoncoffee(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
               />
             </div>
 
@@ -252,7 +252,7 @@ export const UploadSpdCsvTab: React.FC = () => {
                 placeholder="Opsional"
                 value={colGm}
                 onChange={(e) => setColGm(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
               />
             </div>
           </div>
@@ -262,7 +262,7 @@ export const UploadSpdCsvTab: React.FC = () => {
           <button
             type="submit"
             disabled={submitting}
-            className="px-6 py-2.5 rounded-lg bg-[#0066B3] hover:bg-[#005291] disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 shadow-xs transition cursor-pointer"
+            className="px-6 py-2.5 rounded-lg bg-brand-blue hover:bg-[#005291] disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 shadow-xs transition cursor-pointer"
           >
             <Upload className="w-4 h-4" />
             {submitting ? 'Mengunggah & Memproses...' : 'Upload & Upsert CSV SPD'}

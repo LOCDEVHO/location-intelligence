@@ -388,10 +388,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
                 {!isCollapsed && openGroups.masterToko && (
                   <div className="pl-8 pr-2 pt-1 space-y-1">
-                    <NavLink to="/master-toko/admin/store" onClick={onCloseMobile} className={subLinkClass}>
-                      <FileEdit className="w-3.5 h-3.5 shrink-0" />
-                      <span>Edit Master Toko</span>
-                    </NavLink>
+                    {(canManageAdmin || isCabangRole) && (
+                      <NavLink to="/master-toko/admin/store" onClick={onCloseMobile} className={subLinkClass}>
+                        <FileEdit className="w-3.5 h-3.5 shrink-0" />
+                        <span>Edit Master Toko</span>
+                      </NavLink>
+                    )}
                     {canApproveEditToko && (
                       <NavLink to="/master-toko/admin/approval" onClick={onCloseMobile} className={subLinkClass}>
                         <CheckSquare className="w-3.5 h-3.5 shrink-0" />
