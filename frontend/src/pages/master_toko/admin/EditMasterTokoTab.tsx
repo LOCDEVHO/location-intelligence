@@ -444,11 +444,11 @@ export const EditMasterTokoTab: React.FC = () => {
       {/* ===================================================================== */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#0066B3]">
+          <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-brand-blue">
             {isCabangRole ? `MASTER TOKO CABANG — ${lockedBranchCode}` : 'ADMINISTRATOR — MASTER TOKO'}
           </span>
           <h1 className="text-lg md:text-xl font-extrabold text-slate-900 mt-0.5 flex items-center gap-2">
-            <FileEdit className="w-5 h-5 text-[#0066B3]" /> Edit Master Toko &amp; Kontrak Sewa
+            <FileEdit className="w-5 h-5 text-brand-blue" /> Edit Master Toko &amp; Kontrak Sewa
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             Kelola lokasi operasional, identitas profil, target SPDRAB, aset rak, dan riwayat kontrak sewa toko.
@@ -456,7 +456,7 @@ export const EditMasterTokoTab: React.FC = () => {
         </div>
 
         {isCabangRole && lockedBranchCode && (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 text-[#0066B3] border border-sky-200 text-xs font-bold">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 text-brand-blue border border-sky-200 text-xs font-bold">
             <Lock className="w-3.5 h-3.5" /> Scope Cabang: {lockedBranchCode}
           </span>
         )}
@@ -468,7 +468,7 @@ export const EditMasterTokoTab: React.FC = () => {
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-            <Search className="w-4 h-4 text-[#0066B3]" /> Filter &amp; Pencarian Toko
+            <Search className="w-4 h-4 text-brand-blue" /> Filter &amp; Pencarian Toko
           </h2>
           <span className="text-[11px] text-slate-500">
             {searching ? 'Memuat daftar toko...' : `${searchResults.length} toko ditemukan`}
@@ -485,12 +485,12 @@ export const EditMasterTokoTab: React.FC = () => {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Ketik KDTK, LOC ID, atau Nama Toko..."
-                className="flex-1 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30 focus:border-[#0066B3]"
+                className="flex-1 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30 focus:border-brand-blue"
               />
               <button
                 type="submit"
                 disabled={searching}
-                className="px-4 py-2 rounded-lg bg-[#0066B3] hover:bg-[#005291] text-white font-bold cursor-pointer transition shrink-0"
+                className="px-4 py-2 rounded-lg bg-brand-blue hover:bg-[#005291] text-white font-bold cursor-pointer transition shrink-0"
               >
                 {searching ? '...' : 'Cari'}
               </button>
@@ -507,7 +507,7 @@ export const EditMasterTokoTab: React.FC = () => {
                 setBranchFilter(nextBranch);
                 handleSearch(undefined, query, nextBranch);
               }}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
             >
               {!isCabangRole && <option value="">Semua Cabang</option>}
               {branches.map((b) => (
@@ -529,7 +529,7 @@ export const EditMasterTokoTab: React.FC = () => {
             onChange={(e) => {
               if (e.target.value) loadStoreDetail(e.target.value);
             }}
-            className="w-full px-3 py-2.5 text-xs font-semibold border border-slate-300 rounded-lg bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+            className="w-full px-3 py-2.5 text-xs font-semibold border border-slate-300 rounded-lg bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
           >
             <option value="">-- Pilih salah satu toko ({searchResults.length} tersedia) --</option>
             {searchResults.map((st) => (
@@ -553,7 +553,7 @@ export const EditMasterTokoTab: React.FC = () => {
           {feedback.type === 'success' ? (
             <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
           ) : (
-            <AlertCircle className="w-4 h-4 shrink-0 text-[#E31E24] mt-0.5" />
+            <AlertCircle className="w-4 h-4 shrink-0 text-brand-red mt-0.5" />
           )}
           <span>{feedback.message}</span>
         </div>
@@ -577,11 +577,11 @@ export const EditMasterTokoTab: React.FC = () => {
       ) : (
         <form onSubmit={handleSaveAll} className="space-y-5">
           {/* 3A. HEADER TOKO */}
-          <div className="bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-xl p-5 shadow-sm border border-slate-700">
+          <div className="bg-linear-to-r from-slate-900 to-slate-800 text-white rounded-xl p-5 shadow-sm border border-slate-700">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-700/80">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded bg-[#0066B3] text-white font-mono text-xs font-extrabold">
+                  <span className="px-2.5 py-0.5 rounded bg-brand-blue text-white font-mono text-xs font-extrabold">
                     {contextData.kdtk}
                   </span>
                   <span className="text-xs font-mono text-slate-300">LOC: {contextData.loc_id}</span>
@@ -619,7 +619,7 @@ export const EditMasterTokoTab: React.FC = () => {
             {/* Grid Header Toko: 1 kolom layar S, 2 kolom layar M */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 text-xs">
               <div className="flex items-center gap-2 text-slate-300">
-                <Building2 className="w-3.5 h-3.5 text-[#FFCC00] shrink-0" />
+                <Building2 className="w-3.5 h-3.5 text-brand-yellow shrink-0" />
                 <span>
                   <strong className="text-white">{contextData.region}</strong> • SM:{' '}
                   <strong className="text-white">{contextData.sm}</strong> • RLM:{' '}
@@ -648,7 +648,7 @@ export const EditMasterTokoTab: React.FC = () => {
 
           {/* 3B. LOKASI & STATUS OPERASIONAL (Max 1 grid S, 2 grid M) */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3] flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2 border-b border-slate-100 pb-2.5">
               <MapPin className="w-4 h-4" /> Lokasi &amp; Status Operasional
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -658,7 +658,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   value={isCabangRole ? lockedBranchCode : locForm.branch_id}
                   disabled={isCabangRole}
                   onChange={(e) => setLocForm({ ...locForm, branch_id: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 >
                   {branches.map((b) => (
                     <option key={b.branch_id} value={b.branch_id}>
@@ -673,7 +673,7 @@ export const EditMasterTokoTab: React.FC = () => {
                 <select
                   value={locForm.status}
                   onChange={(e) => setLocForm({ ...locForm, status: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 >
                   <option value="ACTIVE">ACTIVE</option>
                   <option value="INACTIVE">INACTIVE</option>
@@ -687,7 +687,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={locForm.province}
                   onChange={(e) => setLocForm({ ...locForm, province: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -697,7 +697,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={locForm.regency}
                   onChange={(e) => setLocForm({ ...locForm, regency: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -707,7 +707,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={locForm.district}
                   onChange={(e) => setLocForm({ ...locForm, district: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -717,7 +717,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={locForm.village}
                   onChange={(e) => setLocForm({ ...locForm, village: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
             </div>
@@ -725,7 +725,7 @@ export const EditMasterTokoTab: React.FC = () => {
 
           {/* 3C. IDENTITAS & KLASIFIKASI TOKO (Max 1 grid S, 2 grid M) */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3] flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2 border-b border-slate-100 pb-2.5">
               <Layers className="w-4 h-4" /> Identitas &amp; Klasifikasi Toko
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -736,7 +736,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   required
                   value={profForm.store_name}
                   onChange={(e) => setProfForm({ ...profForm, store_name: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -746,7 +746,7 @@ export const EditMasterTokoTab: React.FC = () => {
                     type="checkbox"
                     checked={profForm.is_current}
                     onChange={(e) => setProfForm({ ...profForm, is_current: e.target.checked })}
-                    className="w-4 h-4 rounded border-slate-300 text-[#0066B3] focus:ring-[#0066B3]"
+                    className="w-4 h-4 rounded border-slate-300 text-brand-blue focus:ring-brand-blue"
                   />
                   <span className="font-bold text-slate-700">Profil Aktif (is_current)</span>
                 </label>
@@ -759,7 +759,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   placeholder="REG / FRC / POINT"
                   value={profForm.store_format}
                   onChange={(e) => setProfForm({ ...profForm, store_format: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -769,7 +769,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={profForm.store_type}
                   onChange={(e) => setProfForm({ ...profForm, store_type: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -779,7 +779,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={profForm.dc}
                   onChange={(e) => setProfForm({ ...profForm, dc: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -789,7 +789,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={profForm.class}
                   onChange={(e) => setProfForm({ ...profForm, class: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -799,7 +799,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={profForm.subclass}
                   onChange={(e) => setProfForm({ ...profForm, subclass: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -809,7 +809,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={profForm.socioclass}
                   onChange={(e) => setProfForm({ ...profForm, socioclass: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -819,7 +819,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={profForm.domain}
                   onChange={(e) => setProfForm({ ...profForm, domain: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -829,7 +829,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="text"
                   value={profForm.subdomain}
                   onChange={(e) => setProfForm({ ...profForm, subdomain: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
             </div>
@@ -837,7 +837,7 @@ export const EditMasterTokoTab: React.FC = () => {
 
           {/* 3D. TARGET SPDRAB (Max 1 grid S, 2 grid M) */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3] flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2 border-b border-slate-100 pb-2.5">
               <TrendingUp className="w-4 h-4" /> Target SPDRAB
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -848,7 +848,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   step="any"
                   value={profForm.spdrab ?? ''}
                   onChange={(e) => setProfForm({ ...profForm, spdrab: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -859,7 +859,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   step="any"
                   value={profForm.spdrab_dry ?? ''}
                   onChange={(e) => setProfForm({ ...profForm, spdrab_dry: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -870,7 +870,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   step="any"
                   value={profForm.spdrab_coffee ?? ''}
                   onChange={(e) => setProfForm({ ...profForm, spdrab_coffee: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -881,7 +881,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   step="any"
                   value={profForm.spdrab_noncoffee ?? ''}
                   onChange={(e) => setProfForm({ ...profForm, spdrab_noncoffee: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
             </div>
@@ -889,7 +889,7 @@ export const EditMasterTokoTab: React.FC = () => {
 
           {/* 3E. TANGGAL OPERASIONAL & ASET RAK (Max 1 grid S, 2 grid M) */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3] flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2 border-b border-slate-100 pb-2.5">
               <Calendar className="w-4 h-4" /> Tanggal Operasional &amp; Aset Rak
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -899,7 +899,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="date"
                   value={profForm.tglbuka ?? ''}
                   onChange={(e) => setProfForm({ ...profForm, tglbuka: e.target.value || null })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -909,7 +909,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="date"
                   value={profForm.tglpkm ?? ''}
                   onChange={(e) => setProfForm({ ...profForm, tglpkm: e.target.value || null })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -919,7 +919,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="date"
                   value={profForm.tgltutup ?? ''}
                   onChange={(e) => setProfForm({ ...profForm, tgltutup: e.target.value || null })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -929,7 +929,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="number"
                   value={profForm.modis ?? ''}
                   onChange={(e) => setProfForm({ ...profForm, modis: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
 
@@ -939,7 +939,7 @@ export const EditMasterTokoTab: React.FC = () => {
                   type="number"
                   value={profForm.cooler ?? ''}
                   onChange={(e) => setProfForm({ ...profForm, cooler: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0066B3]/30"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                 />
               </div>
             </div>
@@ -949,7 +949,7 @@ export const EditMasterTokoTab: React.FC = () => {
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3] flex items-center gap-2">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2">
                   <FileSignature className="w-4 h-4" /> Kontrak Sewa &amp; Investasi
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
@@ -975,7 +975,7 @@ export const EditMasterTokoTab: React.FC = () => {
                     type="button"
                     disabled={deletingLeasePeriod === selectedLeasePeriod}
                     onClick={() => handleDeleteLeasePeriod(selectedLeasePeriod)}
-                    className="px-3.5 py-2 rounded-lg bg-[#E31E24] hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+                    className="px-3.5 py-2 rounded-lg bg-brand-red hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     {deletingLeasePeriod === selectedLeasePeriod ? 'Menghapus...' : 'Delete'}
@@ -1524,7 +1524,7 @@ export const EditMasterTokoTab: React.FC = () => {
             <button
               type="submit"
               disabled={savingAll}
-              className="w-full sm:w-auto px-8 py-3 rounded-xl bg-[#0066B3] hover:bg-[#005291] disabled:opacity-60 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
+              className="w-full sm:w-auto px-8 py-3 rounded-xl bg-brand-blue hover:bg-[#005291] disabled:opacity-60 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
             >
               <Save className="w-4 h-4" />
               {savingAll ? 'Menyimpan...' : 'SAVE'}
