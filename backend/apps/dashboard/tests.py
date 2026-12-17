@@ -303,8 +303,9 @@ class DashboardResumeNewStoreControllerTests(TestCase):
             },
         )
 
+    @patch("apps.master_toko.services.analytics.get_merged_evaluation_periods", return_value=[])
     @patch("apps.master_toko.services.analytics.connections")
-    def test_edge_cases_empty_rows_null_pnl_zero_spdrab_and_invalid_dates(self, mock_conns):
+    def test_edge_cases_empty_rows_null_pnl_zero_spdrab_and_invalid_dates(self, mock_conns, _mock_merged):
         from apps.master_toko.services.analytics import get_resume_new_store_performance
 
         # Kasus 1: Baris kosong -> tidak division-by-zero
