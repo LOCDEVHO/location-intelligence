@@ -442,7 +442,7 @@ export const DashboardResumePage: React.FC = () => {
       <section className="w-full min-w-0 bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-slate-800">
-            Resume Performance New Store (Usia 1–6 Bulan)
+            Resume Performance New Store
           </h2>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] text-slate-600">
             <span>
