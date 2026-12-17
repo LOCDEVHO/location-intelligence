@@ -1,5 +1,6 @@
+import { MultiSelectDropdown } from '../../../components/common/MultiSelectDropdown';
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Edit3, PlusCircle, RefreshCw, Trash2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Edit3, PlusCircle, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react';
 import apiClient from '../../../api/client';
 import type { ResumePerformanceItem } from '../../../types/adminMasterToko';
 
@@ -8,7 +9,7 @@ export const ResumePerformanceTab: React.FC = () => {
 
   // State Controller Filter Superadmin (dipindahkan dari /dashboard/resume)
   const [ctrlData, setCtrlData] = useState<any>(null);
-  const [ctrlBulanGo, setCtrlBulanGo] = useState<string>('');
+  const [ctrlBulanGo, setCtrlBulanGo] = useState<string[]>([]);
   const [ctrlPeriodeSpd, setCtrlPeriodeSpd] = useState<string>('');
   const [ctrlPeriodePnl, setCtrlPeriodePnl] = useState<string>('');
   const [ctrlSaving, setCtrlSaving] = useState<boolean>(false);
@@ -23,7 +24,7 @@ export const ResumePerformanceTab: React.FC = () => {
       const ns = res.data?.new_store || res.data || {};
       setCtrlData(ns);
       const af = ns?.active_filters || res.data?.active_filters || {};
-      setCtrlBulanGo(Array.isArray(af.bulan_go) && af.bulan_go.length > 0 ? af.bulan_go[0] : '');
+      setCtrlBulanGo(Array.isArray(af.bulan_go) ? af.bulan_go : []);
       setCtrlPeriodeSpd(af.periode_spd || '');
       setCtrlPeriodePnl(af.periode_pnl || '');
     } catch (err: any) {
@@ -50,7 +51,7 @@ export const ResumePerformanceTab: React.FC = () => {
         await apiClient.get('/dashboard/resume/?reset_filters=1');
       } else {
         const params = new URLSearchParams();
-        if (ctrlBulanGo) params.append('bulan_go', ctrlBulanGo);
+        ctrlBulanGo.forEach((b) => params.append('bulan_go', b));
         if (ctrlPeriodeSpd) params.set('periode_spd', ctrlPeriodeSpd);
         if (ctrlPeriodePnl) params.set('periode_pnl', ctrlPeriodePnl);
         const q = params.toString();
@@ -168,7 +169,7 @@ export const ResumePerformanceTab: React.FC = () => {
               
 
             {/* 2. Controller Filter Superadmin */}
-      <div className="bg-white rounded-xl border border-blue-200 shadow-sm p-5">
+      <div className="w-full bg-white rounded-xl border border-blue-200 shadow-sm p-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
           <div>
             <h2 className="text-sm font-bold text-slate-900">
@@ -187,30 +188,27 @@ export const ResumePerformanceTab: React.FC = () => {
 
         {ctrlError && (
           <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            Opsi controller belum dimuat dari server ({ctrlError}). Anda tetap dapat mencoba terapkan/reset atau klik Refresh.
+            Opsi controller belum dimuat dari server ({ctrlError}).
           </div>
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
           <div className="flex flex-col">
-            <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-              Bulan GO (Global)
-            </label>
-            <select
-              value={ctrlBulanGo}
-              onChange={(e) => setCtrlBulanGo(e.target.value)}
-              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
-            >
-              <option value="">Default (6 Bulan Terakhir)</option>
-              {(ctrlData?.bulan_go_options || []).map((b: string) => (
-                <option key={b} value={b}>{b}</option>
-              ))}
-            </select>
+            <MultiSelectDropdown
+              label="Bulan GO"
+              options={(ctrlData?.bulan_go_options || []).map((b: string) => ({ value: b, label: b }))}
+              selectedValues={ctrlBulanGo}
+              onChange={setCtrlBulanGo}
+              placeholder="Default (6 Bulan Terakhir)"
+              allLabel="Default (6 Bulan Terakhir)"
+              isAllSelected={ctrlBulanGo.length === 0}
+              onSelectAll={() => setCtrlBulanGo([])}
+            />
           </div>
 
           <div className="flex flex-col">
             <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-              Periode SPD (Global)
+              Periode SPD
             </label>
             <select
               value={ctrlPeriodeSpd}
@@ -218,15 +216,19 @@ export const ResumePerformanceTab: React.FC = () => {
               className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
             >
               <option value="">Default (Terbaru)</option>
-              {(ctrlData?.spd_periode_options || []).map((p: string) => (
-                <option key={p} value={p}>{p}</option>
-              ))}
+              {(ctrlData?.spd_periode_options || []).map((opt: any) => {
+                const val = typeof opt === 'string' ? opt : opt.value;
+                const label = typeof opt === 'string' ? opt : opt.label;
+                return (
+                  <option key={val} value={val}>{label}</option>
+                );
+              })}
             </select>
           </div>
 
           <div className="flex flex-col">
             <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-              Periode PNL (Global)
+              Periode PNL
             </label>
             <select
               value={ctrlPeriodePnl}
@@ -234,40 +236,74 @@ export const ResumePerformanceTab: React.FC = () => {
               className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
             >
               <option value="">Default (Terbaru)</option>
-              {(ctrlData?.pnl_periode_options || []).map((p: string) => (
-                <option key={p} value={p}>{p}</option>
-              ))}
+              {(ctrlData?.pnl_periode_options || []).map((opt: any) => {
+                const val = typeof opt === 'string' ? opt : opt.value;
+                const label = typeof opt === 'string' ? opt : opt.label;
+                return (
+                  <option key={val} value={val}>{label}</option>
+                );
+              })}
             </select>
           </div>
         </div>
 
-        <div className="flex flex-wrap justify-end gap-2 mt-4">
+        <div className="flex flex-wrap justify-end items-center gap-2 mt-4">
           <button
             type="button"
             onClick={() => loadControllerOptions()}
             disabled={ctrlSaving}
-            className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+            title="Refresh Opsi"
+            aria-label="Refresh Opsi"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
           >
-            Refresh Opsi
+            <RefreshCw className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => handleSaveController(true)}
             disabled={ctrlSaving}
-            className="h-9 px-4 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            title="Reset Default"
+            aria-label="Reset Default"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
           >
-            Reset Default
+            <RotateCcw className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => handleSaveController(false)}
             disabled={ctrlSaving}
-            className="h-9 px-4 rounded-lg bg-brand-blue text-xs font-semibold text-white hover:bg-[#005291] cursor-pointer disabled:opacity-50"
+            className="h-9 px-5 rounded-lg bg-brand-blue text-xs font-semibold text-white hover:bg-[#005291] cursor-pointer disabled:opacity-50"
           >
-            {ctrlSaving ? 'Menyimpan...' : 'Terapkan ke Semua Role'}
+            {ctrlSaving ? 'Publishing...' : 'Publish'}
           </button>
         </div>
+
+        {/* Filter Aktif (3 row) */}
+        <div className="mt-4 pt-3 border-t border-slate-100 space-y-1.5 text-xs">
+          <div className="font-bold text-slate-700 mb-1">Filter Aktif:</div>
+          <div className="flex items-start gap-2">
+            <span className="w-28 shrink-0 text-slate-500 font-medium">Bulan GO</span>
+            <span className="text-slate-800 font-semibold">
+              {ctrlData?.active_filters?.bulan_go?.length
+                ? ctrlData.active_filters.bulan_go.join(', ')
+                : 'Default (6 Bulan Terakhir)'}
+            </span>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="w-28 shrink-0 text-slate-500 font-medium">Periode SPD</span>
+            <span className="text-slate-800 font-semibold">
+              {ctrlData?.active_filters?.periode_spd || 'Default (Terbaru)'}
+            </span>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="w-28 shrink-0 text-slate-500 font-medium">Periode PNL</span>
+            <span className="text-slate-800 font-semibold">
+              {ctrlData?.active_filters?.periode_pnl || 'Default (Terbaru)'}
+            </span>
+          </div>
+        </div>
       </div>
+
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs h-fit">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3]">
