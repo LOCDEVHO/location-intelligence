@@ -338,7 +338,7 @@ export const DashboardResumePage: React.FC = () => {
             onClick={() => fetchResume()}
             disabled={loading}
             title="Refresh Data"
-            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-[#0066B3] hover:border-[#0066B3] transition cursor-pointer disabled:opacity-50"
+            className="p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-brand-blue hover:border-brand-blue transition cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -347,7 +347,7 @@ export const DashboardResumePage: React.FC = () => {
 
       {errorMsg && (
         <div className="p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs font-semibold text-red-700">
-          <ShieldAlert className="w-4 h-4 text-[#E31E24] shrink-0 mt-0.5" />
+          <ShieldAlert className="w-4 h-4 text-brand-red shrink-0 mt-0.5" />
           <span className="break-all">{errorMsg}</span>
         </div>
       )}
@@ -365,7 +365,7 @@ export const DashboardResumePage: React.FC = () => {
         <div className="p-4 sm:p-5 space-y-5">
           {/* Line Chart */}
           <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-50">
-            <div className="min-w-[680px] h-[360px] sm:h-[440px] p-4">
+            <div className="min-w-170 h-90 sm:h-110 p-4">
               {loading ? (
                 <div className="h-full flex items-center justify-center text-xs text-slate-400">
                   Memuat grafik tren bulanan...
@@ -382,7 +382,7 @@ export const DashboardResumePage: React.FC = () => {
 
           {/* Pivot Table (Jan - Dec + AVG) */}
           <div className="w-full overflow-x-auto border border-slate-300 rounded-lg">
-            <table className="w-full min-w-[720px] text-center border-collapse text-xs">
+            <table className="w-full min-w-180 text-center border-collapse text-xs">
               <thead>
                 <tr className="text-white font-bold uppercase tracking-wider bg-[#0079C2]">
                   <th className="py-2.5 px-3 border border-sky-700 text-left w-24 bg-[#0079C2] sticky left-0 z-10">
@@ -463,7 +463,7 @@ export const DashboardResumePage: React.FC = () => {
             </span>
             <span>&bull;</span>
             <span>
-              P&amp;L Cut-Off: <strong className="text-[#E31E24]">{pnlCutOffLabel}</strong>
+              P&amp;L Cut-Off: <strong className="text-brand-red">{pnlCutOffLabel}</strong>
             </span>
           </div>
         </div>
@@ -583,7 +583,7 @@ export const DashboardResumePage: React.FC = () => {
           ) : newStoreRows.length > 0 ? (
             <>
               <div className="w-full overflow-x-auto border border-slate-400 rounded-lg">
-                <table className="w-full min-w-[960px] text-center border-collapse text-xs leading-tight">
+                <table className="w-full min-w-240 text-center border-collapse text-xs leading-tight">
                   <thead>
                     <tr className="font-extrabold uppercase">
                       <th
