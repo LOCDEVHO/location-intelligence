@@ -24,6 +24,7 @@ class StoreDirectoryAPIView(APIView):
             store_type=request.query_params.get("store_type", ""),
             domain=request.query_params.get("domain", ""),
             is_current=request.query_params.get("is_current", "true"),
+            bulan_go=request.query_params.getlist("bulan_go"),
             page=request.query_params.get("page", 1),
             page_size=request.query_params.get("page_size", 20),
         )
