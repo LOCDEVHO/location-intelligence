@@ -34,3 +34,4 @@ frontend/.vite/
 .DS_Store
 Thumbs.db
 test_master_toko.sqlite3*
+resume_controller_state.json
