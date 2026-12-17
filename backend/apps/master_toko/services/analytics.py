@@ -1733,13 +1733,31 @@ def get_resume_trend_pivot() -> dict:
 RESUME_NEW_STORE_CONTROLLER_CACHE_KEY = "dashboard_resume_new_store_controller_v1"
 
 
+def _get_controller_state_file():
+    from pathlib import Path
+    from django.conf import settings
+    return Path(settings.BASE_DIR) / "resume_controller_state.json"
+
+
 def get_resume_new_store_controller_state() -> dict:
-    """Mengambil state filter aktif yang dikontrol superadmin untuk seluruh role."""
+    """Mengambil state filter aktif yang dikontrol superadmin (persisten lintas worker via JSON file)."""
+    import json
     from django.core.cache import cache
 
-    state = cache.get(RESUME_NEW_STORE_CONTROLLER_CACHE_KEY)
+    state_file = _get_controller_state_file()
+    state = None
+    if state_file.exists():
+        try:
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+        except Exception:
+            state = None
+
+    if not isinstance(state, dict):
+        state = cache.get(RESUME_NEW_STORE_CONTROLLER_CACHE_KEY)
+
     if not isinstance(state, dict):
         return {"bulan_go": [], "periode_spd": None, "periode_pnl": None}
+
     return {
         "bulan_go": normalize_month_list(state.get("bulan_go") or []),
         "periode_spd": normalize_single_date(state.get("periode_spd")) or normalize_single_month(state.get("periode_spd")),
@@ -1753,7 +1771,8 @@ def set_resume_new_store_controller_state(
     periode_pnl: str | None = None,
     clear_filters: bool = False,
 ) -> dict:
-    """Menyimpan state filter baru dari superadmin agar menjadi controller seluruh role."""
+    """Menyimpan state filter baru dari superadmin ke file JSON & cache agar konsisten di seluruh role/worker."""
+    import json
     from django.core.cache import cache
 
     if clear_filters:
@@ -1766,6 +1785,9 @@ def set_resume_new_store_controller_state(
             "periode_spd": clean_spd,
             "periode_pnl": clean_pnl,
         }
+
+    state_file = _get_controller_state_file()
+    state_file.write_text(json.dumps(clean_state, indent=2), encoding="utf-8")
     cache.set(RESUME_NEW_STORE_CONTROLLER_CACHE_KEY, clean_state, timeout=None)
     return clean_state
 
