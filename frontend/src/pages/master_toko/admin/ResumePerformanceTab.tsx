@@ -26,8 +26,12 @@ export const ResumePerformanceTab: React.FC = () => {
       setCtrlData(ns);
       const af = ns?.active_filters || res.data?.active_filters || {};
       setCtrlBulanGo(Array.isArray(af.bulan_go) ? af.bulan_go : []);
-      setCtrlPeriodeSpd(af.periode_spd || '');
-      setCtrlPeriodePnl(af.periode_pnl || '');
+      const spdOpts = ns?.merged_spd_options?.length ? ns.merged_spd_options : (ns?.spd_periode_options || []);
+      const firstSpd = spdOpts.length > 0 ? (typeof spdOpts[0] === 'string' ? spdOpts[0] : spdOpts[0].value) : '';
+      const pnlOpts = ns?.pnl_periode_options || [];
+      const firstPnl = pnlOpts.length > 0 ? (typeof pnlOpts[0] === 'string' ? pnlOpts[0] : pnlOpts[0].value) : '';
+      setCtrlPeriodeSpd(af.periode_spd || firstSpd);
+      setCtrlPeriodePnl(af.periode_pnl || firstPnl);
     } catch (err: any) {
       const status = err?.response?.status;
       const detail = err?.response?.data?.detail || err?.message || 'Gagal memuat opsi controller';
@@ -254,8 +258,8 @@ export const ResumePerformanceTab: React.FC = () => {
               options={(ctrlData?.bulan_go_options || []).map((b: string) => ({ value: b, label: b }))}
               selectedValues={ctrlBulanGo}
               onChange={setCtrlBulanGo}
-              placeholder="Default (6 Bulan Terakhir)"
-              allLabel="Default (6 Bulan Terakhir)"
+              placeholder="6 Bulan"
+              allLabel="6 Bulan"
               isAllSelected={ctrlBulanGo.length === 0}
               onSelectAll={() => setCtrlBulanGo([])}
             />
@@ -270,8 +274,7 @@ export const ResumePerformanceTab: React.FC = () => {
               onChange={(e) => setCtrlPeriodeSpd(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
             >
-              <option value="">Default (Terbaru)</option>
-              {(ctrlData?.spd_periode_options || []).map((opt: any) => {
+              {(ctrlData?.merged_spd_options?.length ? ctrlData.merged_spd_options : (ctrlData?.spd_periode_options || [])).map((opt: any) => {
                 const val = typeof opt === 'string' ? opt : opt.value;
                 const label = typeof opt === 'string' ? opt : opt.label;
                 return (
@@ -290,7 +293,6 @@ export const ResumePerformanceTab: React.FC = () => {
               onChange={(e) => setCtrlPeriodePnl(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus:border-brand-blue focus:outline-none cursor-pointer"
             >
-              <option value="">Default (Terbaru)</option>
               {(ctrlData?.pnl_periode_options || []).map((opt: any) => {
                 const val = typeof opt === 'string' ? opt : opt.value;
                 const label = typeof opt === 'string' ? opt : opt.label;
@@ -341,7 +343,7 @@ export const ResumePerformanceTab: React.FC = () => {
             <span className="text-slate-800 font-semibold">
               {ctrlData?.active_filters?.bulan_go?.length
                 ? ctrlData.active_filters.bulan_go.join(', ')
-                : 'Default (6 Bulan Terakhir)'}
+                : '6 Bulan'}
             </span>
           </div>
           <div className="flex items-start gap-2">

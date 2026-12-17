@@ -1806,6 +1806,7 @@ def get_resume_new_store_performance(
             "pnl_periode": None,
             "bulan_go_options": [],
             "spd_periode_options": [],
+            "merged_spd_options": [],
             "pnl_periode_options": [],
             "active_filters": {
                 "bulan_go": [],
@@ -1910,7 +1911,21 @@ def get_resume_new_store_performance(
     WITH ref AS (
         SELECT
             COALESCE(%s::date, (SELECT MAX(periode) FROM public.{spd_table})) AS spd_per,
-            COALESCE(%s::date, (SELECT MAX(periode) FROM public.fact_pnl)) AS pnl_per
+            COALESCE(%s::date, (SELECT MAX(periode) FROM public.fact_pnl)) AS pnl_per,
+            (
+                SELECT MAX(DATE_TRUNC('month', sp2.tglbuka)::date)
+                FROM public.store_profile sp2
+                JOIN public.store_location sl2 ON sp2.loc_id = sl2.loc_id
+                WHERE sl2.status = 'ACTIVE'
+                  AND sp2.is_current = TRUE
+                  AND (
+                      UPPER(TRIM(COALESCE(sp2.store_format, ''))) = 'REG'
+                      OR sp2.store_format IS NULL
+                      OR TRIM(sp2.store_format) = ''
+                  )
+                  AND (sp2.predecessor IS NULL OR TRIM(sp2.predecessor) = '')
+                  AND sp2.tglbuka IS NOT NULL
+            ) AS max_open_month
     ),
     base_stores AS (
         SELECT
@@ -1922,8 +1937,9 @@ def get_resume_new_store_performance(
             r.spd_per,
             r.pnl_per,
             (
-                (EXTRACT(YEAR FROM (DATE_TRUNC('month', r.spd_per) + INTERVAL '1 month')) - EXTRACT(YEAR FROM DATE_TRUNC('month', sp.tglbuka))) * 12
-                + (EXTRACT(MONTH FROM (DATE_TRUNC('month', r.spd_per) + INTERVAL '1 month')) - EXTRACT(MONTH FROM DATE_TRUNC('month', sp.tglbuka)))
+                (EXTRACT(YEAR FROM r.max_open_month) - EXTRACT(YEAR FROM DATE_TRUNC('month', sp.tglbuka))) * 12
+                + (EXTRACT(MONTH FROM r.max_open_month) - EXTRACT(MONTH FROM DATE_TRUNC('month', sp.tglbuka)))
+                + 1
             )::int AS usia_bulan
         FROM public.store_profile sp
         JOIN public.store_location sl ON sp.loc_id = sl.loc_id
@@ -2033,6 +2049,7 @@ def get_resume_new_store_performance(
         "pnl_periode": pnl_per,
         "bulan_go_options": bulan_go_options,
         "spd_periode_options": spd_periode_options,
+        "merged_spd_options": get_merged_evaluation_periods(),
         "pnl_periode_options": pnl_periode_options,
         "active_filters": {
             "bulan_go": valid_bulan_go,
