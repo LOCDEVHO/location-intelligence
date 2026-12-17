@@ -13,6 +13,7 @@ import {
 import apiClient from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { LoadingModal } from '../../components/layout/LoadingModal';
+import { MultiSelectDropdown } from '../../components/common/MultiSelectDropdown';
 
 interface StoreDirectoryItem {
   kdtk: string;
@@ -96,6 +97,7 @@ export const StoreOverviewPage: React.FC = () => {
   const [storeType, setStoreType] = useState('');
   const [domain, setDomain] = useState('');
   const [isCurrent, setIsCurrent] = useState('true');
+  const [bulanGo, setBulanGo] = useState<string[]>([]);
 
   const [appliedFilters, setAppliedFilters] = useState({
     q: '',
@@ -108,6 +110,7 @@ export const StoreOverviewPage: React.FC = () => {
     store_type: '',
     domain: '',
     is_current: 'true',
+    bulan_go: [] as string[],
   });
   const [page, setPage] = useState(1);
   const pageSize = 20;
@@ -130,6 +133,7 @@ export const StoreOverviewPage: React.FC = () => {
         if (filters.store_type) params.set('store_type', filters.store_type);
         if (filters.domain) params.set('domain', filters.domain);
         if (filters.is_current) params.set('is_current', filters.is_current);
+        filters.bulan_go.forEach((b) => params.append('bulan_go', b));
 
         const res = await apiClient.get<StoreDirectoryResponse>(
           `/stores/?${params.toString()}`
@@ -168,6 +172,7 @@ export const StoreOverviewPage: React.FC = () => {
       store_type: storeType,
       domain,
       is_current: isCurrent,
+      bulan_go: bulanGo,
     });
   };
 
@@ -182,6 +187,7 @@ export const StoreOverviewPage: React.FC = () => {
     setStoreType('');
     setDomain('');
     setIsCurrent('true');
+    setBulanGo([]);
     setPage(1);
     setAppliedFilters({
       q: '',
@@ -194,8 +200,23 @@ export const StoreOverviewPage: React.FC = () => {
       store_type: '',
       domain: '',
       is_current: 'true',
+      bulan_go: [],
     });
   };
+
+  
+  const bulanGoOptions = React.useMemo(() => {
+    const out: { value: string; label: string }[] = [];
+    const now = new Date();
+    for (let i = 0; i < 24; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const label = d.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' });
+      out.push({ value: `${y}-${m}-01`, label });
+    }
+    return out;
+  }, []);
 
   const opts = data?.filter_options;
 
@@ -420,7 +441,18 @@ export const StoreOverviewPage: React.FC = () => {
             </select>
           </div>
 
-          <div className="hidden lg:block" />
+
+          <MultiSelectDropdown
+            label="Bulan GO"
+            options={bulanGoOptions}
+            selectedValues={bulanGo}
+            onChange={setBulanGo}
+            placeholder="Semua Bulan GO"
+            allLabel="Semua Bulan GO"
+            isAllSelected={bulanGo.length === 0}
+            onSelectAll={() => setBulanGo([])}
+          />
+
 
           {/* Row 4: Reset (1) | Filter (1) */}
           <div className="hidden lg:block lg:col-span-2" />

@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from django.db import connections
 from apps.accounts.models import User
-from apps.master_toko.services.analytics import resolve_hierarchy_rows
+from apps.master_toko.services.analytics import normalize_month_list, resolve_hierarchy_rows
 
 
 def _serialize_val(val):
@@ -30,6 +30,7 @@ def get_store_directory_data(
     store_type: str = "",
     domain: str = "",
     is_current: str = "true",
+    bulan_go: list[str] | None = None,
     page: int = 1,
     page_size: int = 20,
 ) -> dict:
@@ -155,6 +156,11 @@ def get_store_directory_data(
         if domain and domain.strip():
             where_clauses.append("TRIM(sp.domain) = %s")
             params.append(domain.strip())
+
+        bulan_go_clean = normalize_month_list(bulan_go) if bulan_go else []
+        if bulan_go_clean:
+            conditions.append("DATE_TRUNC('month', sp.tglbuka)::date = ANY(%s::date[])")
+            params.append(bulan_go_clean)
 
         is_cur_clean = (is_current or "").strip().lower()
         if is_cur_clean == "true":

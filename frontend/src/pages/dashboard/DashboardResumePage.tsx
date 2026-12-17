@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CategoryScale,
@@ -105,11 +106,40 @@ function formatMonthYearUpper(isoDate: string | null | undefined): string {
   return dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }).toUpperCase();
 }
 
+
+function parseBulanOpeningToIso(label: string): string | null {
+  const parts = label.trim().split(/\s+/);
+  if (parts.length !== 2) return null;
+  const months: Record<string, string> = {
+    JANUARY: '01', FEBRUARY: '02', MARCH: '03', APRIL: '04',
+    MAY: '05', JUNE: '06', JULY: '07', AUGUST: '08',
+    SEPTEMBER: '09', OCTOBER: '10', NOVEMBER: '11', DECEMBER: '12',
+  };
+  const m = months[parts[0].toUpperCase()];
+  const y = parts[1];
+  if (!m || !/^\d{4}$/.test(y)) return null;
+  return `${y}-${m}-01`;
+}
+
 export const DashboardResumePage: React.FC = () => {
+  const navigate = useNavigate();
   const [data, setData] = useState<ResumeResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+
+  
+  const handleOpenDetailResume = (bulanOpening: string) => {
+    const iso = parseBulanOpeningToIso(bulanOpening);
+    if (!iso) return;
+    const params = new URLSearchParams();
+    params.set('source', 'resume');
+    params.set('return_to', '/dashboard/resume');
+    const spdPer = data?.new_store?.spd_periode || '';
+    if (spdPer) params.set('periode_spd', spdPer);
+    params.append('bulan_go', iso);
+    navigate(`/dashboard/drilldown?${params.toString()}`);
+  };
 
   const fetchResume = useCallback(async (query?: ResumeFilterQuery) => {
     setLoading(true);
@@ -490,7 +520,14 @@ export const DashboardResumePage: React.FC = () => {
                               rowSpan={2}
                               className="py-2 px-3 border border-slate-400 font-bold text-slate-900 whitespace-nowrap"
                             >
-                              {r.bulan_opening}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenDetailResume(r.bulan_opening)}
+                                className="text-brand-blue hover:underline font-bold cursor-pointer"
+                                title={`Lihat detail toko GO ${r.bulan_opening}`}
+                              >
+                                {r.bulan_opening}
+                              </button>
                             </td>
                             <td className="py-1.5 px-2.5 border border-slate-400 bg-[#266210] text-white font-bold">
                               OVER
