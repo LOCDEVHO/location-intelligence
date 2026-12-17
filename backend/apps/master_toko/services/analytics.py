@@ -1375,11 +1375,11 @@ def get_drilldown_stores_data(
     extra_params = []
 
     if store_type_clean:
-        extra_wheres.append("COALESCE(NULLIF(TRIM(sp.store_type), ''), 'UNDEFINED') = %s")
+        extra_wheres.append("store_type = %s")
         extra_params.append(store_type_clean)
 
     if domain_clean:
-        extra_wheres.append("COALESCE(NULLIF(TRIM(sp.domain), ''), 'UNDEFINED') = %s")
+        extra_wheres.append("domain = %s")
         extra_params.append(domain_clean)
 
     if status_clean == "OVER":
