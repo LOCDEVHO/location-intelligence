@@ -1123,15 +1123,16 @@ def _build_raw_data_sheet(
     user: User | None,
     bulan_go_list: list[str],
     periode_pnl_iso: str,
+    weekly_dates: list[str | None],
     hier_by_cabang: dict[str, dict],
     region_by_cabang: dict[str, str],
-) -> tuple[list[str], list[dict]]:
+) -> tuple[list[str], list[str | None], list[dict]]:
     allowed_branches: list[str] | None = None
     if user is not None:
         scoped_rows, _ = resolve_hierarchy_rows(user)
         allowed_branches = sorted({r["CABANG"] for r in scoped_rows if r["CABANG"]})
         if not allowed_branches:
-            return [], []
+            return [], [None, None, None, None], []
 
     branch_clause = ""
     params: list = [periode_pnl_iso, min(bulan_go_list), max(bulan_go_list), bulan_go_list]
@@ -1191,8 +1192,10 @@ def _build_raw_data_sheet(
                 }
             )
 
+    w_slots = (list(weekly_dates or []) + [None, None, None, None])[:4]
+    w_active = [w for w in w_slots if w]
     if not kdtk_list:
-        return [], []
+        return [], w_slots, []
 
     min_go_iso = min(bulan_go_list)
     with connections["master_toko_db"].cursor() as cursor:
@@ -1221,6 +1224,21 @@ def _build_raw_data_sheet(
             for k_raw, p_dt, s_val in cursor.fetchall():
                 if k_raw and p_dt:
                     spd_map[(k_raw.strip().upper(), p_dt.strftime("%Y-%m-%d"))] = float(s_val or 0.0)
+
+        w_spd_map: dict[tuple[str, str], float] = {}
+        if w_active:
+            cursor.execute(
+                """
+                SELECT TRIM(kdtk), periode, COALESCE(spd, 0)::float8
+                FROM fact_spd_weekly
+                WHERE kdtk = ANY(%s)
+                  AND periode = ANY(%s::date[])
+                """,
+                [kdtk_list, w_active],
+            )
+            for k_raw, p_dt, s_val in cursor.fetchall():
+                if k_raw and p_dt:
+                    w_spd_map[(k_raw.strip().upper(), p_dt.strftime("%Y-%m-%d"))] = float(s_val or 0.0)
 
     out_rows = []
     for st in stores_list:
@@ -1262,6 +1280,25 @@ def _build_raw_data_sheet(
         else:
             kuadran = "K4"
 
+        tgl_go_iso = st["tgl_go"].strftime("%Y-%m-%d") if st["tgl_go"] else "-"
+        weekly_blocks = []
+        for w_iso in w_slots:
+            if not w_iso or (tgl_go_iso != "-" and w_iso < tgl_go_iso) or (st["kdtk"], w_iso) not in w_spd_map:
+                weekly_blocks.append({"spd": None, "dev": None, "pct": None, "range": "-", "cat": "-"})
+                continue
+            w_spd = w_spd_map[(st["kdtk"], w_iso)]
+            w_dev = w_spd - rab
+            w_ratio = (w_spd / rab) if rab > 0 else 0.0
+            weekly_blocks.append(
+                {
+                    "spd": w_spd,
+                    "dev": w_dev,
+                    "pct": w_ratio,
+                    "range": _range_from_pct_spd(w_ratio),
+                    "cat": "OVER" if w_spd > rab else "UNDER",
+                }
+            )
+
         out_rows.append(
             {
                 "reg": region_by_cabang.get(cab, "-"),
@@ -1271,7 +1308,7 @@ def _build_raw_data_sheet(
                 "cab": cab,
                 "kdtk": st["kdtk"],
                 "store_name": st["store_name"],
-                "tgl_go": st["tgl_go"].strftime("%Y-%m-%d") if st["tgl_go"] else "-",
+                "tgl_go": tgl_go_iso,
                 "format": st["store_format"],
                 "tipe": st["store_type"],
                 "domain": st["domain"],
@@ -1281,10 +1318,12 @@ def _build_raw_data_sheet(
                 "hist": hist_blocks,
                 "pnl": pnl_v,
                 "kuadran": kuadran,
+                "weekly": weekly_blocks,
             }
         )
 
-    return hist_months, out_rows
+    out_rows.sort(key=lambda r: (r["reg"], r["cab"], r["tgl_go"]))
+    return hist_months, w_slots, out_rows
 
 
 def _collect_all_report_data(session_id: int, user: User | None = None) -> dict:
@@ -1342,8 +1381,8 @@ def _collect_all_report_data(session_id: int, user: User | None = None) -> dict:
         bulan_go_list, periode_spd_iso, branch_rows, hier_by_cabang
     )
 
-    hist_months, raw_data_rows = _build_raw_data_sheet(
-        user, bulan_go_list, periode_pnl_iso, hier_by_cabang, region_by_cabang
+    hist_months, raw_w_slots, raw_data_rows = _build_raw_data_sheet(
+        user, bulan_go_list, periode_pnl_iso, w_dates, hier_by_cabang, region_by_cabang
     )
 
     return {
@@ -1366,6 +1405,7 @@ def _collect_all_report_data(session_id: int, user: User | None = None) -> dict:
         "modis": modis_data,
         "raw_sheet": {
             "hist_months": hist_months,
+            "weekly_slots": raw_w_slots,
             "rows": raw_data_rows,
         },
     }
@@ -1908,7 +1948,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
     # ==========================================================================
     ws2 = wb.create_sheet("2. Weekly Trend")
     w_slots = (list(data["weekly_dates"]) + [None, None, None, None])[:4]
-    max_col_w = 1 + 4 * 5  # USIA TOKO + 4 minggu * 5 kolom = 21 kolom
+    max_col_w = 1 + 4 * 4  # USIA TOKO + 4 minggu * 4 kolom = 17 kolom
 
     ws2.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col_w)
     ws2["A1"] = "WEEKLY TREND NEW STORE ACHIEVEMENT"
@@ -1935,7 +1975,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
     c_usia.border = border_all
     ws2.cell(row=hdr_r2, column=1).border = border_all
 
-    wk_sub_keys = ["SPD", "DEV", "%SPD", "RANGE", "CAT"]
+    wk_sub_keys = ["SPD", "%SPD", "RANGE", "CAT"]
     wg_spec = wk_theme["WEEK_GROUP"]
     fill_wg = PatternFill(start_color=wg_spec["bg"], end_color=wg_spec["bg"], fill_type="solid")
     font_wg = Font(name="Calibri", size=wk_layout["header_font"], bold=True, color=wg_spec["fg"])
@@ -1944,15 +1984,15 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
     for idx_w, w_iso in enumerate(w_slots, start=1):
         grp_lbl = f"W{idx_w} ({w_iso})" if w_iso else f"W{idx_w}"
         ws2.cell(row=hdr_r1, column=col_ptr, value=grp_lbl)
-        ws2.merge_cells(start_row=hdr_r1, start_column=col_ptr, end_row=hdr_r1, end_column=col_ptr + 4)
-        _style_range(ws2, col_ptr, hdr_r1, col_ptr + 4, hdr_r1, fill=fill_wg, font=font_wg, align=align_cm_wrap)
+        ws2.merge_cells(start_row=hdr_r1, start_column=col_ptr, end_row=hdr_r1, end_column=col_ptr + 3)
+        _style_range(ws2, col_ptr, hdr_r1, col_ptr + 3, hdr_r1, fill=fill_wg, font=font_wg, align=align_cm_wrap)
         for off, sub_lbl in enumerate(wk_sub_keys):
             cs = ws2.cell(row=hdr_r2, column=col_ptr + off, value=sub_lbl)
             cs.fill = fill_wg
             cs.font = font_wg
             cs.alignment = align_cm_wrap
             cs.border = border_all
-        col_ptr += 5
+        col_ptr += 4
 
     ws2.row_dimensions[hdr_r1].height = wk_layout["header_height"]
     ws2.row_dimensions[hdr_r2].height = wk_layout["header_height"]
@@ -1962,20 +2002,18 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
         c_p = 2
         for wd in weeks_arr:
             if not wd.get("active"):
-                for off in range(5):
+                for off in range(4):
                     ws2.cell(row=row_idx, column=c_p + off, value="-")
             else:
                 c_spd = ws2.cell(row=row_idx, column=c_p, value=wd["spd"])
                 c_spd.number_format = ACCT_INT_FMT
-                c_dev = ws2.cell(row=row_idx, column=c_p + 1, value=wd["dev"])
-                c_dev.number_format = DEV_INT_FMT
-                c_pct = ws2.cell(row=row_idx, column=c_p + 2, value=wd["pct_spd"])
+                c_pct = ws2.cell(row=row_idx, column=c_p + 1, value=wd["pct_spd"])
                 c_pct.number_format = "0.0%"
-                c_rng = ws2.cell(row=row_idx, column=c_p + 3, value=wd["range"])
+                c_rng = ws2.cell(row=row_idx, column=c_p + 2, value=wd["range"])
                 c_rng.alignment = align_cm_wrap
-                c_cat = ws2.cell(row=row_idx, column=c_p + 4, value=wd["cat"])
+                c_cat = ws2.cell(row=row_idx, column=c_p + 3, value=wd["cat"])
                 c_cat.alignment = align_cm_wrap
-            c_p += 5
+            c_p += 4
         _style_range(
             ws2,
             1,
@@ -2547,7 +2585,17 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
     ws_raw.cell(row=4, column=c_ptr + 1, value="KUADRAN")
     ws_raw.merge_cells(start_row=4, start_column=c_ptr + 1, end_row=5, end_column=c_ptr + 1)
 
-    max_c_raw = c_ptr + 1
+    raw_w_slots = (list(data["raw_sheet"].get("weekly_slots") or data["weekly_dates"]) + [None, None, None, None])[:4]
+    w_ptr = c_ptr + 2
+    for idx_w, w_iso in enumerate(raw_w_slots, start=1):
+        w_lbl = f"W{idx_w} ({w_iso})" if w_iso else f"W{idx_w}"
+        ws_raw.cell(row=4, column=w_ptr, value=w_lbl)
+        ws_raw.merge_cells(start_row=4, start_column=w_ptr, end_row=4, end_column=w_ptr + 4)
+        for off, sub_h in enumerate(["SPD", "DEV", "%SPD", "RANGE", "CAT"]):
+            ws_raw.cell(row=5, column=w_ptr + off, value=sub_h)
+        w_ptr += 5
+
+    max_c_raw = w_ptr - 1
     _style_range(ws_raw, 1, 4, max_c_raw, 5, fill=fill_slate, font=font_hdr, align=align_cm)
 
     r_ptr = 6
@@ -2590,6 +2638,29 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
             c_pnl.number_format = ACCT_INT_FMT
         c_kuad = ws_raw.cell(row=r_ptr, column=cp + 1, value=row_d["kuadran"])
         c_kuad.alignment = align_cm
+
+        wp = cp + 2
+        for wb_item in (row_d.get("weekly") or []):
+            if wb_item["spd"] is None:
+                for off in range(5):
+                    c_dash = ws_raw.cell(row=r_ptr, column=wp + off, value="-")
+                    c_dash.alignment = align_cm
+            else:
+                cw_spd = ws_raw.cell(row=r_ptr, column=wp, value=wb_item["spd"])
+                cw_spd.number_format = ACCT_INT_FMT
+                cw_dev = ws_raw.cell(row=r_ptr, column=wp + 1, value=wb_item["dev"])
+                cw_dev.number_format = DEV_INT_FMT
+                cw_pct = ws_raw.cell(row=r_ptr, column=wp + 2, value=wb_item["pct"])
+                cw_pct.number_format = "0.0%"
+                cw_rng = ws_raw.cell(row=r_ptr, column=wp + 3, value=wb_item["range"])
+                cw_rng.alignment = align_cm
+                if wb_item["range"] in bucket_fills:
+                    b_fill, b_font = bucket_fills[wb_item["range"]]
+                    cw_rng.fill = b_fill
+                    cw_rng.font = b_font
+                cw_cat = ws_raw.cell(row=r_ptr, column=wp + 4, value=wb_item["cat"])
+                cw_cat.alignment = align_cm
+            wp += 5
         r_ptr += 1
 
     _auto_width(ws_raw)
