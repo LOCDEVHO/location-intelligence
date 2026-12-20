@@ -166,6 +166,7 @@ INVESTASI_CATEGORIES = [
 
 # Format angka Excel (raw string agar tidak memicu SyntaxWarning '\(')
 ACCT_INT_FMT = r'_(* #,##0_);_(* \(#,##0\);_(* "-"_);_(@_)'
+DEV_INT_FMT = r'_(#,##0_);[Red](#,##0)'
 
 
 def _fmt_month_short(d) -> str:
@@ -287,6 +288,25 @@ def _bucket_code_from_pct_under(pct_under: float) -> str:
     if pct_under <= 50.0:
         return "E"
     return "F"
+
+
+def _range_from_pct_spd(pct_ratio: float) -> str:
+    """
+    Single Source of Truth untuk kolom RANGE berbasis rasio %SPD (spd / spdrab).
+    """
+    if pct_ratio > 1.0:
+        return "OVER"
+    if pct_ratio <= 0.5:
+        return "F"
+    if pct_ratio <= 0.6:
+        return "E"
+    if pct_ratio <= 0.7:
+        return "D"
+    if pct_ratio <= 0.8:
+        return "C"
+    if pct_ratio <= 0.9:
+        return "B"
+    return "A"
 
 
 def _build_resume_line_chart_drawing(resume_trend: dict, width_pt: float, height_pt: float = 132.0) -> Drawing:
@@ -703,7 +723,9 @@ def _build_weekly_trend_block(
             DATE_TRUNC('month', sp.tglbuka)::date AS b_go,
             w.periode AS w_per,
             COUNT(*) FILTER (WHERE w.periode >= sp.tglbuka AND COALESCE(w.spd, 0) > COALESCE(sp.spdrab, 0))::int AS over_cnt,
-            COUNT(*) FILTER (WHERE w.periode >= sp.tglbuka AND COALESCE(w.spd, 0) <= COALESCE(sp.spdrab, 0))::int AS under_cnt
+            COUNT(*) FILTER (WHERE w.periode >= sp.tglbuka AND COALESCE(w.spd, 0) <= COALESCE(sp.spdrab, 0))::int AS under_cnt,
+            COALESCE(SUM(CASE WHEN w.periode >= sp.tglbuka THEN COALESCE(w.spd, 0) ELSE 0 END), 0)::float8 AS sum_spd,
+            COALESCE(SUM(CASE WHEN w.periode >= sp.tglbuka THEN COALESCE(sp.spdrab, 0) ELSE 0 END), 0)::float8 AS sum_rab
         FROM store_profile sp
         JOIN store_location sl ON sp.loc_id = sl.loc_id
         JOIN fact_spd_weekly w
@@ -719,25 +741,57 @@ def _build_weekly_trend_block(
         """
         with connections["master_toko_db"].cursor() as cursor:
             cursor.execute(sql, [w_sorted, min(bulan_go_list), max(bulan_go_list), bulan_go_list])
-            for b_go, w_per, ov, un in cursor.fetchall():
+            for b_go, w_per, ov, un, s_spd, s_rab in cursor.fetchall():
                 if b_go and w_per:
-                    cell_map[(b_go.strftime("%Y-%m-%d"), w_per.strftime("%Y-%m-%d"))] = (ov or 0, un or 0)
+                    cell_map[(b_go.strftime("%Y-%m-%d"), w_per.strftime("%Y-%m-%d"))] = (
+                        ov or 0,
+                        un or 0,
+                        float(s_spd or 0.0),
+                        float(s_rab or 0.0),
+                    )
 
     rows = []
-    tot_by_slot = [{"over": 0, "under": 0, "has_date": (slot is not None)} for slot in fixed_slots]
+    tot_by_slot = [
+        {"over": 0, "under": 0, "sum_spd": 0.0, "sum_rab": 0.0, "has_date": (slot is not None)}
+        for slot in fixed_slots
+    ]
 
     for b_iso in sorted(bulan_go_list, reverse=True):
         weeks_data = []
         for idx_s, w_iso in enumerate(fixed_slots):
             if w_iso is None:
-                weeks_data.append({"active": False, "over": None, "under": None, "total": None, "pct_over": None})
+                weeks_data.append(
+                    {
+                        "active": False, "over": None, "under": None, "total": None, "pct_over": None,
+                        "spd": None, "dev": None, "pct_spd": None, "range": "-", "cat": "-",
+                    }
+                )
                 continue
-            ov, un = cell_map.get((b_iso, w_iso), (0, 0))
+            ov, un, s_spd, s_rab = cell_map.get((b_iso, w_iso), (0, 0, 0.0, 0.0))
             tot_w = ov + un
             pct_w = round(ov * 100.0 / tot_w, 2) if tot_w > 0 else None
-            weeks_data.append({"active": True, "over": ov, "under": un, "total": tot_w, "pct_over": pct_w})
+            avg_spd = (s_spd / tot_w) if tot_w > 0 else 0.0
+            avg_rab = (s_rab / tot_w) if tot_w > 0 else 0.0
+            dev_w = avg_spd - avg_rab
+            ratio_w = (s_spd / s_rab) if s_rab > 0 else 0.0
+            weeks_data.append(
+                {
+                    "active": True,
+                    "over": ov,
+                    "under": un,
+                    "total": tot_w,
+                    "pct_over": pct_w,
+                    "spd": avg_spd,
+                    "dev": dev_w,
+                    "pct_spd": ratio_w,
+                    "range": _range_from_pct_spd(ratio_w),
+                    "cat": "OVER" if dev_w > 0 else "UNDER",
+                }
+            )
             tot_by_slot[idx_s]["over"] += ov
             tot_by_slot[idx_s]["under"] += un
+            tot_by_slot[idx_s]["sum_spd"] += s_spd
+            tot_by_slot[idx_s]["sum_rab"] += s_rab
 
         rows.append(
             {
@@ -749,11 +803,22 @@ def _build_weekly_trend_block(
     tot_weeks = []
     for st in tot_by_slot:
         if not st["has_date"]:
-            tot_weeks.append({"active": False, "over": None, "under": None, "total": None, "pct_over": None})
+            tot_weeks.append(
+                {
+                    "active": False, "over": None, "under": None, "total": None, "pct_over": None,
+                    "spd": None, "dev": None, "pct_spd": None, "range": "-", "cat": "-",
+                }
+            )
             continue
         ov = st["over"]
         un = st["under"]
         t = ov + un
+        s_spd = st["sum_spd"]
+        s_rab = st["sum_rab"]
+        avg_spd = (s_spd / t) if t > 0 else 0.0
+        avg_rab = (s_rab / t) if t > 0 else 0.0
+        dev_w = avg_spd - avg_rab
+        ratio_w = (s_spd / s_rab) if s_rab > 0 else 0.0
         tot_weeks.append(
             {
                 "active": True,
@@ -761,6 +826,11 @@ def _build_weekly_trend_block(
                 "under": un,
                 "total": t,
                 "pct_over": round(ov * 100.0 / t, 2) if t > 0 else None,
+                "spd": avg_spd,
+                "dev": dev_w,
+                "pct_spd": ratio_w,
+                "range": _range_from_pct_spd(ratio_w),
+                "cat": "OVER" if dev_w > 0 else "UNDER",
             }
         )
 
@@ -1088,7 +1158,7 @@ def _build_raw_data_sheet(
         ON sp.kdtk = pnl.kdtk AND pnl.periode = %s::date
     WHERE sl.status = 'ACTIVE'
       AND sp.is_current = TRUE
-      AND sp.store_format = 'REG'
+      AND sp.store_format IN ('REG', 'FRC')
       AND (sp.predecessor IS NULL OR TRIM(sp.predecessor) = '')
       AND sp.tglbuka >= %s::date
       AND sp.tglbuka < (%s::date + INTERVAL '1 month')::date
@@ -1163,19 +1233,22 @@ def _build_raw_data_sheet(
         last_cat = "-"
         for m_iso in hist_months:
             if go_month_iso and m_iso < go_month_iso:
-                hist_blocks[m_iso] = {"spd": None, "pct": None, "range": "-", "cat": "-"}
+                hist_blocks[m_iso] = {"spd": None, "dev": None, "pct": None, "range": "-", "cat": "-"}
                 continue
             spd_val = spd_map.get((st["kdtk"], m_iso), 0.0)
-            pct_spd = round((spd_val / rab) * 100.0, 2) if rab > 0 else 0.0
-            if spd_val > rab:
-                cat = "OVER"
-                rng = "-"
-            else:
-                cat = "UNDER"
-                pct_under = 100.0 if rab <= 0 else ((rab - spd_val) / rab) * 100.0
-                rng = _bucket_code_from_pct_under(pct_under)
+            dev_val = spd_val - rab
+            pct_ratio = (spd_val / rab) if rab > 0 else 0.0
+            pct_spd = round(pct_ratio * 100.0, 2)
+            cat = "OVER" if spd_val > rab else "UNDER"
+            rng = _range_from_pct_spd(pct_ratio)
             last_cat = cat
-            hist_blocks[m_iso] = {"spd": spd_val, "pct": pct_spd, "range": rng, "cat": cat}
+            hist_blocks[m_iso] = {
+                "spd": spd_val,
+                "dev": dev_val,
+                "pct": pct_spd,
+                "range": rng,
+                "cat": cat,
+            }
 
         pnl_v = st["pnl"]
         if pnl_v is None or last_cat == "-":
@@ -1835,7 +1908,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
     # ==========================================================================
     ws2 = wb.create_sheet("2. Weekly Trend")
     w_slots = (list(data["weekly_dates"]) + [None, None, None, None])[:4]
-    max_col_w = 1 + 4 * 4  # USIA + 4 minggu * 4 kolom = 17 kolom
+    max_col_w = 1 + 4 * 5  # USIA TOKO + 4 minggu * 5 kolom = 21 kolom
 
     ws2.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col_w)
     ws2["A1"] = "WEEKLY TREND NEW STORE ACHIEVEMENT"
@@ -1862,25 +1935,24 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
     c_usia.border = border_all
     ws2.cell(row=hdr_r2, column=1).border = border_all
 
-    wk_sub_keys = ["OVER", "UNDER", "TOTAL", "% OVER"]
+    wk_sub_keys = ["SPD", "DEV", "%SPD", "RANGE", "CAT"]
     wg_spec = wk_theme["WEEK_GROUP"]
     fill_wg = PatternFill(start_color=wg_spec["bg"], end_color=wg_spec["bg"], fill_type="solid")
     font_wg = Font(name="Calibri", size=wk_layout["header_font"], bold=True, color=wg_spec["fg"])
 
     col_ptr = 2
     for idx_w, w_iso in enumerate(w_slots, start=1):
-        grp_lbl = f"MINGGU {idx_w} ({w_iso})" if w_iso else f"MINGGU {idx_w}"
+        grp_lbl = f"W{idx_w} ({w_iso})" if w_iso else f"W{idx_w}"
         ws2.cell(row=hdr_r1, column=col_ptr, value=grp_lbl)
-        ws2.merge_cells(start_row=hdr_r1, start_column=col_ptr, end_row=hdr_r1, end_column=col_ptr + 3)
-        _style_range(ws2, col_ptr, hdr_r1, col_ptr + 3, hdr_r1, fill=fill_wg, font=font_wg, align=align_cm_wrap)
+        ws2.merge_cells(start_row=hdr_r1, start_column=col_ptr, end_row=hdr_r1, end_column=col_ptr + 4)
+        _style_range(ws2, col_ptr, hdr_r1, col_ptr + 4, hdr_r1, fill=fill_wg, font=font_wg, align=align_cm_wrap)
         for off, sub_lbl in enumerate(wk_sub_keys):
-            s_spec = wk_theme[sub_lbl]
             cs = ws2.cell(row=hdr_r2, column=col_ptr + off, value=sub_lbl)
-            cs.fill = PatternFill(start_color=s_spec["bg"], end_color=s_spec["bg"], fill_type="solid")
-            cs.font = Font(name="Calibri", size=wk_layout["header_font"], bold=True, color=s_spec["fg"])
+            cs.fill = fill_wg
+            cs.font = font_wg
             cs.alignment = align_cm_wrap
             cs.border = border_all
-        col_ptr += 4
+        col_ptr += 5
 
     ws2.row_dimensions[hdr_r1].height = wk_layout["header_height"]
     ws2.row_dimensions[hdr_r2].height = wk_layout["header_height"]
@@ -1890,18 +1962,20 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
         c_p = 2
         for wd in weeks_arr:
             if not wd.get("active"):
-                for off in range(4):
+                for off in range(5):
                     ws2.cell(row=row_idx, column=c_p + off, value="-")
             else:
-                for off, key_n in enumerate(("over", "under", "total")):
-                    c_num = ws2.cell(row=row_idx, column=c_p + off, value=wd[key_n])
-                    c_num.number_format = '#,##0;[Red](#,##0);"-"'
-                if wd.get("pct_over") is None:
-                    ws2.cell(row=row_idx, column=c_p + 3, value="-")
-                else:
-                    c_pct = ws2.cell(row=row_idx, column=c_p + 3, value=wd["pct_over"] / 100.0)
-                    c_pct.number_format = '0.00%;[Red](0.00%);"-"'
-            c_p += 4
+                c_spd = ws2.cell(row=row_idx, column=c_p, value=wd["spd"])
+                c_spd.number_format = ACCT_INT_FMT
+                c_dev = ws2.cell(row=row_idx, column=c_p + 1, value=wd["dev"])
+                c_dev.number_format = DEV_INT_FMT
+                c_pct = ws2.cell(row=row_idx, column=c_p + 2, value=wd["pct_spd"])
+                c_pct.number_format = "0.0%"
+                c_rng = ws2.cell(row=row_idx, column=c_p + 3, value=wd["range"])
+                c_rng.alignment = align_cm_wrap
+                c_cat = ws2.cell(row=row_idx, column=c_p + 4, value=wd["cat"])
+                c_cat.alignment = align_cm_wrap
+            c_p += 5
         _style_range(
             ws2,
             1,
@@ -2463,10 +2537,10 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
     c_ptr = len(master_cols) + 1
     for m_iso in hist_months:
         ws_raw.cell(row=4, column=c_ptr, value=_fmt_month_short(m_iso))
-        ws_raw.merge_cells(start_row=4, start_column=c_ptr, end_row=4, end_column=c_ptr + 3)
-        for off, sub_h in enumerate(["SPD", "%SPD", "RANGE", "CAT"]):
+        ws_raw.merge_cells(start_row=4, start_column=c_ptr, end_row=4, end_column=c_ptr + 4)
+        for off, sub_h in enumerate(["SPD", "DEV", "%SPD", "RANGE", "CAT"]):
             ws_raw.cell(row=5, column=c_ptr + off, value=sub_h)
-        c_ptr += 4
+        c_ptr += 5
 
     ws_raw.cell(row=4, column=c_ptr, value=f"PNL ({_fmt_month_short(data['periode_pnl_iso'])})")
     ws_raw.merge_cells(start_row=4, start_column=c_ptr, end_row=5, end_column=c_ptr)
@@ -2491,22 +2565,25 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
 
         cp = len(master_cols) + 1
         for m_iso in hist_months:
-            hb = row_d["hist"].get(m_iso, {"spd": None, "pct": None, "range": "-", "cat": "-"})
+            hb = row_d["hist"].get(m_iso, {"spd": None, "dev": None, "pct": None, "range": "-", "cat": "-"})
             c_spd = ws_raw.cell(row=r_ptr, column=cp, value=(hb["spd"] if hb["spd"] is not None else "-"))
             if hb["spd"] is not None:
                 c_spd.number_format = ACCT_INT_FMT
-            c_pct = ws_raw.cell(row=r_ptr, column=cp + 1, value=(hb["pct"] / 100.0 if hb["pct"] is not None else "-"))
+            c_dev = ws_raw.cell(row=r_ptr, column=cp + 1, value=(hb["dev"] if hb["dev"] is not None else "-"))
+            if hb["dev"] is not None:
+                c_dev.number_format = DEV_INT_FMT
+            c_pct = ws_raw.cell(row=r_ptr, column=cp + 2, value=(hb["pct"] / 100.0 if hb["pct"] is not None else "-"))
             if hb["pct"] is not None:
                 c_pct.number_format = "0.0%"
-            c_rng = ws_raw.cell(row=r_ptr, column=cp + 2, value=hb["range"])
+            c_rng = ws_raw.cell(row=r_ptr, column=cp + 3, value=hb["range"])
             c_rng.alignment = align_cm
             if hb["range"] in bucket_fills:
                 b_fill, b_font = bucket_fills[hb["range"]]
                 c_rng.fill = b_fill
                 c_rng.font = b_font
-            c_cat = ws_raw.cell(row=r_ptr, column=cp + 3, value=hb["cat"])
+            c_cat = ws_raw.cell(row=r_ptr, column=cp + 4, value=hb["cat"])
             c_cat.alignment = align_cm
-            cp += 4
+            cp += 5
 
         c_pnl = ws_raw.cell(row=r_ptr, column=cp, value=(row_d["pnl"] if row_d["pnl"] is not None else "-"))
         if row_d["pnl"] is not None:
