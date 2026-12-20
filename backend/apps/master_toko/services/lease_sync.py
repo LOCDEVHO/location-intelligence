@@ -15,7 +15,7 @@ from apps.master_toko.services.csv_helpers import (
 )
 
 UPDATABLE_LEASE_COLS: tuple[str, ...] = tuple(
-    c for c in FACT_LEASE_ALL_COLS if c not in ("kdtk", "periode_sewa", "is_current")
+    c for c in FACT_LEASE_ALL_COLS if c not in ("kdtk", "awal_periode_sewa", "is_current")
 )
 
 
@@ -29,28 +29,28 @@ def normalize_lease_records(
     for idx, raw_row in enumerate(records, start=1):
         lowered = {str(k).strip().lower(): v for k, v in raw_row.items()}
 
-        if "periode_sewa" not in lowered and "periode" in lowered:
-            lowered["periode_sewa"] = lowered["periode"]
+        if "awal_periode_sewa" not in lowered and "periode" in lowered:
+            lowered["awal_periode_sewa"] = lowered["periode"]
         if "total_investasi_pph_ppn" not in lowered and "investasi" in lowered:
             lowered["total_investasi_pph_ppn"] = lowered["investasi"]
         if "ebitda_investasi" not in lowered and "ebitda" in lowered:
             lowered["ebitda_investasi"] = lowered["ebitda"]
 
         kdtk = coerce_lease_field("kdtk", lowered.get("kdtk"))
-        periode_sewa = coerce_lease_field("periode_sewa", lowered.get("periode_sewa"))
-        if not kdtk or not periode_sewa:
+        awal_periode_sewa = coerce_lease_field("awal_periode_sewa", lowered.get("awal_periode_sewa"))
+        if not kdtk or not awal_periode_sewa:
             continue
 
         cleaned: dict[str, Any] = {
             "kdtk": kdtk,
-            "periode_sewa": periode_sewa,
+            "awal_periode_sewa": awal_periode_sewa,
         }
         for col in UPDATABLE_LEASE_COLS:
             if col in lowered:
                 try:
                     cleaned[col] = coerce_lease_field(col, lowered[col])
                 except ValueError as exc:
-                    raise ValueError(f"Baris #{idx} ({kdtk} @ {periode_sewa}): {exc}") from exc
+                    raise ValueError(f"Baris #{idx} ({kdtk} @ {awal_periode_sewa}): {exc}") from exc
             else:
                 cleaned[col] = None
 
@@ -59,7 +59,7 @@ def normalize_lease_records(
         else:
             cleaned["is_current"] = default_is_current
 
-        key = (kdtk, periode_sewa)
+        key = (kdtk, awal_periode_sewa)
         if key in deduped:
             prev = deduped[key]
             for col in UPDATABLE_LEASE_COLS:
@@ -67,16 +67,16 @@ def normalize_lease_records(
                     cleaned[col] = prev[col]
         deduped[key] = cleaned
 
-    rows = sorted(deduped.values(), key=lambda r: (r["kdtk"], r["periode_sewa"]))
+    rows = sorted(deduped.values(), key=lambda r: (r["kdtk"], r["awal_periode_sewa"]))
     latest_by_kdtk: dict[str, date] = {}
     for r in rows:
         if r["is_current"]:
             k = r["kdtk"]
-            if k not in latest_by_kdtk or r["periode_sewa"] > latest_by_kdtk[k]:
-                latest_by_kdtk[k] = r["periode_sewa"]
+            if k not in latest_by_kdtk or r["awal_periode_sewa"] > latest_by_kdtk[k]:
+                latest_by_kdtk[k] = r["awal_periode_sewa"]
 
     for r in rows:
-        if r["is_current"] and latest_by_kdtk.get(r["kdtk"]) != r["periode_sewa"]:
+        if r["is_current"] and latest_by_kdtk.get(r["kdtk"]) != r["awal_periode_sewa"]:
             r["is_current"] = False
 
     return rows
@@ -93,7 +93,7 @@ def sync_fact_lease_scd2(
         return {"processed": 0, "deactivated": 0, "upserted": 0}
 
     current_targets = [
-        (r["kdtk"], r["periode_sewa"])
+        (r["kdtk"], r["awal_periode_sewa"])
         for r in cleaned_rows
         if r["is_current"] is True
     ]
@@ -118,7 +118,7 @@ def sync_fact_lease_scd2(
                 if current_targets:
                     for kdtk, new_periode in current_targets:
                         cursor.execute(
-                            "SELECT periode_sewa FROM fact_lease WHERE kdtk = %s AND is_current = 1;",
+                            "SELECT awal_periode_sewa FROM fact_lease WHERE kdtk = %s AND is_current = 1;",
                             [kdtk],
                         )
                         existing_active = cursor.fetchone()
@@ -152,7 +152,7 @@ def sync_fact_lease_scd2(
                         f"""
                         INSERT INTO fact_lease ({all_cols_sql})
                         VALUES ({placeholders})
-                        ON CONFLICT (kdtk, periode_sewa) DO UPDATE SET {update_sets};
+                        ON CONFLICT (kdtk, awal_periode_sewa) DO UPDATE SET {update_sets};
                         """,
                         vals,
                     )
@@ -166,13 +166,13 @@ def sync_fact_lease_scd2(
 
     with transaction.atomic(using=using):
         with conn.cursor() as cursor:
-            # 1. Nonaktifkan baris aktif lama jika periode_sewa baru berbeda (SCD Type 2)
+            # 1. Nonaktifkan baris aktif lama jika awal_periode_sewa baru berbeda (SCD Type 2)
             if current_targets:
                 target_kdtks = sorted({k for k, _ in current_targets})
                 if is_postgres:
                     cursor.execute(
                         """
-                        SELECT kdtk, periode_sewa
+                        SELECT kdtk, awal_periode_sewa
                         FROM fact_lease
                         WHERE kdtk = ANY(%s)
                           AND is_current = TRUE
@@ -184,7 +184,7 @@ def sync_fact_lease_scd2(
                     placeholders = ", ".join(["%s"] * len(target_kdtks))
                     cursor.execute(
                         f"""
-                        SELECT kdtk, periode_sewa
+                        SELECT kdtk, awal_periode_sewa
                         FROM fact_lease
                         WHERE kdtk IN ({placeholders})
                           AND is_current = TRUE;
@@ -233,9 +233,9 @@ def sync_fact_lease_scd2(
                     """
                     CREATE TEMP TABLE tmp_fact_lease_sync (
                         kdtk VARCHAR(20) NOT NULL,
-                        periode_sewa DATE NOT NULL,
+                        awal_periode_sewa DATE NOT NULL,
                         estimasi_opsi DATE NULL,
-                        estimasi_jatuh_tempo_opsi DATE NULL,
+                        akhir_periode_sewa DATE NULL,
                         ppn DOUBLE PRECISION NULL,
                         total_investasi_pph DOUBLE PRECISION NULL,
                         total_investasi_pph_ppn DOUBLE PRECISION NULL,
@@ -325,7 +325,7 @@ def sync_fact_lease_scd2(
                     INSERT INTO fact_lease ({all_cols_sql})
                     SELECT {all_cols_sql}
                     FROM tmp_fact_lease_sync
-                    ON CONFLICT (kdtk, periode_sewa) DO UPDATE SET
+                    ON CONFLICT (kdtk, awal_periode_sewa) DO UPDATE SET
                         {set_sql};
                     """
                 )
@@ -335,7 +335,7 @@ def sync_fact_lease_scd2(
                 upsert_sql = f"""
                     INSERT INTO fact_lease ({all_cols_sql})
                     VALUES ({val_placeholders})
-                    ON CONFLICT (kdtk, periode_sewa) DO UPDATE SET
+                    ON CONFLICT (kdtk, awal_periode_sewa) DO UPDATE SET
                         {set_sql};
                 """
                 for r in cleaned_rows:

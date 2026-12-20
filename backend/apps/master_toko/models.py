@@ -196,11 +196,11 @@ class FactSpdWeekly(models.Model):
 
 
 class FactLease(models.Model):
-    pk = models.CompositePrimaryKey("kdtk", "periode_sewa")
+    pk = models.CompositePrimaryKey("kdtk", "awal_periode_sewa")
     kdtk = models.CharField(max_length=20)
-    periode_sewa = models.DateField()
+    awal_periode_sewa = models.DateField()
     estimasi_opsi = models.FloatField(null=True, blank=True)
-    estimasi_jatuh_tempo_opsi = models.DateField(null=True, blank=True)
+    akhir_periode_sewa = models.DateField(null=True, blank=True)
     ppn = models.FloatField(null=True, blank=True)
     total_investasi_pph = models.FloatField(null=True, blank=True)
     total_investasi_pph_ppn = models.FloatField(null=True, blank=True)
@@ -221,10 +221,10 @@ class FactLease(models.Model):
     class Meta:
         managed = False
         db_table = "fact_lease"
-        ordering = ["-periode_sewa", "kdtk"]
+        ordering = ["-awal_periode_sewa", "kdtk"]
 
     def __str__(self):
-        return f"LEASE {self.kdtk} @ {self.periode_sewa}"
+        return f"LEASE {self.kdtk} @ {self.awal_periode_sewa}"
 
 class StoreEditRequest(models.Model):
     class StatusChoices(models.TextChoices):

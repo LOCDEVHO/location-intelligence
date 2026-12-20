@@ -14,6 +14,7 @@ import {
   MapPin,
   Send,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import apiClient from '../../../api/client';
 import { useAuth } from '../../../context/AuthContext';
@@ -49,6 +50,8 @@ export const StoreEditDetailPage: React.FC = () => {
   const [profForm, setProfForm] = useState<AdminStoreProfileForm | null>(null);
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [leases, setLeases] = useState<Array<Record<string, any>>>([]);
+  const [initialLeases, setInitialLeases] = useState<Array<Record<string, any>>>([]);
+  const [deletedLeases, setDeletedLeases] = useState<string[]>([]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -89,7 +92,10 @@ export const StoreEditDetailPage: React.FC = () => {
         setLocForm(data.location);
         setProfForm(data.profile);
         setBranches(data.branches || []);
-        setLeases(((data as unknown as { leases?: Array<Record<string, any>> }).leases) || []);
+        const loadedLeases = ((data as unknown as { leases?: Array<Record<string, any>> }).leases) || [];
+        setLeases(loadedLeases);
+        setInitialLeases(JSON.parse(JSON.stringify(loadedLeases)));
+        setDeletedLeases([]);
       } catch (err: unknown) {
         const msg =
           (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
@@ -158,6 +164,10 @@ export const StoreEditDetailPage: React.FC = () => {
           cooler: toNullableInt(profForm.cooler),
         },
         leases,
+        deleted_leases: deletedLeases,
+        leases_changed:
+          deletedLeases.length > 0 ||
+          JSON.stringify(leases) !== JSON.stringify(initialLeases),
       };
 
       await apiClient.post(
@@ -179,9 +189,9 @@ export const StoreEditDetailPage: React.FC = () => {
   const handleAddLeaseRow = () => {
     setLeases((prev) => [
       {
-        periode_sewa: '',
+        awal_periode_sewa: '',
         estimasi_opsi: '',
-        estimasi_jatuh_tempo_opsi: '',
+        akhir_periode_sewa: '',
         total_investasi_pph_ppn: '',
         ppn: '',
         total_investasi_pph: '',
@@ -204,7 +214,27 @@ export const StoreEditDetailPage: React.FC = () => {
     );
   };
 
-  const handleRemoveNewLeaseRow = (index: number) => {
+  const handleToggleLeaseActive = (index: number) => {
+    setLeases((prev) =>
+      prev.map((row, i) => ({
+        ...row,
+        is_current: i === index,
+      }))
+    );
+  };
+
+  const handleDeleteLeaseRow = (index: number) => {
+    const target = leases[index];
+    if (!target) return;
+    if (!target._isNew && target.awal_periode_sewa) {
+      const confirmed = window.confirm(
+        `Hapus baris kontrak sewa periode ${target.awal_periode_sewa} dari draft?`
+      );
+      if (!confirmed) return;
+      setDeletedLeases((prev) =>
+        prev.includes(target.awal_periode_sewa) ? prev : [...prev, target.awal_periode_sewa]
+      );
+    }
     setLeases((prev) => {
       const next = prev.filter((_, i) => i !== index);
       if (next.length > 0 && !next.some((r) => r.is_current)) {
@@ -217,7 +247,7 @@ export const StoreEditDetailPage: React.FC = () => {
   if (loading) {
     return (
       <div className="bg-white rounded-xl border border-slate-200 p-16 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
-        <Loader2 className="w-6 h-6 animate-spin text-[#0066B3]" />
+        <Loader2 className="w-6 h-6 animate-spin text-brand-blue" />
         <span>Memuat detail edit toko {kdtk}...</span>
       </div>
     );
@@ -244,36 +274,66 @@ export const StoreEditDetailPage: React.FC = () => {
 
       {feedback && (
         <div
-          className={`p-3.5 rounded-xl border flex items-start gap-2.5 text-xs font-medium ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-red-50 border-red-200 text-red-700'
-          }`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+          role="dialog"
+          aria-modal="true"
         >
-          {feedback.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
-          ) : (
-            <AlertCircle className="w-4 h-4 shrink-0 text-[#E31E24] mt-0.5" />
-          )}
-          <span>{feedback.message}</span>
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                {feedback.type === 'success' ? (
+                  <div className="p-2 rounded-full bg-emerald-100 text-emerald-600 shrink-0">
+                    <CheckCircle2 className="w-5 h-5" />
+                  </div>
+                ) : (
+                  <div className="p-2 rounded-full bg-red-100 text-brand-red shrink-0">
+                    <AlertCircle className="w-5 h-5" />
+                  </div>
+                )}
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    {feedback.type === 'success' ? 'Berhasil' : 'Perhatian'}
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">{feedback.message}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
       {contextData && locForm && profForm && requestId && (
         <form onSubmit={handleSendDraft} className="space-y-5">
           {/* Header Identitas Toko */}
-          <div className="bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-xl p-5 shadow-sm border border-slate-700">
+          <div className="bg-linear-to-r from-slate-900 to-slate-800 text-white rounded-xl p-5 shadow-sm border border-slate-700">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded bg-[#0066B3] text-white font-mono text-xs font-extrabold">
+                  <span className="px-2.5 py-0.5 rounded bg-brand-blue text-white font-mono text-xs font-extrabold">
                     {contextData.kdtk}
                   </span>
                   <span className="text-xs font-mono text-slate-300">LOC: {contextData.loc_id}</span>
                 </div>
                 <h1 className="text-base md:text-lg font-extrabold mt-1.5">{profForm.store_name}</h1>
                 <p className="text-xs text-slate-300 mt-1 flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-[#FFCC00]" />
+                  <Building2 className="w-3.5 h-3.5 text-brand-yellow" />
                   {contextData.region} • SM: {contextData.sm} • RLM: {contextData.rlm} • LOCAM:{' '}
                   {contextData.locam} • Cabang: {contextData.branch_id}
                 </p>
@@ -283,7 +343,7 @@ export const StoreEditDetailPage: React.FC = () => {
 
           {/* 1. Lokasi & Status Operasional */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3] flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2 border-b border-slate-100 pb-2.5">
               <MapPin className="w-4 h-4" /> Lokasi &amp; Status Operasional
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -360,7 +420,7 @@ export const StoreEditDetailPage: React.FC = () => {
 
           {/* 2. Identitas & Klasifikasi Toko */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3] flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2 border-b border-slate-100 pb-2.5">
               <Layers className="w-4 h-4" /> Identitas &amp; Klasifikasi Toko
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -381,7 +441,7 @@ export const StoreEditDetailPage: React.FC = () => {
                     type="checkbox"
                     checked={profForm.is_current}
                     onChange={(e) => setProfForm({ ...profForm, is_current: e.target.checked })}
-                    className="w-4 h-4 rounded border-slate-300 text-[#0066B3]"
+                    className="w-4 h-4 rounded border-slate-300 text-brand-blue"
                   />
                   <span className="font-bold text-slate-700">Profil Aktif (is_current)</span>
                 </label>
@@ -471,7 +531,7 @@ export const StoreEditDetailPage: React.FC = () => {
 
           {/* 3. Target SPDRAB */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3] flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2 border-b border-slate-100 pb-2.5">
               <TrendingUp className="w-4 h-4" /> Target SPDRAB
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -523,7 +583,7 @@ export const StoreEditDetailPage: React.FC = () => {
 
           {/* 4. Tanggal Operasional & Aset Rak */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0066B3] flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2 border-b border-slate-100 pb-2.5">
               <Calendar className="w-4 h-4" /> Tanggal Operasional &amp; Aset Rak
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -584,7 +644,7 @@ export const StoreEditDetailPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
               <div>
                 <h2 className="text-xs font-extrabold uppercase tracking-wider text-brand-blue flex items-center gap-2">
-                  <Landmark className="w-4 h-4" /> Kontrak Sewa &amp; Investasi (fact_lease)
+                  <Landmark className="w-4 h-4" /> Kontrak Sewa &amp; Investasi
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Edit nilai baris eksisting atau klik <strong>Add</strong> untuk menambah periode sewa baru di memori draft. Semua perubahan terkirim sekaligus saat klik <strong>Send</strong>.
@@ -626,16 +686,16 @@ export const StoreEditDetailPage: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {leases.map((row, idx) => (
-                      <tr key={row._isNew ? `new-${idx}` : `${row.periode_sewa}-${idx}`} className={row.is_current ? 'bg-sky-50/40' : 'bg-white'}>
-                        <td className="p-2 min-w-[130px]">
+                      <tr key={row._isNew ? `new-${idx}` : `${row.awal_periode_sewa}-${idx}`} className={row.is_current ? 'bg-sky-50/40' : 'bg-white'}>
+                        <td className="p-2 min-w-32.5">
                           <input
                             type="date"
-                            value={row.periode_sewa ?? ''}
-                            onChange={(e) => handleLeaseChange(idx, 'periode_sewa', e.target.value)}
+                            value={row.awal_periode_sewa ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'awal_periode_sewa', e.target.value)}
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[130px]">
+                        <td className="p-2 min-w-32.5">
                           <input
                             type="date"
                             value={row.estimasi_opsi ?? ''}
@@ -643,15 +703,15 @@ export const StoreEditDetailPage: React.FC = () => {
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[130px]">
+                        <td className="p-2 min-w-32.5">
                           <input
                             type="date"
-                            value={row.estimasi_jatuh_tempo_opsi ?? ''}
-                            onChange={(e) => handleLeaseChange(idx, 'estimasi_jatuh_tempo_opsi', e.target.value)}
+                            value={row.akhir_periode_sewa ?? ''}
+                            onChange={(e) => handleLeaseChange(idx, 'akhir_periode_sewa', e.target.value)}
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[130px]">
+                        <td className="p-2 min-w-32.5">
                           <input
                             type="number"
                             step="any"
@@ -660,7 +720,7 @@ export const StoreEditDetailPage: React.FC = () => {
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[110px]">
+                        <td className="p-2 min-w-27.5">
                           <input
                             type="number"
                             step="any"
@@ -669,7 +729,7 @@ export const StoreEditDetailPage: React.FC = () => {
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[130px]">
+                        <td className="p-2 min-w-32.5">
                           <input
                             type="number"
                             step="any"
@@ -678,7 +738,7 @@ export const StoreEditDetailPage: React.FC = () => {
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[120px]">
+                        <td className="p-2 min-w-30">
                           <input
                             type="number"
                             step="any"
@@ -687,7 +747,7 @@ export const StoreEditDetailPage: React.FC = () => {
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[95px]">
+                        <td className="p-2 min-w-23.75">
                           <input
                             type="number"
                             step="any"
@@ -696,7 +756,7 @@ export const StoreEditDetailPage: React.FC = () => {
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[120px]">
+                        <td className="p-2 min-w-30">
                           <input
                             type="number"
                             step="any"
@@ -705,7 +765,7 @@ export const StoreEditDetailPage: React.FC = () => {
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[120px]">
+                        <td className="p-2 min-w-30">
                           <input
                             type="number"
                             step="any"
@@ -714,7 +774,7 @@ export const StoreEditDetailPage: React.FC = () => {
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[120px]">
+                        <td className="p-2 min-w-30">
                           <input
                             type="text"
                             value={row.jenis_bangunan ?? ''}
@@ -722,7 +782,7 @@ export const StoreEditDetailPage: React.FC = () => {
                             className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
                           />
                         </td>
-                        <td className="p-2 min-w-[115px]">
+                        <td className="p-2 min-w-28.75">
                           <select
                             value={row.kepemilikan ?? 'Landlord'}
                             onChange={(e) => handleLeaseChange(idx, 'kepemilikan', e.target.value)}
@@ -732,30 +792,36 @@ export const StoreEditDetailPage: React.FC = () => {
                             <option value="Indomaret">Indomaret</option>
                           </select>
                         </td>
-                        <td className="p-2 text-center">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              row.is_current
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-500'
+                        <td className="p-2 text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={Boolean(row.is_current)}
+                            onClick={() => handleToggleLeaseActive(idx)}
+                            title={row.is_current ? 'Aktif (ON)' : 'Nonaktif (OFF) — Klik untuk aktifkan'}
+                            className={`relative inline-flex h-5 w-9 items-center rounded-full transition cursor-pointer ${
+                              row.is_current ? 'bg-emerald-600' : 'bg-slate-300'
                             }`}
                           >
-                            {row.is_current ? 'TRUE' : 'FALSE'}
-                          </span>
+                            <span
+                              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition ${
+                                row.is_current ? 'translate-x-4.5' : 'translate-x-1'
+                              }`}
+                            />
+                          </button>
+                          <div className="text-[9px] font-bold mt-0.5 text-slate-500">
+                            {row.is_current ? 'ON' : 'OFF'}
+                          </div>
                         </td>
                         <td className="p-2 text-center">
-                          {row._isNew ? (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveNewLeaseRow(idx)}
-                              title="Hapus baris baru"
-                              className="p-1 rounded hover:bg-red-50 text-red-600 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          ) : (
-                            <span className="text-[10px] text-slate-400">—</span>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteLeaseRow(idx)}
+                            title="Hapus baris kontrak sewa"
+                            className="p-1.5 rounded hover:bg-red-50 text-red-600 cursor-pointer transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -770,7 +836,7 @@ export const StoreEditDetailPage: React.FC = () => {
             <button
               type="submit"
               disabled={sending}
-              className="w-full sm:w-auto px-8 py-3 rounded-xl bg-[#0066B3] hover:bg-[#005291] disabled:opacity-60 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
+              className="w-full sm:w-auto px-8 py-3 rounded-xl bg-brand-blue hover:bg-[#005291] disabled:opacity-60 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
             >
               {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               {sending ? 'Mengirim Draft...' : 'Send'}

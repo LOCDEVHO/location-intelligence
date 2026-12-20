@@ -76,9 +76,9 @@ export interface AdminStoreProfileForm {
 
 export interface AdminStoreLeaseItem {
   kdtk: string;
-  periode_sewa: string;
+  awal_periode_sewa: string;
   estimasi_opsi: string | null;
-  estimasi_jatuh_tempo_opsi: string | null;
+  akhir_periode_sewa: string | null;
   total_investasi_pph_ppn: number | null;
   ppn: number | null;
   total_investasi_pph: number | null;

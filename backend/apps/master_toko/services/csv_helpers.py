@@ -242,9 +242,9 @@ VALID_KEPEMILIKAN: tuple[str, ...] = (
 
 FACT_LEASE_ALL_COLS: tuple[str, ...] = (
     "kdtk",
-    "periode_sewa",
+    "awal_periode_sewa",
     "estimasi_opsi",
-    "estimasi_jatuh_tempo_opsi",
+    "akhir_periode_sewa",
     "ppn",
     "total_investasi_pph",
     "total_investasi_pph_ppn",
@@ -264,9 +264,9 @@ FACT_LEASE_ALL_COLS: tuple[str, ...] = (
 )
 
 LEASE_DATE_COLS: set[str] = {
-    "periode_sewa",
+    "awal_periode_sewa",
     "estimasi_opsi",
-    "estimasi_jatuh_tempo_opsi",
+    "akhir_periode_sewa",
 }
 
 LEASE_FLOAT_COLS: set[str] = {

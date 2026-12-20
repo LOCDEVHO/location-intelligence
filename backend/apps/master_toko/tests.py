@@ -432,9 +432,9 @@ class FactLeaseScd2SyncTests(TestCase):
         res1 = sync_fact_lease_scd2([
             {
                 "kdtk": "t901",
-                "periode_sewa": "2025-01-01",
+                "awal_periode_sewa": "2025-01-01",
                 "estimasi_opsi": "2030-01-01",
-                "estimasi_jatuh_tempo_opsi": "2030-06-01",
+                "akhir_periode_sewa": "2030-06-01",
                 "ppn": "110,000,000",
                 "total_investasi_pph": "1,000,000,000",
                 "total_investasi_pph_ppn": "1,110,000,000",
@@ -452,7 +452,7 @@ class FactLeaseScd2SyncTests(TestCase):
         res2 = sync_fact_lease_scd2([
             {
                 "kdtk": "T901",
-                "periode_sewa": "2025-01-01",
+                "awal_periode_sewa": "2025-01-01",
                 "sewa_per_tahun": "150,000,000",
             }
         ])
@@ -462,7 +462,7 @@ class FactLeaseScd2SyncTests(TestCase):
         with connections["master_toko_db"].cursor() as c:
             c.execute(
                 """
-                SELECT periode_sewa, total_investasi_pph_ppn, sewa_per_tahun,
+                SELECT awal_periode_sewa, total_investasi_pph_ppn, sewa_per_tahun,
                        payback, jenis_bangunan, kepemilikan, is_current
                 FROM fact_lease
                 WHERE kdtk = 'T901';
@@ -481,7 +481,7 @@ class FactLeaseScd2SyncTests(TestCase):
         res3 = sync_fact_lease_scd2([
             {
                 "kdtk": "T901",
-                "periode_sewa": "2026-06-01",
+                "awal_periode_sewa": "2026-06-01",
                 "total_investasi_pph_ppn": "1,250,000,000",
                 "kepemilikan": "Milik sendiri",
                 "jenis_bangunan": "BOT/Tanah kosong",
@@ -493,10 +493,10 @@ class FactLeaseScd2SyncTests(TestCase):
         with connections["master_toko_db"].cursor() as c:
             c.execute(
                 """
-                SELECT periode_sewa, is_current, kepemilikan, jenis_bangunan
+                SELECT awal_periode_sewa, is_current, kepemilikan, jenis_bangunan
                 FROM fact_lease
                 WHERE kdtk = 'T901'
-                ORDER BY periode_sewa ASC;
+                ORDER BY awal_periode_sewa ASC;
                 """
             )
             rows = c.fetchall()
@@ -553,7 +553,7 @@ class AdminStoreCabangAndLeaseApiTests(TestCase):
             c.execute(
                 """
                 INSERT INTO fact_lease (
-                    kdtk, periode_sewa, total_investasi_pph_ppn, ebitda_investasi,
+                    kdtk, awal_periode_sewa, total_investasi_pph_ppn, ebitda_investasi,
                     jenis_bangunan, kepemilikan, is_current
                 )
                 VALUES ('KB01', '2025-01-01', 900000000, 30000000, 'Ruko/Rukan', 'Landlord', TRUE);
@@ -626,9 +626,9 @@ class AdminStoreCabangAndLeaseApiTests(TestCase):
         res_invalid = self.client.post(
             "/api/v1/admin/master-toko/stores/KB01/leases/",
             {
-                "periode_sewa": "2026-07-01",
+                "awal_periode_sewa": "2026-07-01",
                 "estimasi_opsi": "2031-07-01",
-                # kurang estimasi_jatuh_tempo_opsi, total_investasi_pph_ppn, ebitda_investasi
+                # kurang akhir_periode_sewa, total_investasi_pph_ppn, ebitda_investasi
             },
             format="json",
         )
@@ -638,9 +638,9 @@ class AdminStoreCabangAndLeaseApiTests(TestCase):
         res_insert = self.client.post(
             "/api/v1/admin/master-toko/stores/KB01/leases/",
             {
-                "periode_sewa": "2026-07-01",
+                "awal_periode_sewa": "2026-07-01",
                 "estimasi_opsi": "2031-07-01",
-                "estimasi_jatuh_tempo_opsi": "2031-12-31",
+                "akhir_periode_sewa": "2031-12-31",
                 "total_investasi_pph_ppn": 1350000000,
                 "ppn": 135000000,
                 "total_investasi_pph": 1215000000,
@@ -654,8 +654,8 @@ class AdminStoreCabangAndLeaseApiTests(TestCase):
         self.assertEqual(res_insert.status_code, 201)
         leases = res_insert.data["leases"]
         self.assertEqual(len(leases), 2)
-        # Urutan: is_current DESC, periode_sewa DESC
-        self.assertEqual(leases[0]["periode_sewa"], "2026-07-01")
+        # Urutan: is_current DESC, awal_periode_sewa DESC
+        self.assertEqual(leases[0]["awal_periode_sewa"], "2026-07-01")
         self.assertTrue(leases[0]["is_current"])
-        self.assertEqual(leases[1]["periode_sewa"], "2025-01-01")
+        self.assertEqual(leases[1]["awal_periode_sewa"], "2025-01-01")
         self.assertFalse(leases[1]["is_current"])

@@ -10,7 +10,16 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.master_toko.models import StoreEditRequest
 from apps.master_toko.services.analytics import resolve_hierarchy_rows
-from apps.master_toko.services.store_admin import get_admin_store_detail, update_admin_store
+from apps.master_toko.services.csv_helpers import coerce_lease_field
+from apps.master_toko.services.store_admin import (
+    EDITABLE_LEASE_FIELDS,
+    delete_single_lease_row,
+    get_admin_store_detail,
+    get_store_leases,
+    insert_new_lease_period,
+    update_admin_store,
+    update_single_lease_row,
+)
 
 
 class WorkflowPermissionError(Exception):
@@ -81,6 +90,96 @@ def _compute_delta(before_snapshot: dict, draft_payload: dict) -> tuple[dict, li
                 )
         if sec_delta:
             delta_payload[section] = sec_delta
+
+    # 3. Delta fact_lease (toggle is_current ON/OFF, edit field, add baris baru, delete baris)
+    before_leases_raw = (before_snapshot or {}).get("leases")
+    draft_leases_raw = (draft_payload or {}).get("leases")
+    deleted_leases_raw = (draft_payload or {}).get("deleted_leases") or []
+
+    if isinstance(draft_leases_raw, list) or deleted_leases_raw:
+        if before_leases_raw is None:
+            before_leases_raw = []
+        before_by_periode = {
+            str(r.get("awal_periode_sewa") or "").strip()[:10]: r
+            for r in before_leases_raw
+            if str(r.get("awal_periode_sewa") or "").strip()
+        }
+
+        lease_updates: list[dict[str, Any]] = []
+        lease_inserts: list[dict[str, Any]] = []
+        lease_deletes: list[str] = sorted(
+            {str(d).strip()[:10] for d in deleted_leases_raw if str(d).strip()}
+        )
+
+        for per in lease_deletes:
+            if per in before_by_periode:
+                changed_fields.append(
+                    {
+                        "section": "leases",
+                        "field": f"delete:{per}",
+                        "before": per,
+                        "after": None,
+                    }
+                )
+
+        for row in (draft_leases_raw or []):
+            if not isinstance(row, dict):
+                continue
+            per = str(row.get("awal_periode_sewa") or "").strip()[:10]
+            if not per:
+                continue
+
+            is_new = bool(row.get("_isNew")) or (per not in before_by_periode)
+            if is_new:
+                clean_new = {
+                    k: _normalize_value(v)
+                    for k, v in row.items()
+                    if not str(k).startswith("_")
+                }
+                clean_new["awal_periode_sewa"] = per
+                clean_new["is_current"] = bool(row.get("is_current"))
+                lease_inserts.append(clean_new)
+                changed_fields.append(
+                    {
+                        "section": "leases",
+                        "field": f"add:{per}",
+                        "before": None,
+                        "after": per,
+                    }
+                )
+                continue
+
+            old_row = before_by_periode[per]
+            row_diff: dict[str, Any] = {}
+            for col in ("is_current", *EDITABLE_LEASE_FIELDS):
+                if col not in row:
+                    continue
+                if col == "is_current":
+                    old_v = bool(old_row.get("is_current"))
+                    new_v = bool(row.get("is_current"))
+                else:
+                    old_v = _normalize_value(old_row.get(col))
+                    new_v = _normalize_value(row.get(col))
+                if old_v != new_v:
+                    row_diff[col] = new_v
+                    changed_fields.append(
+                        {
+                            "section": "leases",
+                            "field": f"{per}.{col}",
+                            "before": old_v,
+                            "after": new_v,
+                        }
+                    )
+            if row_diff:
+                row_diff["awal_periode_sewa"] = per
+                lease_updates.append(row_diff)
+
+        if lease_updates or lease_inserts or lease_deletes:
+            delta_payload["leases"] = {
+                "updated_rows": lease_updates,
+                "new_rows": lease_inserts,
+                "deleted_rows": lease_deletes,
+            }
 
     return delta_payload, changed_fields
 
@@ -169,6 +268,7 @@ def create_store_edit_request(user: User, kdtk: str) -> StoreEditRequest:
     snapshot = {
         "location": detail["location"],
         "profile": detail["profile"],
+        "leases": detail.get("leases") or [],
     }
 
     try:
@@ -336,7 +436,10 @@ def submit_store_edit_draft(user: User, request_id: int, draft_payload: dict) ->
         if req.status != StoreEditRequest.StatusChoices.ALLOWED:
             raise WorkflowStateError(f"Draft hanya dapat dikirim saat status ALLOWED (saat ini: {req.status}).")
 
-        delta_payload, changed_fields = _compute_delta(req.before_snapshot or {}, draft_payload or {})
+        before_snap = dict(req.before_snapshot or {})
+        if "leases" not in before_snap:
+            before_snap["leases"] = get_store_leases(req.kdtk)
+        delta_payload, changed_fields = _compute_delta(before_snap, draft_payload or {})
         if not changed_fields:
             raise WorkflowStateError("Tidak ada perubahan field yang terdeteksi dari data awal.")
 
@@ -380,6 +483,44 @@ def publish_store_edit_request(user: User, request_id: int) -> StoreEditRequest:
         )
         if not updated_store:
             raise WorkflowNotFoundError(f"Toko {req.kdtk} tidak ditemukan saat proses publish.")
+
+        leases_delta = draft.get("leases") or {}
+        if isinstance(leases_delta, dict):
+            for del_per in leases_delta.get("deleted_rows") or []:
+                delete_single_lease_row(req.kdtk, del_per, user.nik)
+
+            active_periode_target: str | None = None
+            for upd_row in leases_delta.get("updated_rows") or []:
+                per = upd_row.get("awal_periode_sewa")
+                if not per:
+                    continue
+                field_payload = {
+                    k: v for k, v in upd_row.items()
+                    if k not in ("awal_periode_sewa", "is_current")
+                }
+                if field_payload:
+                    update_single_lease_row(req.kdtk, per, field_payload, user.nik)
+                if upd_row.get("is_current") is True:
+                    active_periode_target = str(per).strip()[:10]
+
+            for new_row in leases_delta.get("new_rows") or []:
+                insert_new_lease_period(req.kdtk, new_row, user.nik)
+                if new_row.get("is_current") is True:
+                    active_periode_target = str(new_row.get("awal_periode_sewa")).strip()[:10]
+
+            if active_periode_target:
+                target_dt = coerce_lease_field("awal_periode_sewa", active_periode_target)
+                if target_dt:
+                    target_str = target_dt.strftime("%Y-%m-%d")
+                    with connections["master_toko_db"].cursor() as cursor:
+                        cursor.execute(
+                            "UPDATE fact_lease SET is_current = FALSE WHERE UPPER(TRIM(kdtk)) = %s;",
+                            [req.kdtk.strip().upper()],
+                        )
+                        cursor.execute(
+                            "UPDATE fact_lease SET is_current = TRUE WHERE UPPER(TRIM(kdtk)) = %s AND awal_periode_sewa = %s;",
+                            [req.kdtk.strip().upper(), target_str],
+                        )
 
         req.status = StoreEditRequest.StatusChoices.PUBLISHED
         req.store_name = updated_store["profile"].get("store_name") or req.store_name
