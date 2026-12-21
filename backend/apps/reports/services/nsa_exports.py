@@ -841,25 +841,6 @@ def _build_weekly_trend_block(
     return fixed_slots, rows, total_row
 
 
-def _resolve_investasi_column() -> str | None:
-    candidates = ("investasi", "nilai_investasi", "total_investasi", "capex", "rab_investasi")
-    with connections["master_toko_db"].cursor() as cursor:
-        cursor.execute(
-            """
-            SELECT column_name
-            FROM information_schema.columns
-            WHERE table_name = 'store_profile'
-              AND column_name = ANY(%s)
-            """,
-            [list(candidates)],
-        )
-        found = {r[0] for r in cursor.fetchall()}
-    for c in candidates:
-        if c in found:
-            return c
-    return None
-
-
 def _match_investasi_bucket(inv_val: float | None, cat_code: str) -> bool:
     """
     A. Overall
@@ -867,12 +848,13 @@ def _match_investasi_bucket(inv_val: float | None, cat_code: str) -> bool:
     C. Investasi 2.5M s/d 3M
     D. Investasi 2M s/d 2.5M
     E. Investasi < 2M
+    Satuan Rupiah penuh dari fact_lease.total_investasi_pph_ppn.
     """
     if cat_code == "A":
         return True
     if inv_val is None:
         return False
-    val_rp = inv_val * 1_000_000.0 if 0 < inv_val < 100_000 else inv_val
+    val_rp = float(inv_val)
     if cat_code == "B":
         return val_rp > 3_000_000_000.0
     if cat_code == "C":
@@ -891,22 +873,30 @@ def _build_investasi_block(
     branch_rows: list[dict],
     hier_by_cabang: dict[str, dict],
 ) -> dict:
-    inv_col = _resolve_investasi_column()
-    inv_select = f"COALESCE(sp.{inv_col}, 0)::float8" if inv_col else "NULL::float8"
-
-    sql = f"""
+    sql = """
+    WITH latest_lease AS (
+        SELECT DISTINCT ON (UPPER(TRIM(kdtk)))
+            UPPER(TRIM(kdtk)) AS kdtk,
+            total_investasi_pph_ppn AS investasi
+        FROM fact_lease
+        WHERE is_current = TRUE
+          AND total_investasi_pph_ppn IS NOT NULL
+        ORDER BY UPPER(TRIM(kdtk)), awal_periode_sewa DESC NULLS LAST
+    )
     SELECT
         TRIM(sl.branch_id) AS cabang,
         COALESCE(sp.spdrab, 0)::float8 AS spdrab,
         COALESCE(spd.spd, 0)::float8 AS spd_act,
         COALESCE(pnl.pnl, 0)::float8 AS pnl_val,
-        {inv_select} AS inv_val
+        ll.investasi::float8 AS inv_val
     FROM store_profile sp
     JOIN store_location sl ON sp.loc_id = sl.loc_id
     LEFT JOIN fact_spd_monthly spd
         ON sp.kdtk = spd.kdtk AND spd.periode = %s::date
     LEFT JOIN fact_pnl pnl
         ON sp.kdtk = pnl.kdtk AND pnl.periode = %s::date
+    LEFT JOIN latest_lease ll
+        ON UPPER(TRIM(sp.kdtk)) = ll.kdtk
     WHERE sl.status = 'ACTIVE'
       AND sp.is_current = TRUE
       AND sp.store_format = 'REG'
@@ -967,7 +957,7 @@ def _build_investasi_block(
             spd_f = st["spd_act"]
             pnl_f = st["pnl_l3m"]
             inv_f = st["inv_val"] or 0.0
-            inv_rp = inv_f * 1_000_000.0 if 0 < inv_f < 100_000 else inv_f
+            inv_rp = float(inv_f)
 
             d["cnt_total"] += 1
             d["pnl_total"] += pnl_f
@@ -994,7 +984,7 @@ def _build_investasi_block(
             else:
                 d["payback_period"] = None
 
-        rows = sorted(agg.values(), key=lambda x: (1 if x["cnt_total"] == 0 else 0, tuple(x[c] for c in keys)))
+        rows = sorted(agg.values(), key=lambda x: (1 if x["cnt_total"] == 0 else 0, x["pnl_total"], tuple(x[c] for c in keys)))
         tot = {
             "cnt_over": sum(r["cnt_over"] for r in rows),
             "pnl_over": sum(r["pnl_over"] for r in rows),
@@ -3372,7 +3362,7 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
             "TOKO SPD OVER", "PNL SPD OVER", "TOKO SPD UNDER", "PNL SPD UNDER",
             "JUMLAH TOKO", "TOTAL PNL",
             None, None, None, None, None, None,
-            "PROPORSIONAL UNDER", "%OVER", "PAYBACK PERIOD", "AVG SPD RAB", "AVG SPD ACT",
+            "%OVER", "PAYBACK PERIOD", "AVG SPD RAB", "AVG SPD ACT",
         ]
         for off_c, ck in enumerate(inv_col_keys):
             if ck and ck in inv_theme:
@@ -3417,16 +3407,19 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
         return tbl
 
     investasi_page_specs = [
-        ("SM", ["SM"], ["A", "B", "C"]),
-        ("SM", ["SM"], ["D", "E"]),
+        ("SM", ["SM"], ["A"]),
+        ("SM", ["SM"], ["E", "D"]),
+        ("SM", ["SM"], ["C", "B"]),
         ("RLM", ["SM", "RLM"], ["A"]),
-        ("RLM", ["SM", "RLM"], ["B", "C"]),
-        ("RLM", ["SM", "RLM"], ["D", "E"]),
+        ("RLM", ["SM", "RLM"], ["E"]),
+        ("RLM", ["SM", "RLM"], ["D"]),
+        ("RLM", ["SM", "RLM"], ["C"]),
+        ("RLM", ["SM", "RLM"], ["B"]),
         ("LOCAM", ["SM", "RLM", "LOCAM"], ["A"]),
-        ("LOCAM", ["SM", "RLM", "LOCAM"], ["B"]),
-        ("LOCAM", ["SM", "RLM", "LOCAM"], ["C"]),
-        ("LOCAM", ["SM", "RLM", "LOCAM"], ["D"]),
         ("LOCAM", ["SM", "RLM", "LOCAM"], ["E"]),
+        ("LOCAM", ["SM", "RLM", "LOCAM"], ["D"]),
+        ("LOCAM", ["SM", "RLM", "LOCAM"], ["C"]),
+        ("LOCAM", ["SM", "RLM", "LOCAM"], ["B"]),
     ]
 
     for role_key, hier_cols, cat_codes in investasi_page_specs:
