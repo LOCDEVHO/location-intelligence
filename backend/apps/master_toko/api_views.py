@@ -323,11 +323,11 @@ class AdminStoreLeaseCreateAPIView(APIView):
 
 
 class AdminStoreLeaseUpdateAPIView(APIView):
-    """PATCH /api/v1/admin/master-toko/stores/<kdtk>/leases/<periode_sewa>/ -> Save perubahan baris sewa."""
+    """PATCH /api/v1/admin/master-toko/stores/<kdtk>/leases/<awal_periode_sewa>/ -> Save perubahan baris sewa."""
 
     permission_classes = [permissions.IsAuthenticated, IsCabangOrAdminOrSuperadmin]
 
-    def patch(self, request, kdtk: str, periode_sewa: str):
+    def patch(self, request, kdtk: str, awal_periode_sewa: str):
         denied = _authorize_store_cabang_access(request.user, kdtk)
         if denied is not None:
             return denied
@@ -338,7 +338,7 @@ class AdminStoreLeaseUpdateAPIView(APIView):
         try:
             leases = update_single_lease_row(
                 kdtk=kdtk,
-                periode_sewa_raw=periode_sewa,
+                awal_periode_sewa_raw=awal_periode_sewa,
                 payload=request.data,
                 updated_by_nik=request.user.nik,
             )
@@ -354,13 +354,13 @@ class AdminStoreLeaseUpdateAPIView(APIView):
 
         return Response(
             {
-                "detail": f"Data sewa {kdtk.upper()} periode {periode_sewa} berhasil disimpan.",
+                "detail": f"Data sewa {kdtk.upper()} periode {awal_periode_sewa} berhasil disimpan.",
                 "leases": leases,
             },
             status=status.HTTP_200_OK,
         )
 
-    def delete(self, request, kdtk: str, periode_sewa: str):
+    def delete(self, request, kdtk: str, awal_periode_sewa: str):
         denied = _authorize_store_cabang_access(request.user, kdtk)
         if denied is not None:
             return denied
@@ -368,7 +368,7 @@ class AdminStoreLeaseUpdateAPIView(APIView):
         try:
             leases = delete_single_lease_row(
                 kdtk=kdtk,
-                periode_sewa_raw=periode_sewa,
+                awal_periode_sewa_raw=awal_periode_sewa,
                 updated_by_nik=request.user.nik,
             )
         except LookupError as exc:
@@ -383,7 +383,7 @@ class AdminStoreLeaseUpdateAPIView(APIView):
 
         return Response(
             {
-                "detail": f"Data sewa {kdtk.upper()} periode {periode_sewa} berhasil dihapus.",
+                "detail": f"Data sewa {kdtk.upper()} periode {awal_periode_sewa} berhasil dihapus.",
                 "leases": leases,
             },
             status=status.HTTP_200_OK,
@@ -794,6 +794,8 @@ class StoreEditRequestSubmitDraftAPIView(APIView):
         draft_payload = {
             "location": request.data.get("location") or {},
             "profile": request.data.get("profile") or {},
+            "leases": request.data.get("leases") if "leases" in request.data else None,
+            "deleted_leases": request.data.get("deleted_leases") or [],
         }
         try:
             req = submit_store_edit_draft(user=request.user, request_id=request_id, draft_payload=draft_payload)

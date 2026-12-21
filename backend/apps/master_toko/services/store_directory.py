@@ -420,12 +420,12 @@ def get_store_detail_data(user: User, kdtk: str) -> dict | None:
             """
             SELECT
                 kdtk,
-                periode_sewa,
+                awal_periode_sewa,
                 is_current,
                 kepemilikan,
                 jenis_bangunan,
                 estimasi_opsi,
-                estimasi_jatuh_tempo_opsi,
+                akhir_periode_sewa,
                 sewa_per_tahun,
                 sewa_murah,
                 sewa_wajar,
@@ -441,7 +441,7 @@ def get_store_detail_data(user: User, kdtk: str) -> dict | None:
                 payback
             FROM fact_lease
             WHERE UPPER(TRIM(kdtk)) = %s
-            ORDER BY is_current DESC, periode_sewa DESC NULLS LAST
+            ORDER BY is_current DESC, awal_periode_sewa DESC NULLS LAST
             """,
             [kdtk_clean],
         )
@@ -451,7 +451,7 @@ def get_store_detail_data(user: User, kdtk: str) -> dict | None:
         if active_lease:
             today = date.today()
             ref_expiry = (
-                active_lease.get("estimasi_jatuh_tempo_opsi")
+                active_lease.get("akhir_periode_sewa")
                 or active_lease.get("estimasi_opsi")
             )
             if isinstance(ref_expiry, str):

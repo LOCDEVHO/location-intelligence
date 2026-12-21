@@ -87,12 +87,12 @@ const PNL_METRIC_CONFIG: Record<
 
 interface LeaseRecordItem {
   kdtk: string;
-  periode_sewa: string | null;
+  awal_periode_sewa: string | null;
   is_current: boolean;
   kepemilikan: string | null;
   jenis_bangunan: string | null;
   estimasi_opsi: string | null;
-  estimasi_jatuh_tempo_opsi: string | null;
+  akhir_periode_sewa: string | null;
   sewa_per_tahun: number | null;
   sewa_murah: number | null;
   sewa_wajar: number | null;
@@ -491,7 +491,7 @@ export const StoreDetailPage: React.FC = () => {
                   <div className="lg:col-span-1">
                     <InfoItem
                       label="Periode Sewa"
-                      value={fmtIsoDate(data.active_lease.periode_sewa)}
+                      value={fmtIsoDate(data.active_lease.awal_periode_sewa)}
                     />
                   </div>
                   <div className="lg:col-span-1">
@@ -503,7 +503,7 @@ export const StoreDetailPage: React.FC = () => {
                   <div className="lg:col-span-1">
                     <InfoItem
                       label="Periode Akhir"
-                      value={fmtIsoDate(data.active_lease.estimasi_jatuh_tempo_opsi)}
+                      value={fmtIsoDate(data.active_lease.akhir_periode_sewa)}
                     />
                   </div>
 
@@ -636,13 +636,13 @@ export const StoreDetailPage: React.FC = () => {
                     <tbody className="divide-y divide-slate-200">
                       {data.lease_history.map((lh, idx) => (
                         <tr
-                          key={`${lh.kdtk}-${lh.periode_sewa || idx}`}
+                          key={`${lh.kdtk}-${lh.awal_periode_sewa || idx}`}
                           className={
                             lh.is_current ? 'bg-indigo-50/50 font-semibold' : 'hover:bg-slate-50'
                           }
                         >
                           <td className="px-3 py-2 font-mono text-slate-800">
-                            {fmtIsoDate(lh.periode_sewa)}
+                            {fmtIsoDate(lh.awal_periode_sewa)}
                             {lh.is_current && (
                               <span className="ml-2 px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-sans">
                                 AKTIF
@@ -650,7 +650,7 @@ export const StoreDetailPage: React.FC = () => {
                             )}
                           </td>
                           <td className="px-3 py-2 font-mono text-slate-800">
-                            {fmtIsoDate(lh.estimasi_jatuh_tempo_opsi)}
+                            {fmtIsoDate(lh.akhir_periode_sewa)}
                           </td>
                           <td className="px-3 py-2 text-right font-mono font-bold text-slate-900">
                             Rp {fmtNum(lh.total_investasi_pph_ppn)}

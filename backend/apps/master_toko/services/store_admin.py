@@ -16,15 +16,15 @@ from apps.master_toko.services.csv_helpers import (
 from apps.master_toko.services.lease_sync import sync_fact_lease_scd2
 
 REQUIRED_NEW_LEASE_FIELDS: tuple[str, ...] = (
-    "periode_sewa",
+    "awal_periode_sewa",
     "estimasi_opsi",
-    "estimasi_jatuh_tempo_opsi",
+    "akhir_periode_sewa",
     "total_investasi_pph_ppn",
     "ebitda_investasi",
 )
 
 EDITABLE_LEASE_FIELDS: tuple[str, ...] = tuple(
-    c for c in FACT_LEASE_ALL_COLS if c not in ("kdtk", "periode_sewa", "is_current")
+    c for c in FACT_LEASE_ALL_COLS if c not in ("kdtk", "awal_periode_sewa", "is_current")
 )
 
 
@@ -175,7 +175,7 @@ def search_admin_stores(q: str = "", branch_id: str = "", limit: int = 30) -> li
 
 
 def get_store_leases(kdtk: str) -> list[dict]:
-    """Mengambil seluruh histori kontrak sewa & investasi milik kdtk (is_current DESC, periode_sewa DESC)."""
+    """Mengambil seluruh histori kontrak sewa & investasi milik kdtk (is_current DESC, awal_periode_sewa DESC)."""
     kdtk_clean = (kdtk or "").strip().upper()
     if not kdtk_clean:
         return []
@@ -187,7 +187,7 @@ def get_store_leases(kdtk: str) -> list[dict]:
             SELECT {cols_sql}
             FROM fact_lease
             WHERE UPPER(TRIM(kdtk)) = %s
-            ORDER BY is_current DESC, periode_sewa DESC;
+            ORDER BY is_current DESC, awal_periode_sewa DESC;
             """,
             [kdtk_clean],
         )
@@ -200,11 +200,11 @@ def get_store_leases(kdtk: str) -> list[dict]:
         results.append(
             {
                 "kdtk": item["kdtk"],
-                "periode_sewa": _to_iso(item["periode_sewa"])[:10] if item["periode_sewa"] else None,
+                "awal_periode_sewa": _to_iso(item["awal_periode_sewa"])[:10] if item["awal_periode_sewa"] else None,
                 "estimasi_opsi": _to_iso(item["estimasi_opsi"])[:10] if item["estimasi_opsi"] else None,
-                "estimasi_jatuh_tempo_opsi": (
-                    _to_iso(item["estimasi_jatuh_tempo_opsi"])[:10]
-                    if item["estimasi_jatuh_tempo_opsi"]
+                "akhir_periode_sewa": (
+                    _to_iso(item["akhir_periode_sewa"])[:10]
+                    if item["akhir_periode_sewa"]
                     else None
                 ),
                 "total_investasi_pph_ppn": _to_float(item["total_investasi_pph_ppn"]),
@@ -511,18 +511,18 @@ def update_admin_store(
 
 def update_single_lease_row(
     kdtk: str,
-    periode_sewa_raw: str,
+    awal_periode_sewa_raw: str,
     payload: dict[str, Any],
     updated_by_nik: int,
 ) -> list[dict]:
     """
-    Memperbarui nilai kolom pada baris fact_lease (kdtk, periode_sewa) yang sudah ada (Flow Save).
+    Memperbarui nilai kolom pada baris fact_lease (kdtk, awal_periode_sewa) yang sudah ada (Flow Save).
     Menggunakan coerce_lease_field dari csv_helpers.py untuk validasi domain & tipe data.
     """
     kdtk_clean = (kdtk or "").strip().upper()
-    periode_date = coerce_lease_field("periode_sewa", periode_sewa_raw)
+    periode_date = coerce_lease_field("awal_periode_sewa", awal_periode_sewa_raw)
     if not kdtk_clean or not periode_date:
-        raise ValueError("KDTK dan periode_sewa tidak valid.")
+        raise ValueError("KDTK dan awal_periode_sewa tidak valid.")
 
     set_clauses: list[str] = []
     params: list[Any] = []
@@ -546,7 +546,7 @@ def update_single_lease_row(
                 SELECT kdtk
                 FROM fact_lease
                 WHERE UPPER(TRIM(kdtk)) = %s
-                  AND periode_sewa = %s;
+                  AND awal_periode_sewa = %s;
                 """,
                 [kdtk_clean, periode_date.strftime("%Y-%m-%d")],
             )
@@ -563,7 +563,7 @@ def update_single_lease_row(
                 UPDATE fact_lease
                 SET {", ".join(set_clauses)}
                 WHERE kdtk = %s
-                  AND periode_sewa = %s;
+                  AND awal_periode_sewa = %s;
                 """,
                 params,
             )
@@ -587,9 +587,9 @@ def insert_new_lease_period(
 ) -> list[dict]:
     """
     Menambahkan periode sewa baru dengan alur SCD Type 2 (Flow Add -> Insert):
-    1. Validasi ketat 5 kolom wajib: periode_sewa, estimasi_opsi, estimasi_jatuh_tempo_opsi,
+    1. Validasi ketat 5 kolom wajib: awal_periode_sewa, estimasi_opsi, akhir_periode_sewa,
        total_investasi_pph_ppn, dan ebitda_investasi.
-    2. Pastikan periode_sewa belum terdaftar pada kdtk tersebut.
+    2. Pastikan awal_periode_sewa belum terdaftar pada kdtk tersebut.
     3. Jalankan sync_fact_lease_scd2() untuk menonaktifkan baris lama (is_current = FALSE)
        dan menyisipkan baris baru dengan is_current = TRUE secara atomik.
     """
@@ -617,7 +617,7 @@ def insert_new_lease_period(
         if opt_col not in coerced_payload and opt_col in payload:
             coerced_payload[opt_col] = coerce_lease_field(opt_col, payload.get(opt_col))
 
-    new_periode: date = coerced_payload["periode_sewa"]
+    new_periode: date = coerced_payload["awal_periode_sewa"]
 
     with transaction.atomic(using="master_toko_db"):
         with connections["master_toko_db"].cursor() as cursor:
@@ -635,7 +635,7 @@ def insert_new_lease_period(
                 SELECT 1
                 FROM fact_lease
                 WHERE UPPER(TRIM(kdtk)) = %s
-                  AND periode_sewa = %s
+                  AND awal_periode_sewa = %s
                 LIMIT 1;
                 """,
                 [kdtk_clean, new_periode.strftime("%Y-%m-%d")],
@@ -667,7 +667,7 @@ def insert_new_lease_period(
 
 def delete_single_lease_row(
     kdtk: str,
-    periode_sewa_raw: str,
+    awal_periode_sewa_raw: str,
     updated_by_nik: int,
 ) -> list[dict]:
     """
@@ -675,9 +675,9 @@ def delete_single_lease_row(
     Jika baris yang dihapus berstatus is_current = TRUE, otomatis promosikan periode terbaru yang tersisa menjadi is_current = TRUE.
     """
     kdtk_clean = (kdtk or "").strip().upper()
-    periode_date = coerce_lease_field("periode_sewa", periode_sewa_raw)
+    periode_date = coerce_lease_field("awal_periode_sewa", awal_periode_sewa_raw)
     if not kdtk_clean or not periode_date:
-        raise ValueError("KDTK dan periode_sewa tidak valid.")
+        raise ValueError("KDTK dan awal_periode_sewa tidak valid.")
 
     periode_str = periode_date.strftime("%Y-%m-%d")
     conn = connections["master_toko_db"]
@@ -688,7 +688,7 @@ def delete_single_lease_row(
                 SELECT kdtk, is_current
                 FROM fact_lease
                 WHERE UPPER(TRIM(kdtk)) = %s
-                  AND periode_sewa = %s
+                  AND awal_periode_sewa = %s
                 LIMIT 1;
                 """,
                 [kdtk_clean, periode_str],
@@ -704,7 +704,7 @@ def delete_single_lease_row(
                 """
                 DELETE FROM fact_lease
                 WHERE kdtk = %s
-                  AND periode_sewa = %s;
+                  AND awal_periode_sewa = %s;
                 """,
                 [db_kdtk, periode_str],
             )
@@ -712,10 +712,10 @@ def delete_single_lease_row(
             if was_current:
                 cursor.execute(
                     """
-                    SELECT periode_sewa
+                    SELECT awal_periode_sewa
                     FROM fact_lease
                     WHERE kdtk = %s
-                    ORDER BY periode_sewa DESC
+                    ORDER BY awal_periode_sewa DESC
                     LIMIT 1;
                     """,
                     [db_kdtk],
@@ -727,7 +727,7 @@ def delete_single_lease_row(
                         UPDATE fact_lease
                         SET is_current = TRUE
                         WHERE kdtk = %s
-                          AND periode_sewa = %s;
+                          AND awal_periode_sewa = %s;
                         """,
                         [db_kdtk, latest_remaining[0]],
                     )

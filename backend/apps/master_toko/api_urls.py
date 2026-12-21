@@ -72,7 +72,7 @@ urlpatterns += [
         name="api_admin_store_lease_create",
     ),
     path(
-        "admin/master-toko/stores/<str:kdtk>/leases/<str:periode_sewa>/",
+        "admin/master-toko/stores/<str:kdtk>/leases/<str:awal_periode_sewa>/",
         AdminStoreLeaseUpdateAPIView.as_view(),
         name="api_admin_store_lease_update",
     ),

@@ -155,9 +155,9 @@ CREATE TABLE IF NOT EXISTS store_profile (
     """
     CREATE TABLE IF NOT EXISTS fact_lease (
         kdtk VARCHAR(20) NOT NULL,
-        periode_sewa DATE NOT NULL,
+        awal_periode_sewa DATE NOT NULL,
         estimasi_opsi DATE NULL,
-        estimasi_jatuh_tempo_opsi DATE NULL,
+        akhir_periode_sewa DATE NULL,
         ppn DOUBLE PRECISION NULL,
         total_investasi_pph DOUBLE PRECISION NULL,
         total_investasi_pph_ppn DOUBLE PRECISION NULL,
@@ -174,7 +174,7 @@ CREATE TABLE IF NOT EXISTS store_profile (
         sipil_wajar DOUBLE PRECISION NULL,
         sipil_mahal DOUBLE PRECISION NULL,
         is_current BOOLEAN NOT NULL DEFAULT TRUE,
-        PRIMARY KEY (kdtk, periode_sewa)
+        PRIMARY KEY (kdtk, awal_periode_sewa)
     )
     """,
     """

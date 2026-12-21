@@ -704,7 +704,7 @@ def get_dashboard_breakdown_data(
             sewa_per_tahun
         FROM fact_lease
         WHERE is_current = TRUE
-        ORDER BY UPPER(TRIM(kdtk)), periode_sewa DESC NULLS LAST
+        ORDER BY UPPER(TRIM(kdtk)), awal_periode_sewa DESC NULLS LAST
     ),
     toko_base AS (
         SELECT
@@ -1555,7 +1555,7 @@ def get_drilldown_stores_data(
         FROM fact_lease
         WHERE is_current = TRUE
           AND total_investasi_pph_ppn IS NOT NULL
-        ORDER BY UPPER(TRIM(kdtk)), periode_sewa DESC
+        ORDER BY UPPER(TRIM(kdtk)), awal_periode_sewa DESC
     ),
     spd_slice AS (
         SELECT kdtk, {spd_select_cols}
