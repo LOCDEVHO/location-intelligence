@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.master_toko",
     "apps.master_buka_toko",
     "apps.reports",
+    "apps.war_room",
 ]
 
 MIDDLEWARE = [
@@ -98,7 +99,15 @@ DATABASES = {
         "PASSWORD": os.getenv("MASTER_TOKO_DB_PASS"),
         "HOST": os.getenv("MASTER_TOKO_DB_HOST"),
         "PORT": os.getenv("MASTER_TOKO_DB_PORT", "5432"),
-        "OPTIONS": {"sslmode": os.getenv("MASTER_TOKO_DB_SSLMODE", "require"), "connect_timeout": 10, "prepare_threshold": None},
+        "OPTIONS": {
+            "sslmode": os.getenv("MASTER_TOKO_DB_SSLMODE", "require"),
+            "connect_timeout": 10,
+            "prepare_threshold": None,
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
+        },
         "CONN_MAX_AGE": 0,
     },
 }
@@ -112,7 +121,15 @@ if os.getenv("BUKA_TOKO_DB_PASS") and not os.getenv("BUKA_TOKO_DB_PASS").startsw
         "PASSWORD": os.getenv("BUKA_TOKO_DB_PASS"),
         "HOST": os.getenv("BUKA_TOKO_DB_HOST"),
         "PORT": os.getenv("BUKA_TOKO_DB_PORT", "5432"),
-        "OPTIONS": {"sslmode": os.getenv("BUKA_TOKO_DB_SSLMODE", "require"), "connect_timeout": 10, "prepare_threshold": None},
+        "OPTIONS": {
+            "sslmode": os.getenv("BUKA_TOKO_DB_SSLMODE", "require"),
+            "connect_timeout": 10,
+            "prepare_threshold": None,
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
+        },
         "CONN_MAX_AGE": 0,
     }
 
@@ -202,3 +219,5 @@ STORAGES = {
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 SUPABASE_NSA_BUCKET = os.getenv("SUPABASE_NSA_BUCKET", "nsa-reports-artifacts")
+SUPABASE_WAR_ROOM_PHOTOS_BUCKET = os.getenv("SUPABASE_WAR_ROOM_PHOTOS_BUCKET", "war-room-photos")
+SUPABASE_WAR_ROOM_REPORTS_BUCKET = os.getenv("SUPABASE_WAR_ROOM_REPORTS_BUCKET", "war-room-reports")
