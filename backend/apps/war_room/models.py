@@ -7,6 +7,7 @@ class WarRoomPublishSession(models.Model):
     periode_spd_monthly = models.DateField()
     periode_pnl = models.DateField()
     published_by_nik = models.BigIntegerField(db_index=True)
+    is_active = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

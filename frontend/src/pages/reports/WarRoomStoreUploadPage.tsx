@@ -1,10 +1,13 @@
+import { fmtAccounting as fmtNum } from '../../utils/formatters';
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ImagePlus, Save } from 'lucide-react';
+import { ArrowLeft, ImagePlus, Upload } from 'lucide-react';
 import apiClient from '../../api/client';
 
 interface StoreDetail {
   id: number;
+  publish_date?: string;
+  region?: string;
   cabang: string;
   kdtk: string;
   nama_toko: string;
@@ -12,18 +15,14 @@ interface StoreDetail {
   spdrab: number | null;
   spd: number | null;
   pnl: number | null;
+  status?: string;
   evaluasi: string;
-  nama_kompetitor: string;
-  jarak_kompetitor_m: number | null;
-  est_spd_kompetitor: number | null;
   foto_toko_path: string;
   foto_kompetitor_path: string;
+  foto_toko_url?: string | null;
+  foto_kompetitor_url?: string | null;
 }
 
-const fmtNum = (val: number | null | undefined) => {
-  if (val === null || val === undefined) return '-';
-  return Math.round(val).toLocaleString('id-ID');
-};
 
 export const WarRoomStoreUploadPage: React.FC = () => {
   const { storeId } = useParams();
@@ -31,11 +30,12 @@ export const WarRoomStoreUploadPage: React.FC = () => {
 
   const [store, setStore] = useState<StoreDetail | null>(null);
   const [evaluasi, setEvaluasi] = useState('');
-  const [namaKompetitor, setNamaKompetitor] = useState('');
-  const [jarakM, setJarakM] = useState('');
-  const [estSpd, setEstSpd] = useState('');
+
   const [fotoToko, setFotoToko] = useState<File | null>(null);
+  const [fotoTokoPreview, setFotoTokoPreview] = useState<string | null>(null);
+
   const [fotoKompetitor, setFotoKompetitor] = useState<File | null>(null);
+  const [fotoKompetitorPreview, setFotoKompetitorPreview] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -44,33 +44,44 @@ export const WarRoomStoreUploadPage: React.FC = () => {
   useEffect(() => {
     const loadStore = async () => {
       try {
-        const { data } = await apiClient.get('/war-room/active-stores/');
-        const found = (data.stores || []).find((s: StoreDetail) => String(s.id) === String(storeId));
-        if (found) {
-          setStore(found);
-          setEvaluasi(found.evaluasi || '');
-          setNamaKompetitor(found.nama_kompetitor || '');
-          setJarakM(found.jarak_kompetitor_m != null ? String(found.jarak_kompetitor_m) : '');
-          setEstSpd(found.est_spd_kompetitor != null ? String(found.est_spd_kompetitor) : '');
-        }
+        const { data } = await apiClient.get<StoreDetail>(`/war-room/stores/${storeId}/`);
+        setStore(data);
+        setEvaluasi(data.evaluasi || '');
+        if (data.foto_toko_url) setFotoTokoPreview(data.foto_toko_url);
+        if (data.foto_kompetitor_url) setFotoKompetitorPreview(data.foto_kompetitor_url);
+      } catch {
+        setStore(null);
       } finally {
         setLoading(false);
       }
     };
-    loadStore();
+    if (storeId) loadStore();
   }, [storeId]);
+
+  const handleFileChange = (
+    file: File | null,
+    setFile: React.Dispatch<React.SetStateAction<File | null>>,
+    setPreview: React.Dispatch<React.SetStateAction<string | null>>
+  ) => {
+    setFile(file);
+    if (file) {
+      setPreview(URL.createObjectURL(file));
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!storeId) return;
+    if (!fotoToko && !store?.foto_toko_path) {
+      setErrorMsg('Foto Toko wajib diunggah sebelum menyimpan.');
+      return;
+    }
+
     setSaving(true);
     setErrorMsg(null);
     try {
       const formData = new FormData();
       formData.append('evaluasi', evaluasi);
-      formData.append('nama_kompetitor', namaKompetitor);
-      if (jarakM) formData.append('jarak_kompetitor_m', jarakM);
-      if (estSpd) formData.append('est_spd_kompetitor', estSpd);
       if (fotoToko) formData.append('foto_toko', fotoToko);
       if (fotoKompetitor) formData.append('foto_kompetitor', fotoKompetitor);
 
@@ -78,21 +89,28 @@ export const WarRoomStoreUploadPage: React.FC = () => {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       navigate('/reports/war-room/stores');
-    } catch {
-      setErrorMsg('Gagal menyimpan data War Room toko. Periksa kembali isian Anda.');
+    } catch (err: any) {
+      setErrorMsg(
+        err?.response?.data?.detail ||
+          'Gagal menyimpan data War Room toko. Periksa kembali isian Anda.'
+      );
     } finally {
       setSaving(false);
     }
   };
 
   if (loading) {
-    return <div className="p-8 text-center text-xs text-slate-500">Memuat detail toko...</div>;
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+        Memuat detail toko...
+      </div>
+    );
   }
 
   if (!store) {
     return (
       <div className="bg-white rounded-xl border border-slate-200 p-6 text-center space-y-3">
-        <p className="text-sm font-bold text-slate-800">Toko tidak ditemukan pada sesi aktif.</p>
+        <p className="text-sm font-bold text-slate-800">Toko tidak ditemukan.</p>
         <button
           type="button"
           onClick={() => navigate('/reports/war-room/stores')}
@@ -106,11 +124,12 @@ export const WarRoomStoreUploadPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      {/* Header */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 md:p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-extrabold text-slate-900">Upload Data War Room Store</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Unggah foto toko, foto kompetitor (opsional), serta penjelasan dan action plan cabang.
+            Unggah Foto Toko, Foto Kompetitor (opsional), serta penjelasan dan action plan cabang.
           </p>
         </div>
         <button
@@ -123,119 +142,128 @@ export const WarRoomStoreUploadPage: React.FC = () => {
         </button>
       </div>
 
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+          {errorMsg}
+        </div>
+      )}
+
       {/* Store Preview */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 md:p-5 shadow-xs">
-        <h2 className="text-xs font-bold uppercase text-slate-500 mb-3">Store Preview</h2>
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-          <div className="bg-slate-50 rounded-lg p-3 border border-slate-200">
-            <div className="text-[10px] font-bold text-slate-500">KDTK / NAMA TOKO</div>
-            <div className="font-bold text-slate-900 mt-0.5">{store.kdtk} — {store.nama_toko}</div>
+        <h2 className="text-sm font-bold text-slate-800 mb-3">Store Preview</h2>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+            <p className="text-[10px] font-bold text-slate-500 uppercase">Cabang</p>
+            <p className="font-bold text-slate-900 mt-0.5">{store.cabang}</p>
           </div>
-          <div className="bg-slate-50 rounded-lg p-3 border border-slate-200">
-            <div className="text-[10px] font-bold text-slate-500">CABANG / TGL GO</div>
-            <div className="font-bold text-slate-900 mt-0.5">{store.cabang} • {store.tgl_go || '-'}</div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+            <p className="text-[10px] font-bold text-slate-500 uppercase">KDTK</p>
+            <p className="font-bold text-brand-blue mt-0.5">{store.kdtk}</p>
           </div>
-          <div className="bg-slate-50 rounded-lg p-3 border border-slate-200">
-            <div className="text-[10px] font-bold text-slate-500">SPDRAB</div>
-            <div className="font-bold text-slate-900 mt-0.5">Rp {fmtNum(store.spdrab)}</div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 col-span-2">
+            <p className="text-[10px] font-bold text-slate-500 uppercase">Nama Toko</p>
+            <p className="font-bold text-slate-900 mt-0.5">{store.nama_toko}</p>
           </div>
-          <div className="bg-slate-50 rounded-lg p-3 border border-slate-200">
-            <div className="text-[10px] font-bold text-slate-500">SPD PERIODE</div>
-            <div className="font-bold text-slate-900 mt-0.5">Rp {fmtNum(store.spd)}</div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+            <p className="text-[10px] font-bold text-slate-500 uppercase">TGL GO</p>
+            <p className="font-semibold text-slate-700 mt-0.5">{store.tgl_go || '-'}</p>
           </div>
-          <div className="bg-red-50 rounded-lg p-3 border border-red-200">
-            <div className="text-[10px] font-bold text-red-700">PNL PERIODE</div>
-            <div className={`font-bold mt-0.5 ${(store.pnl ?? 0) < 0 ? 'text-red-700' : 'text-emerald-700'}`}>
-              Rp {fmtNum(store.pnl)}
-            </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+            <p className="text-[10px] font-bold text-slate-500 uppercase">SPDRAB</p>
+            <p className="font-bold tabular-nums text-slate-900 mt-0.5">{fmtNum(store.spdrab)}</p>
+          </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+            <p className="text-[10px] font-bold text-slate-500 uppercase">SPD</p>
+            <p className="font-bold tabular-nums text-slate-900 mt-0.5">{fmtNum(store.spd)}</p>
+          </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+            <p className="text-[10px] font-bold text-slate-500 uppercase">PNL</p>
+            <p
+              className={`font-bold tabular-nums mt-0.5 ${
+                (store.pnl ?? 0) < 0 ? 'text-red-600' : 'text-emerald-700'
+              }`}
+            >
+              {fmtNum(store.pnl)}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* Form Input */}
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 p-4 md:p-5 shadow-xs space-y-4">
-        {errorMsg && (
-          <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-semibold">
-            {errorMsg}
-          </div>
-        )}
+      {/* Form Input Toko */}
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white rounded-xl border border-slate-200 p-4 md:p-5 shadow-xs space-y-4"
+      >
+        <h2 className="text-sm font-bold text-slate-800">Input Data Toko</h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="border-2 border-dashed border-brand-blue/50 bg-blue-50/40 rounded-xl p-4 space-y-2">
-            <label className="flex items-center gap-2 text-xs font-bold text-brand-blue">
-              <ImagePlus className="w-4 h-4" />
-              Foto Toko (Tampak Depan)
-            </label>
+          {/* Foto Kompetitor (Kiri - Opsional) */}
+          <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 hover:border-brand-blue p-4 cursor-pointer transition min-h-[200px] bg-slate-50/50">
             <input
               type="file"
               accept="image/*"
-              onChange={(e) => setFotoToko(e.target.files?.[0] || null)}
-              className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-brand-blue file:text-white hover:file:bg-blue-700 cursor-pointer"
+              className="hidden"
+              onChange={(e) =>
+                handleFileChange(
+                  e.target.files?.[0] || null,
+                  setFotoKompetitor,
+                  setFotoKompetitorPreview
+                )
+              }
             />
-            {store.foto_toko_path && (
-              <p className="text-[11px] text-slate-500">Tersimpan: {store.foto_toko_path}</p>
+            {fotoKompetitorPreview ? (
+              <img
+                src={fotoKompetitorPreview}
+                alt="Preview Foto Kompetitor"
+                className="max-h-48 rounded-lg object-contain"
+              />
+            ) : (
+              <div className="text-center space-y-1.5 text-slate-500">
+                <ImagePlus className="w-7 h-7 mx-auto text-slate-400" />
+                <p className="text-xs font-bold text-slate-700">Upload Foto Kompetitor (Opsional)</p>
+                <p className="text-[11px]">Biarkan kosong jika tidak ada kompetitor</p>
+              </div>
             )}
-          </div>
+          </label>
 
-          <div className="border-2 border-dashed border-slate-300 bg-slate-50 rounded-xl p-4 space-y-2">
-            <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
-              <ImagePlus className="w-4 h-4" />
-              Foto Kompetitor (Opsional)
-            </label>
+          {/* Foto Toko (Kanan - Wajib) */}
+          <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 hover:border-brand-blue p-4 cursor-pointer transition min-h-[200px] bg-slate-50/50">
             <input
               type="file"
               accept="image/*"
-              onChange={(e) => setFotoKompetitor(e.target.files?.[0] || null)}
-              className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-700 file:text-white hover:file:bg-slate-800 cursor-pointer"
+              className="hidden"
+              onChange={(e) =>
+                handleFileChange(e.target.files?.[0] || null, setFotoToko, setFotoTokoPreview)
+              }
             />
-            {store.foto_kompetitor_path && (
-              <p className="text-[11px] text-slate-500">Tersimpan: {store.foto_kompetitor_path}</p>
+            {fotoTokoPreview ? (
+              <img
+                src={fotoTokoPreview}
+                alt="Preview Foto Toko"
+                className="max-h-48 rounded-lg object-contain"
+              />
+            ) : (
+              <div className="text-center space-y-1.5 text-slate-500">
+                <ImagePlus className="w-7 h-7 mx-auto text-brand-blue" />
+                <p className="text-xs font-bold text-slate-700">
+                  Upload Foto Toko <span className="text-red-500">*</span>
+                </p>
+                <p className="text-[11px]">Format JPG/PNG, otomatis dikompres sistem</p>
+              </div>
             )}
-          </div>
+          </label>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Nama Kompetitor</label>
-            <input
-              type="text"
-              value={namaKompetitor}
-              onChange={(e) => setNamaKompetitor(e.target.value)}
-              placeholder="Contoh: Alfamart / Grosir Sembako"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-brand-blue focus:outline-hidden"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Jarak Kompetitor (m)</label>
-            <input
-              type="number"
-              value={jarakM}
-              onChange={(e) => setJarakM(e.target.value)}
-              placeholder="Contoh: 120"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-brand-blue focus:outline-hidden"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Est. SPD Kompetitor</label>
-            <input
-              type="number"
-              value={estSpd}
-              onChange={(e) => setEstSpd(e.target.value)}
-              placeholder="Contoh: 15000000"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-brand-blue focus:outline-hidden"
-            />
-          </div>
-        </div>
-
+        {/* Penjelasan & Action Plan */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
-            Penjelasan & Action Plan
+          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+            Penjelasan &amp; Action Plan
           </label>
           <textarea
-            rows={4}
+            rows={5}
             value={evaluasi}
             onChange={(e) => setEvaluasi(e.target.value)}
-            placeholder="Tuliskan analisa penyebab performa toko dan rencana action plan cabang..."
+            placeholder="Tuliskan penjelasan kondisi toko dan action plan perbaikan..."
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-brand-blue focus:outline-hidden"
           />
         </div>
@@ -244,10 +272,10 @@ export const WarRoomStoreUploadPage: React.FC = () => {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-blue text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-brand-blue text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
           >
-            <Save className="w-4 h-4" />
-            {saving ? 'Menyimpan...' : 'Upload & Simpan (Set DONE)'}
+            <Upload className="w-3.5 h-3.5" />
+            {saving ? 'Mengunggah...' : 'Upload'}
           </button>
         </div>
       </form>

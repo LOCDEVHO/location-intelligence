@@ -99,7 +99,15 @@ DATABASES = {
         "PASSWORD": os.getenv("MASTER_TOKO_DB_PASS"),
         "HOST": os.getenv("MASTER_TOKO_DB_HOST"),
         "PORT": os.getenv("MASTER_TOKO_DB_PORT", "5432"),
-        "OPTIONS": {"sslmode": os.getenv("MASTER_TOKO_DB_SSLMODE", "require"), "connect_timeout": 10, "prepare_threshold": None},
+        "OPTIONS": {
+            "sslmode": os.getenv("MASTER_TOKO_DB_SSLMODE", "require"),
+            "connect_timeout": 10,
+            "prepare_threshold": None,
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
+        },
         "CONN_MAX_AGE": 0,
     },
 }
@@ -113,7 +121,15 @@ if os.getenv("BUKA_TOKO_DB_PASS") and not os.getenv("BUKA_TOKO_DB_PASS").startsw
         "PASSWORD": os.getenv("BUKA_TOKO_DB_PASS"),
         "HOST": os.getenv("BUKA_TOKO_DB_HOST"),
         "PORT": os.getenv("BUKA_TOKO_DB_PORT", "5432"),
-        "OPTIONS": {"sslmode": os.getenv("BUKA_TOKO_DB_SSLMODE", "require"), "connect_timeout": 10, "prepare_threshold": None},
+        "OPTIONS": {
+            "sslmode": os.getenv("BUKA_TOKO_DB_SSLMODE", "require"),
+            "connect_timeout": 10,
+            "prepare_threshold": None,
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
+        },
         "CONN_MAX_AGE": 0,
     }
 

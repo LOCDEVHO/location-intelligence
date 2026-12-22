@@ -64,6 +64,24 @@ apiClient.interceptors.response.use(
       }
     }
 
+    // 1b. Auto-retry 1x khusus request GET saat cold-start timeout / HTTP >= 500
+    const isGet = (originalRequest?.method || '').toLowerCase() === 'get';
+    const isTransientServerOrTimeout =
+      (typeof status === 'number' && status >= 500) ||
+      (!error.response && error.code === 'ECONNABORTED');
+
+    if (
+      originalRequest &&
+      isGet &&
+      isTransientServerOrTimeout &&
+      !originalRequest._retriedOnce &&
+      !originalRequest.url?.includes('/auth/login/')
+    ) {
+      originalRequest._retriedOnce = true;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return apiClient.request(originalRequest);
+    }
+
     // 2. Penanganan HTTP >= 500 (500, 502, 503, 504 Gateway Timeout) atau Network Timeout
     const isServerOrGatewayError =
       (typeof status === 'number' && status >= 500) ||

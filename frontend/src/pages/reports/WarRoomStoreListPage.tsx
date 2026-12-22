@@ -1,7 +1,9 @@
+import { fmtAccounting as fmtNum } from '../../utils/formatters';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, ClipboardList, Info, Upload } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Info, Trash2, Upload } from 'lucide-react';
 import apiClient from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 
 interface ActiveSession {
   id: number;
@@ -23,13 +25,12 @@ interface WarRoomStoreItem {
   status: 'NOT_SUBMITTED' | 'SUBMITTED';
 }
 
-const fmtNum = (val: number | null | undefined) => {
-  if (val === null || val === undefined) return '-';
-  return Math.round(val).toLocaleString('id-ID');
-};
 
 export const WarRoomStoreListPage: React.FC = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isSuperadmin = Boolean(user?.is_superadmin);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [stores, setStores] = useState<WarRoomStoreItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,6 +47,24 @@ export const WarRoomStoreListPage: React.FC = () => {
     };
     fetchActive();
   }, []);
+
+
+  const handleDeleteStore = async (store: WarRoomStoreItem) => {
+    const ok = window.confirm(
+      `Hapus toko ${store.kdtk} - ${store.nama_toko} dari daftar War Room ini?`
+    );
+    if (!ok) return;
+
+    setDeletingId(store.id);
+    try {
+      await apiClient.delete(`/war-room/stores/${store.id}/`);
+      setStores((prev) => prev.filter((item) => item.id !== store.id));
+    } catch {
+      window.alert('Gagal menghapus toko dari sesi War Room.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -130,26 +149,36 @@ export const WarRoomStoreListPage: React.FC = () => {
                     >
                       {fmtNum(s.pnl)}
                     </td>
-                    <td className="px-3 py-2 text-center">
-                      {s.status === 'SUBMITTED' ? (
+                    <td className="px-3 py-2 text-center whitespace-nowrap">
+                      <div className="inline-flex items-center justify-center gap-1.5">
                         <button
                           type="button"
+                          title={s.status === 'SUBMITTED' ? 'Sudah diupload (Edit)' : 'Upload Data'}
                           onClick={() => navigate(`/reports/war-room/stores/${s.id}/upload`)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-500 text-emerald-700 text-[11px] font-bold hover:bg-emerald-50 cursor-pointer"
+                          className={`inline-flex items-center justify-center p-1.5 rounded-lg transition cursor-pointer ${
+                            s.status === 'SUBMITTED'
+                              ? 'border border-emerald-500 text-emerald-700 hover:bg-emerald-50'
+                              : 'bg-brand-blue text-white hover:bg-blue-700'
+                          }`}
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          DONE (Edit)
+                          {s.status === 'SUBMITTED' ? (
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          ) : (
+                            <Upload className="w-3.5 h-3.5" />
+                          )}
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/reports/war-room/stores/${s.id}/upload`)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-blue text-white text-[11px] font-bold hover:bg-blue-700 cursor-pointer"
-                        >
-                          <Upload className="w-3.5 h-3.5" />
-                          Upload
-                        </button>
-                      )}
+                        {isSuperadmin && (
+                          <button
+                            type="button"
+                            title="Hapus Toko"
+                            disabled={deletingId === s.id}
+                            onClick={() => handleDeleteStore(s)}
+                            className="inline-flex items-center justify-center p-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

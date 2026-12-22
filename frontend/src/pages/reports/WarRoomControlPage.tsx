@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, Filter, Layers, Search, Send } from 'lucide-react';
+import { fmtAccounting as fmtNum } from '../../utils/formatters';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Calendar, CheckCircle2, Filter, Layers, Power, Search, Send, Trash2 } from 'lucide-react';
 import apiClient from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 
 interface CandidateStore {
   cabang: string;
@@ -27,15 +29,20 @@ interface WarRoomSession {
   region: string;
   periode_spd_monthly: string;
   periode_pnl: string;
+  is_active: boolean;
   branches: SessionBranch[];
 }
 
-const fmtNum = (val: number | null | undefined) => {
-  if (val === null || val === undefined) return '-';
-  return Math.round(val).toLocaleString('id-ID');
+
+const fmtPct = (spd: number, spdrab: number) => {
+  if (!spdrab || spdrab === 0) return '-';
+  return `${((spd / spdrab) * 100).toFixed(2)}%`;
 };
 
 export const WarRoomControlPage: React.FC = () => {
+  const { user } = useAuth();
+  const isSuperadmin = Boolean(user?.is_superadmin);
+  const [busySessionId, setBusySessionId] = useState<number | null>(null);
   const [regions, setRegions] = useState<string[]>([]);
   const [spdOptions, setSpdOptions] = useState<string[]>([]);
   const [pnlOptions, setPnlOptions] = useState<string[]>([]);
@@ -47,6 +54,7 @@ export const WarRoomControlPage: React.FC = () => {
 
   const [candidates, setCandidates] = useState<CandidateStore[]>([]);
   const [selectedKdtks, setSelectedKdtks] = useState<string[]>([]);
+  const [branchFilter, setBranchFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
 
   const [sessions, setSessions] = useState<WarRoomSession[]>([]);
@@ -90,6 +98,7 @@ export const WarRoomControlPage: React.FC = () => {
         },
       });
       setCandidates(data.results || []);
+      setBranchFilter('ALL');
       setSelectedKdtks([]);
     } catch {
       setBanner({ type: 'error', text: 'Gagal memuat kandidat toko.' });
@@ -132,15 +141,86 @@ export const WarRoomControlPage: React.FC = () => {
     }
   };
 
-  const filteredCandidates = candidates.filter((c) => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      c.kdtk.toLowerCase().includes(q) ||
-      c.nama_toko.toLowerCase().includes(q) ||
-      c.cabang.toLowerCase().includes(q)
+
+  const handleToggleActive = async (session: WarRoomSession) => {
+    setBusySessionId(session.id);
+    setBanner(null);
+    try {
+      const nextState = !session.is_active;
+      const { data } = await apiClient.patch(`/war-room/sessions/${session.id}/`, {
+        is_active: nextState,
+      });
+      setSessions((prev) =>
+        prev.map((s) => (s.id === session.id ? { ...s, is_active: data.is_active } : s))
+      );
+      setBanner({
+        type: 'success',
+        text:
+          data.detail ||
+          `Sesi ${session.region} (${session.publish_date}) ${
+            data.is_active ? 'diaktifkan' : 'dinonaktifkan'
+          }.`,
+      });
+    } catch (err: any) {
+      setBanner({
+        type: 'error',
+        text: err?.response?.data?.detail || 'Gagal mengubah status aktif sesi War Room.',
+      });
+    } finally {
+      setBusySessionId(null);
+    }
+  };
+
+  const handleDeleteSession = async (session: WarRoomSession) => {
+    const ok = window.confirm(
+      `Hapus permanen sesi War Room ${session.region} (${session.publish_date})?`
     );
-  });
+    if (!ok) return;
+
+    setBusySessionId(session.id);
+    setBanner(null);
+    try {
+      const { data } = await apiClient.delete(`/war-room/sessions/${session.id}/`);
+      setSessions((prev) => prev.filter((s) => s.id !== session.id));
+      setBanner({
+        type: 'success',
+        text: data.detail || `Sesi ${session.region} (${session.publish_date}) berhasil dihapus.`,
+      });
+    } catch (err: any) {
+      setBanner({
+        type: 'error',
+        text: err?.response?.data?.detail || 'Gagal menghapus sesi War Room.',
+      });
+    } finally {
+      setBusySessionId(null);
+    }
+  };
+
+  // Opsi dropdown cabang hanya dari region yang sedang dimuat
+  const branchOptions = useMemo(() => {
+    const unique = Array.from(new Set(candidates.map((c) => c.cabang).filter(Boolean)));
+    return unique.sort((a, b) => a.localeCompare(b));
+  }, [candidates]);
+
+  // Filter berdasarkan Cabang & Search, lalu sort by PNL ascending (null di paling bawah)
+  const filteredAndSortedCandidates = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return candidates
+      .filter((c) => {
+        if (branchFilter !== 'ALL' && c.cabang !== branchFilter) return false;
+        if (!q) return true;
+        return (
+          c.kdtk.toLowerCase().includes(q) ||
+          c.nama_toko.toLowerCase().includes(q) ||
+          c.cabang.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const pnlA = a.pnl === null || a.pnl === undefined ? Number.POSITIVE_INFINITY : a.pnl;
+        const pnlB = b.pnl === null || b.pnl === undefined ? Number.POSITIVE_INFINITY : b.pnl;
+        return pnlA - pnlB;
+      });
+  }, [candidates, branchFilter, searchTerm]);
 
   return (
     <div className="space-y-5">
@@ -173,11 +253,11 @@ export const WarRoomControlPage: React.FC = () => {
         </div>
       )}
 
-      {/* Section Set Up */}
+      {/* Set Up Session */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 md:p-5 shadow-xs space-y-4">
         <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
           <Filter className="w-4 h-4 text-brand-blue" />
-          <span>Section Set Up</span>
+          <span>Set Up Session</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
@@ -236,18 +316,33 @@ export const WarRoomControlPage: React.FC = () => {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-blue text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
           >
             <Calendar className="w-3.5 h-3.5" />
-            {loadingCandidates ? 'Memuat...' : 'Set & Muat Kandidat Toko'}
+            {loadingCandidates ? 'Memuat...' : 'Set Session'}
           </button>
         </div>
       </div>
 
-      {/* Table Kandidat Toko */}
+      {/* Table War Room Store List */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 md:p-5 shadow-xs space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <h2 className="text-sm font-bold text-slate-800">
             Table War Room Store List ({selectedKdtks.length} dipilih)
           </h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Filter Dropdown Cabang */}
+            <select
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              disabled={branchOptions.length === 0}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white focus:border-brand-blue focus:outline-hidden disabled:bg-slate-50 disabled:text-slate-400"
+            >
+              <option value="ALL">Semua Cabang ({branchOptions.length})</option>
+              {branchOptions.map((cab) => (
+                <option key={cab} value={cab}>
+                  {cab}
+                </option>
+              ))}
+            </select>
+
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
@@ -280,20 +375,23 @@ export const WarRoomControlPage: React.FC = () => {
                 <th className="px-3 py-2 font-bold">TGL GO</th>
                 <th className="px-3 py-2 font-bold text-right">SPDRAB</th>
                 <th className="px-3 py-2 font-bold text-right">SPD</th>
+                <th className="px-3 py-2 font-bold text-right">%Perf</th>
+                <th className="px-3 py-2 font-bold text-right">DEV</th>
                 <th className="px-3 py-2 font-bold text-right">PNL</th>
                 <th className="px-3 py-2 font-bold text-center">PICK</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredCandidates.length === 0 ? (
+              {filteredAndSortedCandidates.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-3 py-6 text-center text-slate-400">
-                    Klik "Set & Muat Kandidat Toko" untuk menampilkan daftar toko.
+                  <td colSpan={10} className="px-3 py-6 text-center text-slate-400">
+                    Klik "Set Session" untuk menampilkan daftar toko.
                   </td>
                 </tr>
               ) : (
-                filteredCandidates.slice(0, 200).map((c) => {
+                filteredAndSortedCandidates.slice(0, 200).map((c) => {
                   const checked = selectedKdtks.includes(c.kdtk);
+                  const dev = (c.spd ?? 0) - (c.spdrab ?? 0);
                   return (
                     <tr
                       key={c.kdtk}
@@ -306,6 +404,16 @@ export const WarRoomControlPage: React.FC = () => {
                       <td className="px-3 py-2 text-slate-500">{c.tgl_go || '-'}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmtNum(c.spdrab)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmtNum(c.spd)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-semibold">
+                        {fmtPct(c.spd, c.spdrab)}
+                      </td>
+                      <td
+                        className={`px-3 py-2 text-right tabular-nums font-semibold ${
+                          dev < 0 ? 'text-red-600' : 'text-emerald-700'
+                        }`}
+                      >
+                        {fmtNum(dev)}
+                      </td>
                       <td
                         className={`px-3 py-2 text-right tabular-nums font-semibold ${
                           (c.pnl ?? 0) < 0 ? 'text-red-600' : 'text-emerald-700'
@@ -345,12 +453,14 @@ export const WarRoomControlPage: React.FC = () => {
                 <th className="px-3 py-2 font-bold">PERIODE SPD</th>
                 <th className="px-3 py-2 font-bold">PERIODE PNL</th>
                 <th className="px-3 py-2 font-bold">CABANG</th>
+                <th className="px-3 py-2 font-bold text-center">STATUS</th>
+                {isSuperadmin && <th className="px-3 py-2 font-bold text-center">AKSI</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {sessions.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-3 py-5 text-center text-slate-400">
+                  <td colSpan={isSuperadmin ? 7 : 6} className="px-3 py-5 text-center text-slate-400">
                     Belum ada sesi War Room yang dipublikasikan.
                   </td>
                 </tr>
@@ -368,6 +478,47 @@ export const WarRoomControlPage: React.FC = () => {
                     <td className="px-3 py-2 text-slate-600">
                       {s.branches.map((b) => b.cabang).join(', ')}
                     </td>
+                    <td className="px-3 py-2 text-center">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          s.is_active
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {s.is_active ? 'ACTIVE' : 'INACTIVE'}
+                      </span>
+                    </td>
+                    {isSuperadmin && (
+                      <td className="px-3 py-2 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busySessionId === s.id}
+                            onClick={() => handleToggleActive(s)}
+                            title={s.is_active ? 'Nonaktifkan Sesi' : 'Aktifkan Sesi'}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer disabled:opacity-50 ${
+                              s.is_active
+                                ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                            }`}
+                          >
+                            <Power className="w-3 h-3" />
+                            {s.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busySessionId === s.id}
+                            onClick={() => handleDeleteSession(s)}
+                            title="Hapus Sesi"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Hapus
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

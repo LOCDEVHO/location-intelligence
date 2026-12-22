@@ -20,6 +20,7 @@ from apps.war_room.services.war_room_exports import (
     export_war_room_branch_pdf,
     export_war_room_branch_xlsx,
 )
+from apps.war_room.services.war_room_storage import create_signed_photo_url
 from apps.war_room.services.war_room_service import (
     get_active_stores_for_user,
     get_candidate_stores,
@@ -90,6 +91,7 @@ class WarRoomSessionListPublishAPIView(APIView):
                     "periode_spd_monthly": s.periode_spd_monthly.strftime("%Y-%m-%d"),
                     "periode_pnl": s.periode_pnl.strftime("%Y-%m-%d"),
                     "published_by_nik": s.published_by_nik,
+                    "is_active": s.is_active,
                     "branches": branches,
                 }
             )
@@ -117,11 +119,122 @@ class WarRoomSessionListPublishAPIView(APIView):
         )
 
 
+class IsSuperadminOnly(permissions.BasePermission):
+    message = "Hanya SUPERADMIN yang dapat mengubah status aktif atau menghapus sesi War Room."
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(
+            user
+            and user.is_authenticated
+            and (
+                getattr(user, "is_superadmin", False)
+                or getattr(user, "role", None) == "SUPERADMIN"
+            )
+        )
+
+
+class WarRoomSessionDetailAPIView(APIView):
+    permission_classes = [IsSuperadminOnly]
+
+    def patch(self, request, session_id: int):
+        session = get_object_or_404(
+            WarRoomPublishSession.objects.using("master_toko_db"),
+            pk=session_id,
+        )
+        if "is_active" in request.data:
+            raw_val = request.data.get("is_active")
+            if isinstance(raw_val, bool):
+                new_state = raw_val
+            elif isinstance(raw_val, str) and raw_val.strip().lower() in ("true", "1", "yes"):
+                new_state = True
+            elif isinstance(raw_val, str) and raw_val.strip().lower() in ("false", "0", "no"):
+                new_state = False
+            else:
+                return Response(
+                    {"detail": "Nilai is_active harus boolean (true/false)."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            new_state = not session.is_active
+
+        session.is_active = new_state
+        session.save(using="master_toko_db", update_fields=["is_active"])
+        return Response(
+            {
+                "id": session.id,
+                "is_active": session.is_active,
+                "detail": f"Sesi War Room #{session.id} {'diaktifkan' if session.is_active else 'dinonaktifkan'}.",
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def delete(self, request, session_id: int):
+        session = get_object_or_404(
+            WarRoomPublishSession.objects.using("master_toko_db"),
+            pk=session_id,
+        )
+        sid = session.id
+        session.delete(using="master_toko_db")
+        return Response(
+            {"id": sid, "detail": f"Sesi War Room #{sid} berhasil dihapus."},
+            status=status.HTTP_200_OK,
+        )
+
+
 class WarRoomActiveStoresAPIView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
         return Response(get_active_stores_for_user(request.user))
+
+
+class WarRoomStoreDetailAPIView(APIView):
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [permissions.IsAuthenticated()]
+        return [IsSuperadminOnly()]
+
+    def get(self, request, store_id: int):
+        store = get_object_or_404(
+            WarRoomStore.objects.using("master_toko_db").select_related("branch_session__session"),
+            pk=store_id,
+        )
+        bs = store.branch_session
+        sess = bs.session
+        return Response(
+            {
+                "id": store.id,
+                "publish_date": sess.publish_date.strftime("%Y-%m-%d"),
+                "region": sess.region,
+                "cabang": bs.cabang,
+                "kdtk": store.kdtk,
+                "nama_toko": store.nama_toko,
+                "tgl_go": store.tgl_go.strftime("%Y-%m-%d") if store.tgl_go else None,
+                "spdrab": float(store.spdrab) if store.spdrab is not None else None,
+                "spd": float(store.spd) if store.spd is not None else None,
+                "pnl": float(store.pnl) if store.pnl is not None else None,
+                "status": store.status,
+                "evaluasi": store.evaluasi or "",
+                "foto_toko_path": store.foto_toko_path or "",
+                "foto_kompetitor_path": store.foto_kompetitor_path or "",
+                "foto_toko_url": create_signed_photo_url(store.foto_toko_path),
+                "foto_kompetitor_url": create_signed_photo_url(store.foto_kompetitor_path),
+            }
+        )
+
+    def delete(self, request, store_id: int):
+        store = get_object_or_404(
+            WarRoomStore.objects.using("master_toko_db"),
+            pk=store_id,
+        )
+        sid = store.id
+        kdtk = store.kdtk
+        store.delete(using="master_toko_db")
+        return Response(
+            {"id": sid, "kdtk": kdtk, "detail": f"Toko {kdtk} berhasil dihapus dari sesi War Room."},
+            status=status.HTTP_200_OK,
+        )
 
 
 class WarRoomStoreSubmitAPIView(APIView):

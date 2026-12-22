@@ -1,3 +1,4 @@
+from apps.war_room.services.war_room_storage import upload_war_room_photo
 import io
 from datetime import date
 from decimal import Decimal
@@ -20,28 +21,6 @@ from apps.war_room.models import (
     WarRoomStore,
 )
 
-
-def _compress_image_to_jpeg(file_obj, max_width: int = 1280, quality: int = 80) -> bytes:
-    """Kompresi foto di memori (Pillow) ke JPEG max 1280px kualitas 80% (~180 KB)."""
-    img = Image.open(file_obj)
-    img = ImageOps.exif_transpose(img)
-    if img.mode in ("RGBA", "P", "LA"):
-        bg = Image.new("RGB", img.size, (255, 255, 255))
-        if img.mode == "P":
-            img = img.convert("RGBA")
-        bg.paste(img, mask=img.split()[-1] if "A" in img.mode else None)
-        img = bg
-    elif img.mode != "RGB":
-        img = img.convert("RGB")
-
-    if img.width > max_width:
-        ratio = max_width / float(img.width)
-        new_height = max(1, int(img.height * ratio))
-        img = img.resize((max_width, new_height), Image.Resampling.LANCZOS)
-
-    out = io.BytesIO()
-    img.save(out, format="JPEG", quality=quality, optimize=True)
-    return out.getvalue()
 
 
 def get_war_room_setup_options() -> dict:
@@ -290,20 +269,25 @@ def submit_war_room_store(
 ) -> WarRoomStore:
     """Simpan input cabang + kompresi & upload foto ke bucket war-room-photos."""
     session = store.branch_session.session
-    photos_bucket = getattr(settings, "SUPABASE_WAR_ROOM_PHOTOS_BUCKET", "war-room-photos")
-    prefix = f"{session.publish_date:%Y-%m-%d}/{session.region}"
+    publish_date_str = session.publish_date.strftime("%Y-%m-%d")
 
     if foto_toko_file is not None:
-        jpeg_bytes = _compress_image_to_jpeg(foto_toko_file)
-        path = f"{prefix}/{store.kdtk}_toko.jpg"
-        upload_storage_object(path, jpeg_bytes, "image/jpeg", bucket=photos_bucket)
-        store.foto_toko_path = path
+        store.foto_toko_path = upload_war_room_photo(
+            publish_date_str=publish_date_str,
+            region=session.region,
+            kdtk=store.kdtk,
+            kind="toko",
+            uploaded_file=foto_toko_file,
+        )
 
     if foto_kompetitor_file is not None:
-        jpeg_bytes = _compress_image_to_jpeg(foto_kompetitor_file)
-        path = f"{prefix}/{store.kdtk}_kompetitor.jpg"
-        upload_storage_object(path, jpeg_bytes, "image/jpeg", bucket=photos_bucket)
-        store.foto_kompetitor_path = path
+        store.foto_kompetitor_path = upload_war_room_photo(
+            publish_date_str=publish_date_str,
+            region=session.region,
+            kdtk=store.kdtk,
+            kind="kompetitor",
+            uploaded_file=foto_kompetitor_file,
+        )
 
     store.evaluasi = (evaluasi or "").strip()
     store.nama_kompetitor = (nama_kompetitor or "").strip()
