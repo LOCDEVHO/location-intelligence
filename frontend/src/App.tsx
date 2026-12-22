@@ -29,6 +29,10 @@ import { StoreOverviewPage } from './pages/master_toko/StoreOverviewPage';
 import { ControlNewStorePage } from './pages/reports/ControlNewStorePage';
 import { NewStoreReportPage } from './pages/reports/NewStoreReportPage';
 import { UnderPerformanceStoreListPage } from './pages/reports/UnderPerformanceStoreListPage';
+import { WarRoomControlPage } from './pages/reports/WarRoomControlPage';
+import { WarRoomReportsPage } from './pages/reports/WarRoomReportsPage';
+import { WarRoomStoreListPage } from './pages/reports/WarRoomStoreListPage';
+import { WarRoomStoreUploadPage } from './pages/reports/WarRoomStoreUploadPage';
 
 function AxiosNavigationBridge() {
   const navigate = useNavigate();
@@ -73,6 +77,15 @@ function NewStoreAchievementDefaultRedirect() {
     user?.is_superadmin || user?.is_admin
       ? '/reports/new-store-achievement/control'
       : '/reports/new-store-achievement/under-stores';
+  return <Navigate to={target} replace />;
+}
+
+function WarRoomDefaultRedirect() {
+  const { user } = useAuth();
+  const target =
+    user?.is_superadmin || user?.is_admin
+      ? '/reports/war-room/control'
+      : '/reports/war-room/stores';
   return <Navigate to={target} replace />;
 }
 
@@ -214,15 +227,11 @@ export function App() {
                   />
                 }
               />
-              <Route
-                path="/reports/war-room"
-                element={
-                  <UnderMaintenancePage
-                    section="REPORT"
-                    title="Report — War Room Executive"
-                  />
-                }
-              />
+              <Route path="/reports/war-room" element={<WarRoomDefaultRedirect />} />
+              <Route path="/reports/war-room/control" element={<WarRoomControlPage />} />
+              <Route path="/reports/war-room/stores" element={<WarRoomStoreListPage />} />
+              <Route path="/reports/war-room/stores/:storeId/upload" element={<WarRoomStoreUploadPage />} />
+              <Route path="/reports/war-room/reports" element={<WarRoomReportsPage />} />
               <Route
                 path="/reports/kpi"
                 element={

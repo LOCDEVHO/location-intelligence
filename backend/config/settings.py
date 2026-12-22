@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.master_toko",
     "apps.master_buka_toko",
     "apps.reports",
+    "apps.war_room",
 ]
 
 MIDDLEWARE = [
@@ -202,3 +203,5 @@ STORAGES = {
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 SUPABASE_NSA_BUCKET = os.getenv("SUPABASE_NSA_BUCKET", "nsa-reports-artifacts")
+SUPABASE_WAR_ROOM_PHOTOS_BUCKET = os.getenv("SUPABASE_WAR_ROOM_PHOTOS_BUCKET", "war-room-photos")
+SUPABASE_WAR_ROOM_REPORTS_BUCKET = os.getenv("SUPABASE_WAR_ROOM_REPORTS_BUCKET", "war-room-reports")

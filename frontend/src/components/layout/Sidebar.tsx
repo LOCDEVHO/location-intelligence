@@ -71,6 +71,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
   const isBukaTokoActive = pathname.startsWith('/buka-toko');
   const isNewStoreAchievementActive = pathname.startsWith('/reports/new-store-achievement');
+  const isWarRoomActive = pathname.startsWith('/reports/war-room');
   const isMasterTokoGroupActive = MASTER_TOKO_SUB_PATHS.some((p) => pathname.startsWith(p));
   const isMasterBukaTokoActive = pathname.startsWith('/master-buka-toko');
   const isMasterSpdActive = MASTER_SPD_SUB_PATHS.some(
@@ -85,6 +86,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     tokoBaru: isTokoBaruActive,
     bukaToko: isBukaTokoActive,
     newStoreAchievement: isNewStoreAchievementActive,
+    warRoom: isWarRoomActive,
     masterToko: isMasterTokoGroupActive,
     masterBukaToko: isMasterBukaTokoActive,
     masterSpd: isMasterSpdActive,
@@ -96,6 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
       tokoBaru: prev.tokoBaru || isTokoBaruActive,
       bukaToko: prev.bukaToko || isBukaTokoActive,
       newStoreAchievement: prev.newStoreAchievement || isNewStoreAchievementActive,
+      warRoom: prev.warRoom || isWarRoomActive,
       masterToko: prev.masterToko || isMasterTokoGroupActive,
       masterBukaToko: prev.masterBukaToko || isMasterBukaTokoActive,
       masterSpd: prev.masterSpd || isMasterSpdActive,
@@ -618,28 +621,73 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
               )}
             </div>
 
-            {canManageAdmin && (
-              <>
-                <NavLink
-                  to="/reports/war-room"
-                  onClick={onCloseMobile}
-                  title="War Room"
-                  className={directLinkClass}
-                >
-                  <ShieldAlert className="w-4 h-4 shrink-0 text-slate-500" />
+            {/* War Room (Dropdown: Control [Admin+], Store List [All], Reports [All]) */}
+            <div>
+              <button
+                type="button"
+                onClick={() => toggleGroup('warRoom')}
+                title="War Room"
+                className={`w-full flex items-center justify-between px-3 py-3 md:py-2.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  isWarRoomActive
+                    ? 'bg-brand-blue/10 text-brand-blue font-bold'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <ShieldAlert className="w-4 h-4 shrink-0 text-brand-blue" />
                   {!isCollapsed && <span className="truncate">War Room</span>}
-                </NavLink>
+                </span>
+                {!isCollapsed && (
+                  <ChevronRight
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                      openGroups.warRoom ? 'rotate-90' : ''
+                    }`}
+                  />
+                )}
+              </button>
 
-                <NavLink
-                  to="/reports/kpi"
-                  onClick={onCloseMobile}
-                  title="KPI"
-                  className={directLinkClass}
-                >
-                  <Gauge className="w-4 h-4 shrink-0 text-slate-500" />
-                  {!isCollapsed && <span className="truncate">KPI</span>}
-                </NavLink>
-              </>
+              {!isCollapsed && openGroups.warRoom && (
+                <div className="pl-8 pr-2 pt-1 space-y-1">
+                  {canManageAdmin && (
+                    <NavLink
+                      to="/reports/war-room/control"
+                      onClick={onCloseMobile}
+                      className={subLinkClass}
+                    >
+                      <FolderKanban className="w-3.5 h-3.5 shrink-0" />
+                      <span>Control War Room Store List</span>
+                    </NavLink>
+                  )}
+                  <NavLink
+                    to="/reports/war-room/stores"
+                    onClick={onCloseMobile}
+                    className={subLinkClass}
+                  >
+                    <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                    <span>War Room Store List</span>
+                  </NavLink>
+                  <NavLink
+                    to="/reports/war-room/reports"
+                    onClick={onCloseMobile}
+                    className={subLinkClass}
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                    <span>War Room Reports</span>
+                  </NavLink>
+                </div>
+              )}
+            </div>
+
+            {canManageAdmin && (
+              <NavLink
+                to="/reports/kpi"
+                onClick={onCloseMobile}
+                title="KPI"
+                className={directLinkClass}
+              >
+                <Gauge className="w-4 h-4 shrink-0 text-slate-500" />
+                {!isCollapsed && <span className="truncate">KPI</span>}
+              </NavLink>
             )}
           </div>
 
