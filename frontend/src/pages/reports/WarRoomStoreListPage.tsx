@@ -1,7 +1,7 @@
 import { fmtAccounting as fmtNum } from '../../utils/formatters';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, ClipboardList, Info, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Info, RotateCcw, Trash2, Upload } from 'lucide-react';
 import apiClient from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 
@@ -48,6 +48,17 @@ export const WarRoomStoreListPage: React.FC = () => {
     fetchActive();
   }, []);
 
+
+  const handleResetStore = async (store: WarRoomStoreItem) => {
+    if (!window.confirm(`Reset seluruh inputan upload untuk toko ${store.kdtk}?`)) return;
+    try {
+      await apiClient.post(`/war-room/stores/${store.id}/reset/`);
+      window.location.reload();
+    } catch (err) {
+      console.error('Gagal mereset toko:', err);
+      alert('Gagal mereset data toko.');
+    }
+  };
 
   const handleDeleteStore = async (store: WarRoomStoreItem) => {
     const ok = window.confirm(
@@ -168,15 +179,25 @@ export const WarRoomStoreListPage: React.FC = () => {
                           )}
                         </button>
                         {isSuperadmin && (
-                          <button
-                            type="button"
-                            title="Hapus Toko"
-                            disabled={deletingId === s.id}
-                            onClick={() => handleDeleteStore(s)}
-                            className="inline-flex items-center justify-center p-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition cursor-pointer disabled:opacity-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleResetStore(s)}
+                              title="Reset Inputan Toko"
+                              className="inline-flex items-center justify-center p-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 transition cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Hapus Toko"
+                              disabled={deletingId === s.id}
+                              onClick={() => handleDeleteStore(s)}
+                              className="inline-flex items-center justify-center p-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>

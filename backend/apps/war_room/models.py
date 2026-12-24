@@ -97,6 +97,7 @@ class WarRoomStore(models.Model):
     )
     foto_toko_path = models.CharField(max_length=255, blank=True, default="")
     evaluasi = models.TextField(blank=True, default="")
+    gps_bulan = models.PositiveIntegerField(null=True, blank=True)
     foto_kompetitor_path = models.CharField(max_length=255, blank=True, default="")
     nama_kompetitor = models.CharField(max_length=150, blank=True, default="")
     jarak_kompetitor_m = models.IntegerField(null=True, blank=True)

@@ -13,6 +13,7 @@ class WarRoomPublishRequestSerializer(serializers.Serializer):
 
 
 class WarRoomStoreSubmitSerializer(serializers.Serializer):
+    gps_bulan = serializers.IntegerField(required=False, allow_null=True, min_value=0)
     evaluasi = serializers.CharField(allow_blank=True, required=False, default="")
     nama_kompetitor = serializers.CharField(max_length=150, allow_blank=True, required=False, default="")
     jarak_kompetitor_m = serializers.IntegerField(allow_null=True, required=False)

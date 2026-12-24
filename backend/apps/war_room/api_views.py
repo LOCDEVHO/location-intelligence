@@ -1,3 +1,4 @@
+from rest_framework.permissions import IsAuthenticated
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -216,6 +217,8 @@ class WarRoomStoreDetailAPIView(APIView):
                 "pnl": float(store.pnl) if store.pnl is not None else None,
                 "status": store.status,
                 "evaluasi": store.evaluasi or "",
+                "gps_bulan": store.gps_bulan,
+                "nama_kompetitor": store.nama_kompetitor or "",
                 "foto_toko_path": store.foto_toko_path or "",
                 "foto_kompetitor_path": store.foto_kompetitor_path or "",
                 "foto_toko_url": create_signed_photo_url(store.foto_toko_path),
@@ -253,6 +256,7 @@ class WarRoomStoreSubmitAPIView(APIView):
             store=store,
             user=request.user,
             evaluasi=cd.get("evaluasi", ""),
+            gps_bulan=cd.get("gps_bulan"),
             nama_kompetitor=cd.get("nama_kompetitor", ""),
             jarak_kompetitor_m=cd.get("jarak_kompetitor_m"),
             est_spd_kompetitor=cd.get("est_spd_kompetitor"),
@@ -306,3 +310,25 @@ class WarRoomBranchExportXLSXAPIView(APIView):
         )
         resp["Content-Disposition"] = f'attachment; filename="{filename}"'
         return resp
+
+
+class WarRoomStoreResetAPIView(APIView):
+    """Reset inputan upload toko (khusus Superadmin) tanpa menghapus baris toko dari session."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, store_id: int):
+        if not (request.user.is_superuser or getattr(request.user, "role", "").upper() == "SUPERADMIN"):
+            return Response({"detail": "Hanya Superadmin yang dapat mereset data."}, status=status.HTTP_403_FORBIDDEN)
+
+        store = get_object_or_404(WarRoomStore, pk=store_id)
+        store.foto_toko_path = ""
+        store.foto_kompetitor_path = ""
+        store.nama_kompetitor = ""
+        store.jarak_kompetitor_m = None
+        store.est_spd_kompetitor = None
+        if hasattr(store, "gps_bulan"):
+            store.gps_bulan = None
+        store.evaluasi = ""
+        store.status = "PENDING"
+        store.save()
+        return Response({"detail": f"Data upload {store.kdtk} berhasil direset.", "id": store.id, "status": store.status})

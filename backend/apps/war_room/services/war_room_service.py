@@ -173,6 +173,16 @@ def publish_war_room_session(
             cab = (row[0] or "").strip().upper()
             by_branch.setdefault(cab, []).append(row)
 
+    # Pastikan semua cabang dalam region tetap dibuatkan WarRoomBranchSession
+    for cab_raw in (
+        Branch.objects.using("master_toko_db")
+        .filter(region__iexact=reg_clean)
+        .values_list("branch_id", flat=True)
+    ):
+        cab = (cab_raw or "").strip().upper()
+        if cab:
+            by_branch.setdefault(cab, [])
+
     for cab, store_rows in by_branch.items():
         branch_session = WarRoomBranchSession.objects.using("master_toko_db").create(
             session=session,
@@ -236,6 +246,7 @@ def get_active_stores_for_user(user: User) -> dict:
                 "foto_toko_path": s.foto_toko_path,
                 "foto_kompetitor_path": s.foto_kompetitor_path,
                 "evaluasi": s.evaluasi,
+                "gps_bulan": s.gps_bulan,
                 "nama_kompetitor": s.nama_kompetitor,
                 "jarak_kompetitor_m": s.jarak_kompetitor_m,
                 "est_spd_kompetitor": float(s.est_spd_kompetitor)
@@ -263,6 +274,7 @@ def submit_war_room_store(
     evaluasi: str,
     nama_kompetitor: str = "",
     jarak_kompetitor_m: int | None = None,
+    gps_bulan: int | None = None,
     est_spd_kompetitor=None,
     foto_toko_file=None,
     foto_kompetitor_file=None,
@@ -292,6 +304,8 @@ def submit_war_room_store(
     store.evaluasi = (evaluasi or "").strip()
     store.nama_kompetitor = (nama_kompetitor or "").strip()
     store.jarak_kompetitor_m = jarak_kompetitor_m
+    store.gps_bulan = gps_bulan
+    store.nama_kompetitor = nama_kompetitor
     store.est_spd_kompetitor = (
         Decimal(str(est_spd_kompetitor)) if est_spd_kompetitor not in (None, "") else None
     )
