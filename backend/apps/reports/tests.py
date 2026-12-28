@@ -43,18 +43,11 @@ class ReportsNsaEndToEndTests(TestCase):
         )
         self.client = APIClient()
 
-        # Tabel unmanaged public.branch di master_toko_db diperlukan oleh resolve_hierarchy_rows()
+        # Tabel unmanaged branch di master_toko_db (skema dibuat oleh HybridMultiDbTestRunner)
         with connections["master_toko_db"].cursor() as cursor:
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS branch (
-                    branch_id VARCHAR(20) PRIMARY KEY,
-                    branch_name VARCHAR(100),
-                    region VARCHAR(50)
-                )
-            """)
             cursor.execute("DELETE FROM branch")
             cursor.execute(
-                "INSERT INTO branch (branch_id, branch_name, region) VALUES ('BDG', 'BANDUNG', 'REG 1'), ('JKT', 'JAKARTA', 'REG 1')"
+                "INSERT INTO branch (branch_id, name, region) VALUES ('BDG', 'BANDUNG', 'REG 1'), ('JKT', 'JAKARTA', 'REG 1')"
             )
 
     def test_01_reports_models_route_to_master_toko_db(self):
@@ -334,8 +327,12 @@ class ReportsNsaEndToEndTests(TestCase):
             "RLM": "RLM01",
             "LOCAM": "LOC01",
             "cnt_over": 1,
+            "cnt_over_profit": 1,
+            "cnt_over_loss": 0,
             "pnl_over": 5000000.0,
             "cnt_under": 1,
+            "cnt_under_profit": 0,
+            "cnt_under_loss": 1,
             "pnl_under": -1500000.0,
             "cnt_total": 2,
             "pnl_total": 3500000.0,
@@ -440,7 +437,7 @@ class ReportsNsaEndToEndTests(TestCase):
             "weekly_rows": [
                 {
                     "bulan_go": "JUL 2026",
-                    "weeks": [{"over": 1, "under": 1, "pct_over": 50.0}],
+                    "weeks": [{"active": True, "over": 1, "under": 1, "total": 2, "pct_over": 50.0, "spd": 8500000.0, "dev": -1500000.0, "pct_spd": 0.85, "range": "B", "cat": "UNDER"}],
                     "tot_over": 1,
                     "tot_under": 1,
                     "tot_pct_over": 50.0,
@@ -448,7 +445,7 @@ class ReportsNsaEndToEndTests(TestCase):
             ],
             "weekly_total": {
                 "bulan_go": "TOTAL",
-                "weeks": [{"over": 1, "under": 1, "pct_over": 50.0}],
+                "weeks": [{"active": True, "over": 1, "under": 1, "total": 2, "pct_over": 50.0, "spd": 8500000.0, "dev": -1500000.0, "pct_spd": 0.85, "range": "B", "cat": "UNDER"}],
                 "tot_over": 1,
                 "tot_under": 1,
                 "tot_pct_over": 50.0,
@@ -515,6 +512,7 @@ class ReportsNsaEndToEndTests(TestCase):
                         "hist": {
                             "2026-07-01": {
                                 "spd": 8500000.0,
+                                "dev": -1500000.0,
                                 "pct": 85.0,
                                 "range": "B",
                                 "cat": "UNDER",
@@ -565,3 +563,110 @@ class ReportsNsaEndToEndTests(TestCase):
         )
         self.assertEqual(pdf_inline_resp.status_code, status.HTTP_200_OK)
         self.assertIn("inline;", pdf_inline_resp.headers.get("Content-Disposition", ""))
+
+    @patch("apps.reports.api_views.get_investment_setup_options")
+    def test_06_investment_setup_options_and_validation(self, mock_inv_setup):
+        mock_inv_setup.return_value = {
+            "periode_evaluasi_options": ["2026-11-01"],
+            "periode_spd_options": ["2026-11-01"],
+            "periode_pnl_options": ["2026-10-01"],
+        }
+
+        # Cabang ditolak (403)
+        self.client.force_authenticate(user=self.cabang_bdg)
+        resp_forbidden = self.client.get("/api/v1/reports/nsa/investment/setup-options/")
+        self.assertEqual(resp_forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Admin diizinkan (200)
+        self.client.force_authenticate(user=self.admin_user)
+        resp_ok = self.client.get("/api/v1/reports/nsa/investment/setup-options/")
+        self.assertEqual(resp_ok.status_code, status.HTTP_200_OK)
+        self.assertIn("periode_evaluasi_options", resp_ok.data)
+
+        # Payload kosong ditolak (400) oleh NsaInvestmentReportRequestSerializer
+        bad_xlsx = self.client.post(
+            "/api/v1/reports/nsa/investment/export-xlsx/",
+            {},
+            format="json",
+        )
+        self.assertEqual(bad_xlsx.status_code, status.HTTP_400_BAD_REQUEST)
+
+        bad_pdf = self.client.post(
+            "/api/v1/reports/nsa/investment/export-pdf/",
+            {},
+            format="json",
+        )
+        self.assertEqual(bad_pdf.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch("apps.reports.api_views.export_investment_pdf")
+    @patch("apps.reports.api_views.export_investment_xlsx")
+    @patch("apps.reports.api_views._collect_investment_report_data")
+    def test_07_investment_export_xlsx_and_pdf_endpoints(
+        self, mock_collect_inv, mock_export_xlsx, mock_export_pdf
+    ):
+        mock_collect_inv.return_value = {"dummy": True}
+        mock_export_xlsx.return_value = (
+            "Report_Investment_Test.xlsx",
+            b"PK\x03\x04dummy-xlsx",
+        )
+        mock_export_pdf.return_value = (
+            "Report_Investment_Test.pdf",
+            b"%PDF-1.4 dummy-pdf",
+        )
+
+        # Ambil field required dari serializer agar payload selalu sinkron
+        from apps.reports.serializers import NsaInvestmentReportRequestSerializer
+
+        ser = NsaInvestmentReportRequestSerializer()
+        sample_payload = {}
+        for fname, field in ser.fields.items():
+            if fname == "bulan_go_list":
+                sample_payload[fname] = ["2026-07-01"]
+            elif "date" in field.__class__.__name__.lower():
+                sample_payload[fname] = "2026-11-01"
+            elif fname == "periode_evaluasi":
+                sample_payload[fname] = "2026-11-01"
+            elif fname == "periode_spd_monthly":
+                sample_payload[fname] = "2026-11-01"
+            elif fname == "periode_pnl":
+                sample_payload[fname] = "2026-10-01"
+            elif field.required:
+                sample_payload[fname] = "2026-11-01"
+
+        # 1. Export XLSX oleh Admin -> 200 OK
+        self.client.force_authenticate(user=self.admin_user)
+        xlsx_resp = self.client.post(
+            "/api/v1/reports/nsa/investment/export-xlsx/",
+            sample_payload,
+            format="json",
+        )
+        self.assertEqual(xlsx_resp.status_code, status.HTTP_200_OK)
+        self.assertIn(
+            "spreadsheetml.sheet", xlsx_resp.headers.get("Content-Type", "")
+        )
+        self.assertIn(
+            "Report_Investment_Test.xlsx",
+            xlsx_resp.headers.get("Content-Disposition", ""),
+        )
+        mock_collect_inv.assert_called()
+        mock_export_xlsx.assert_called_once()
+
+        # 2. Export PDF Download -> 200 OK
+        pdf_resp = self.client.post(
+            "/api/v1/reports/nsa/investment/export-pdf/",
+            sample_payload,
+            format="json",
+        )
+        self.assertEqual(pdf_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(pdf_resp.headers.get("Content-Type"), "application/pdf")
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF"))
+        mock_export_pdf.assert_called()
+
+        # 3. Export PDF Inline Preview (?inline=1) -> 200 OK
+        pdf_inline = self.client.post(
+            "/api/v1/reports/nsa/investment/export-pdf/?inline=1",
+            sample_payload,
+            format="json",
+        )
+        self.assertEqual(pdf_inline.status_code, status.HTTP_200_OK)
+        self.assertIn("inline;", pdf_inline.headers.get("Content-Disposition", ""))

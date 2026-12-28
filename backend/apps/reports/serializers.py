@@ -56,3 +56,12 @@ class NsaUnderStoreItemUpdateSerializer(serializers.Serializer):
 
 class NsaUnderStoreBulkUpdateSerializer(serializers.Serializer):
     items = NsaUnderStoreItemUpdateSerializer(many=True, allow_empty=False)
+
+
+class NsaInvestmentReportRequestSerializer(serializers.Serializer):
+    bulan_go_list = serializers.ListField(
+        child=serializers.CharField(),
+        allow_empty=False,
+    )
+    periode_spd_monthly = serializers.DateField()
+    periode_pnl = serializers.DateField()
