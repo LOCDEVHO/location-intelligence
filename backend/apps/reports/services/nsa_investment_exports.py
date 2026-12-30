@@ -136,10 +136,14 @@ def _build_investment_categories(
 
     num_fields = (
         "cnt_over",
+        "cnt_over_profit",
+        "cnt_over_loss",
         "pnl_over",
         "pnl_over_profit",
         "pnl_over_loss",
         "cnt_under",
+        "cnt_under_profit",
+        "cnt_under_loss",
         "pnl_under",
         "pnl_under_profit",
         "pnl_under_loss",
@@ -228,15 +232,19 @@ def _build_investment_categories(
                     m["cnt_over"] += 1
                     m["pnl_over"] += pnl_f
                     if pnl_f >= 0:
+                        m["cnt_over_profit"] += 1
                         m["pnl_over_profit"] += pnl_f
                     else:
+                        m["cnt_over_loss"] += 1
                         m["pnl_over_loss"] += pnl_f
                 else:
                     m["cnt_under"] += 1
                     m["pnl_under"] += pnl_f
                     if pnl_f >= 0:
+                        m["cnt_under_profit"] += 1
                         m["pnl_under_profit"] += pnl_f
                     else:
+                        m["cnt_under_loss"] += 1
                         m["pnl_under_loss"] += pnl_f
                     if bucket:
                         m[bucket] += 1
@@ -402,20 +410,26 @@ def export_investment_xlsx(data: dict, user: User | None = None) -> tuple[str, b
 
             acct_fmt = '_(#,##0_);[Red](#,##0)'
             single_hdrs = [
-                ("TOKO SPD OVER", "cnt_over", "#,##0"),
-                ("SPD OVER-PROFIT", "pnl_over_profit", acct_fmt),
-                ("SPD OVER-LOSS", "pnl_over_loss", acct_fmt),
-                ("TOKO SPD UNDER", "cnt_under", "#,##0"),
-                ("SPD UNDER-PROFIT", "pnl_under_profit", acct_fmt),
-                ("SPD UNDER-LOSS", "pnl_under_loss", acct_fmt),
-                ("JUMLAH TOKO", "cnt_total", "#,##0"),
+                ("TOKO OVER", "cnt_over", "#,##0"),
+                ("PNL TOTAL OVER", "pnl_over", acct_fmt),
+                ("TOKO OVER-PROFIT", "cnt_over_profit", "#,##0"),
+                ("PNL OVER-PROFIT", "pnl_over_profit", acct_fmt),
+                ("TOKO OVER-LOSS", "cnt_over_loss", "#,##0"),
+                ("PNL OVER-LOSS", "pnl_over_loss", acct_fmt),
+                ("TOKO UNDER", "cnt_under", "#,##0"),
+                ("PNL TOTAL UNDER", "pnl_under", acct_fmt),
+                ("TOKO UNDER-PROFIT", "cnt_under_profit", "#,##0"),
+                ("PNL UNDER-PROFIT", "pnl_under_profit", acct_fmt),
+                ("TOKO UNDER-LOSS", "cnt_under_loss", "#,##0"),
+                ("PNL UNDER-LOSS", "pnl_under_loss", acct_fmt),
+                ("TOTAL TOKO", "cnt_total", "#,##0"),
                 ("TOTAL PNL", "pnl_total", acct_fmt),
             ]
             for idx_s, (lbl, _, _) in enumerate(single_hdrs, start=n_h + 1):
                 ws.cell(row=h_top, column=idx_s, value=lbl)
                 ws.merge_cells(start_row=h_top, start_column=idx_s, end_row=h_sub, end_column=idx_s)
 
-            b_start = n_h + 9
+            b_start = n_h + 15
             ws.cell(row=h_top, column=b_start, value="PROPORSIONAL UNDER")
             ws.merge_cells(start_row=h_top, start_column=b_start, end_row=h_top, end_column=b_start + 5)
             for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
@@ -430,28 +444,29 @@ def export_investment_xlsx(data: dict, user: User | None = None) -> tuple[str, b
                 ws.merge_cells(start_row=h_top, start_column=idx_e, end_row=h_sub, end_column=idx_e)
 
             max_c = b_start + 5 + len(end_hdrs)
+            inv_hdr_font = Font(name="Calibri", size=max(4, (font_hdr.size or 9) - 2), bold=True, color=font_hdr.color)
             _style_range(
                 ws, 1, h_top, max_c, h_sub,
-                fill=fill_navy, font=font_hdr,
+                fill=fill_navy, font=inv_hdr_font,
                 align=Alignment(horizontal="center", vertical="center", wrap_text=True),
             )
             fill_over = PatternFill(start_color="266210", end_color="266210", fill_type="solid")
             fill_under = PatternFill(start_color="8E1523", end_color="8E1523", fill_type="solid")
-            for c_off in (1, 2, 3):  # TOKO SPD OVER, SPD OVER-PROFIT, SPD OVER-LOSS
+            for c_off in (1, 2, 3, 4, 5, 6):  # 6 kolom OVER
                 for rr in (h_top, h_sub):
                     co = ws.cell(row=rr, column=n_h + c_off)
                     co.fill = fill_over
-                    co.font = font_hdr
-            for c_off in (4, 5, 6):  # TOKO SPD UNDER, SPD UNDER-PROFIT, SPD UNDER-LOSS
+                    co.font = inv_hdr_font
+            for c_off in (7, 8, 9, 10, 11, 12):  # 6 kolom UNDER
                 for rr in (h_top, h_sub):
                     cu = ws.cell(row=rr, column=n_h + c_off)
                     cu.fill = fill_under
-                    cu.font = font_hdr
+                    cu.font = inv_hdr_font
             for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
                 bf, bfn = bucket_fills[b_code]
                 ch = ws.cell(row=h_sub, column=b_start + b_i)
                 ch.fill = bf
-                ch.font = bfn
+                ch.font = Font(name="Calibri", size=max(4, (bfn.size or 9) - 2), bold=True, color=bfn.color)
 
             r_ptr = h_sub + 1
             for item in cat_block["rows"]:
@@ -508,15 +523,26 @@ def export_investment_xlsx(data: dict, user: User | None = None) -> tuple[str, b
             if n_h > 1:
                 ws.merge_cells(start_row=pct_r, start_column=1, end_row=pct_r, end_column=n_h)
             tot_toko_all = tot["cnt_total"]
+            tot_over_all = tot["cnt_over"]
             tot_under_all = tot["cnt_under"]
             grand_toko_inv = data["inv"][level]["A"]["total"]["cnt_total"]
             if tot_toko_all > 0:
-                c_po = ws.cell(row=pct_r, column=n_h + 1, value=tot["cnt_over"] / tot_toko_all)
+                c_po = ws.cell(row=pct_r, column=n_h + 1, value=tot_over_all / tot_toko_all)
                 c_po.number_format = "0.0%"
-                c_pu = ws.cell(row=pct_r, column=n_h + 4, value=tot["cnt_under"] / tot_toko_all)
+                c_pu = ws.cell(row=pct_r, column=n_h + 7, value=tot_under_all / tot_toko_all)
                 c_pu.number_format = "0.0%"
+            if tot_over_all > 0:
+                c_pop = ws.cell(row=pct_r, column=n_h + 3, value=tot["cnt_over_profit"] / tot_over_all)
+                c_pop.number_format = "0.0%"
+                c_pol = ws.cell(row=pct_r, column=n_h + 5, value=tot["cnt_over_loss"] / tot_over_all)
+                c_pol.number_format = "0.0%"
+            if tot_under_all > 0:
+                c_pup = ws.cell(row=pct_r, column=n_h + 9, value=tot["cnt_under_profit"] / tot_under_all)
+                c_pup.number_format = "0.0%"
+                c_pul = ws.cell(row=pct_r, column=n_h + 11, value=tot["cnt_under_loss"] / tot_under_all)
+                c_pul.number_format = "0.0%"
             if grand_toko_inv > 0:
-                c_pt = ws.cell(row=pct_r, column=n_h + 7, value=tot["cnt_total"] / grand_toko_inv)
+                c_pt = ws.cell(row=pct_r, column=n_h + 13, value=tot_toko_all / grand_toko_inv)
                 c_pt.number_format = "0.0%"
             _style_range(ws, 1, pct_r, max_c, pct_r, fill=PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid"), font=Font(name="Calibri", size=font_tot.size, bold=True, color="0F172A"))
             for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
@@ -529,13 +555,20 @@ def export_investment_xlsx(data: dict, user: User | None = None) -> tuple[str, b
 
         _auto_width(ws)
         from openpyxl.utils import get_column_letter
-        # Kosmetik lebar kolom XLSX: A-F +2, selain A-F -2
-        bucket_cols = set(range(n_h + 9, n_h + 15))
+        # Kosmetik lebar kolom XLSX: A-F +2, 7 kolom jumlah toko = 2x lebar A-F
+        bucket_cols = set(range(n_h + 15, n_h + 21))
+        cnt_cols = {n_h + 1, n_h + 3, n_h + 5, n_h + 7, n_h + 9, n_h + 11, n_h + 13}
+        base_b_w = max(
+            ((ws.column_dimensions[get_column_letter(c)].width or 5.0) + 2.0)
+            for c in bucket_cols
+        )
         for c_idx in range(1, max_c + 1):
             col_l = get_column_letter(c_idx)
             cur_w = ws.column_dimensions[col_l].width or (5 if c_idx in bucket_cols else 12)
             if c_idx in bucket_cols:
-                ws.column_dimensions[col_l].width = cur_w + 2.0
+                ws.column_dimensions[col_l].width = base_b_w
+            elif c_idx in cnt_cols:
+                ws.column_dimensions[col_l].width = base_b_w * 2.0
             else:
                 ws.column_dimensions[col_l].width = max(6, cur_w - 2.0)
 
@@ -554,7 +587,7 @@ def export_investment_xlsx(data: dict, user: User | None = None) -> tuple[str, b
     headers_raw = [
         "SM", "RLM", "LOCAM", "CAB", "KDTK", "NAMA TOKO", "TGL GO",
         "SPDRAB", "SPD", "CAT", "RANGE", "PNL", "TOTAL INVESTASI",
-        "KATEGORI INV", "PAYBACK",
+        "KATEGORI INV", "PAYBACK", "BULAN GO",
     ]
     ws_raw["A1"] = f"DATA TOKO INVESTASI (TERFILTER RBAC) — {data['session_label']}"
     ws_raw["A1"].font = font_title
@@ -576,6 +609,7 @@ def export_investment_xlsx(data: dict, user: User | None = None) -> tuple[str, b
             st["total_investasi"] if st["total_investasi"] is not None else "-",
             st["inv_category"],
             st["payback"] if st["payback"] is not None else "-",
+            int(st["tgl_go"].split("-")[1]) if st.get("tgl_go") and "-" in st["tgl_go"] else "-",
         ]
         for idx, v in enumerate(vals, start=1):
             c = ws_raw.cell(row=r_ptr, column=idx, value=v)
@@ -651,24 +685,26 @@ def export_investment_pdf(data: dict) -> tuple[str, bytes]:
     def _pdf_inv_table(hier_cols: list[str], rows: list[dict], tot: dict, grand_total_toko: int = 0) -> Table:
         n_h = len(hier_cols)
         hdr1 = hier_cols + [
-            "TOKO SPD\nOVER", "SPD OVER-\nPROFIT", "SPD OVER-\nLOSS",
-            "TOKO SPD\nUNDER", "SPD UNDER-\nPROFIT", "SPD UNDER-\nLOSS",
-            "JUMLAH\nTOKO", "TOTAL\nPNL",
+            "TOKO\nOVER", "PNL TOTAL\nOVER", "TOKO OVER-\nPROFIT", "PNL OVER-\nPROFIT", "TOKO OVER-\nLOSS", "PNL OVER-\nLOSS",
+            "TOKO\nUNDER", "PNL TOTAL\nUNDER", "TOKO UNDER-\nPROFIT", "PNL UNDER-\nPROFIT", "TOKO UNDER-\nLOSS", "PNL UNDER-\nLOSS",
+            "TOTAL\nTOKO", "TOTAL\nPNL",
             "PROPORSIONAL UNDER", "", "", "", "", "",
             "AVG SPD\nRAB", "AVG SPD\nACT",
         ]
-        hdr2 = [""] * (n_h + 8) + [b for b, _ in BUCKET_LABELS] + ["", ""]
-        spans = [("SPAN", (i, 0), (i, 1)) for i in range(n_h + 8)]
-        spans.append(("SPAN", (n_h + 8, 0), (n_h + 13, 0)))
-        spans.append(("SPAN", (n_h + 14, 0), (n_h + 14, 1)))
-        spans.append(("SPAN", (n_h + 15, 0), (n_h + 15, 1)))
+        hdr2 = [""] * (n_h + 14) + [b for b, _ in BUCKET_LABELS] + ["", ""]
+        spans = [("SPAN", (i, 0), (i, 1)) for i in range(n_h + 14)]
+        spans.append(("SPAN", (n_h + 14, 0), (n_h + 19, 0)))
+        spans.append(("SPAN", (n_h + 20, 0), (n_h + 20, 1)))
+        spans.append(("SPAN", (n_h + 21, 0), (n_h + 21, 1)))
 
         t_rows = [hdr1, hdr2]
         neg_styles = []
 
         def _append_row(row_idx: int, label_cells: list[str], rec: dict):
+            pnl_ov = rec["pnl_over"]
             pnl_ov_p = rec["pnl_over_profit"]
             pnl_ov_l = rec["pnl_over_loss"]
+            pnl_un = rec["pnl_under"]
             pnl_un_p = rec["pnl_under_profit"]
             pnl_un_l = rec["pnl_under_loss"]
             pnl_tt = rec["pnl_total"]
@@ -676,10 +712,16 @@ def export_investment_pdf(data: dict) -> tuple[str, bytes]:
                 label_cells
                 + [
                     _fmt_num(rec["cnt_over"]),
+                    _fmt_acct(pnl_ov),
+                    _fmt_num(rec["cnt_over_profit"]),
                     _fmt_acct(pnl_ov_p),
+                    _fmt_num(rec["cnt_over_loss"]),
                     _fmt_acct(pnl_ov_l),
                     _fmt_num(rec["cnt_under"]),
+                    _fmt_acct(pnl_un),
+                    _fmt_num(rec["cnt_under_profit"]),
                     _fmt_acct(pnl_un_p),
+                    _fmt_num(rec["cnt_under_loss"]),
                     _fmt_acct(pnl_un_l),
                     _fmt_num(rec["cnt_total"]),
                     _fmt_acct(pnl_tt),
@@ -693,7 +735,7 @@ def export_investment_pdf(data: dict) -> tuple[str, bytes]:
                     _fmt_num(rec["avg_spd_act"]),
                 ]
             )
-            for col_off, v_chk in ((1, pnl_ov_p), (2, pnl_ov_l), (4, pnl_un_p), (5, pnl_un_l), (7, pnl_tt)):
+            for col_off, v_chk in ((1, pnl_ov), (3, pnl_ov_p), (5, pnl_ov_l), (7, pnl_un), (9, pnl_un_p), (11, pnl_un_l), (13, pnl_tt)):
                 if v_chk < 0:
                     neg_styles.append(("TEXTCOLOR", (n_h + col_off, row_idx), (n_h + col_off, row_idx), colors.HexColor("#DC2626")))
 
@@ -713,9 +755,15 @@ def export_investment_pdf(data: dict) -> tuple[str, bytes]:
             + [
                 _pct_str(tot["cnt_over"], tot["cnt_total"]),
                 "",
+                _pct_str(tot["cnt_over_profit"], tot["cnt_over"]),
+                "",
+                _pct_str(tot["cnt_over_loss"], tot["cnt_over"]),
                 "",
                 _pct_str(tot["cnt_under"], tot["cnt_total"]),
                 "",
+                _pct_str(tot["cnt_under_profit"], tot["cnt_under"]),
+                "",
+                _pct_str(tot["cnt_under_loss"], tot["cnt_under"]),
                 "",
                 _pct_str(tot["cnt_total"], grand_total_toko),
                 "",
@@ -735,7 +783,7 @@ def export_investment_pdf(data: dict) -> tuple[str, bytes]:
         b_styles = []
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
             bg, fg = BUCKET_HEX[b_code]
-            cb = n_h + 8 + b_i
+            cb = n_h + 14 + b_i
             # Hanya warnai sub-header (baris 1) dan baris TOTAL; sel data & % polos
             for target_r in (1, tot_row_idx):
                 b_styles.append(("BACKGROUND", (cb, target_r), (cb, target_r), colors.HexColor(f"#{bg}")))
@@ -743,12 +791,20 @@ def export_investment_pdf(data: dict) -> tuple[str, bytes]:
                 b_styles.append(("FONTNAME", (cb, target_r), (cb, target_r), "Helvetica-Bold"))
 
         avail_w = land_w - 2 * margin
-        # 1px ~ 0.2646mm -> A-F diperbesar +2px lagi (+0.53mm), lainnya dikurangi -2px (-0.53mm)
-        h_w = [(15 - 0.53) * mm] * n_h
-        b_w = [(7.5 + 0.53 + 0.53) * mm] * 6
-        rem_w = avail_w - sum(h_w) - sum(b_w)
-        other_w = [max(8 * mm, (rem_w / 10.0) - 0.53 * mm)] * 10
-        col_widths = h_w + other_w[:8] + b_w + other_w[8:]
+        h_w = [14 * mm] * n_h
+        single_b_w = 6.0 * mm
+        b_w = [single_b_w] * 6
+        cnt_w = single_b_w * 2.0  # 7 kolom jumlah toko = 2x lebar 1 kolom A-F
+        # 9 kolom non-toko/non-bucket: 7 PNL + AVG SPD RAB + AVG SPD ACT
+        rem_w = avail_w - sum(h_w) - sum(b_w) - (7 * cnt_w)
+        num_w = max(8.5 * mm, rem_w / 9.0)
+        pre_w = [
+            cnt_w, num_w, cnt_w, num_w, cnt_w, num_w,  # 6 OVER
+            cnt_w, num_w, cnt_w, num_w, cnt_w, num_w,  # 6 UNDER
+            cnt_w, num_w,                              # 2 TOTAL
+        ]
+        post_w = [num_w, num_w]
+        col_widths = h_w + pre_w + b_w + post_w
 
         tbl = Table(t_rows, colWidths=col_widths, repeatRows=2)
         tbl.setStyle(
@@ -756,10 +812,11 @@ def export_investment_pdf(data: dict) -> tuple[str, bytes]:
                 [
                     ("BACKGROUND", (0, 0), (-1, 1), colors.HexColor("#0F172A")),
                     ("TEXTCOLOR", (0, 0), (-1, 1), colors.white),
-                    ("BACKGROUND", (n_h, 0), (n_h + 2, 1), colors.HexColor("#266210")),
-                    ("BACKGROUND", (n_h + 3, 0), (n_h + 5, 1), colors.HexColor("#8E1523")),
+                    ("BACKGROUND", (n_h, 0), (n_h + 5, 1), colors.HexColor("#266210")),
+                    ("BACKGROUND", (n_h + 6, 0), (n_h + 11, 1), colors.HexColor("#8E1523")),
                     ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 5.6),
+                    ("FONTSIZE", (0, 0), (-1, 1), 3.6),
+                    ("FONTSIZE", (0, 2), (-1, -1), 5.4),
                     ("ALIGN", (0, 0), (-1, 1), "CENTER"),
                     ("ALIGN", (n_h, 2), (-1, -1), "RIGHT"),
                     ("BACKGROUND", (0, -2), (-1, -2), colors.HexColor("#E2E8F0")),
