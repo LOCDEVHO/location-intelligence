@@ -201,8 +201,16 @@ class ReportsNsaEndToEndTests(TestCase):
         bdg_store = NsaUnderStore.objects.get(session_id=session_id, kdtk="BDG001")
         jkt_store = NsaUnderStore.objects.get(session_id=session_id, kdtk="JKT001")
 
-        # 2. Cabang BDG hanya melihat BDG001 dan ditolak (403) jika mencoba mengubah JKT001
+        # 2. Sebelum sesi diaktifkan, cabang BDG tidak melihat toko apa pun
         self.client.force_authenticate(user=self.cabang_bdg)
+        list_inactive = self.client.get("/api/v1/reports/nsa/under-stores/")
+        self.assertEqual(list_inactive.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(list_inactive.data["stores"]), 0)
+
+        # Aktifkan sesi (simulasi controller admin) lalu cabang BDG melihat BDG001
+        from apps.reports.services.nsa_publisher import set_active_nsa_session
+        set_active_nsa_session(session_id)
+
         list_bdg = self.client.get("/api/v1/reports/nsa/under-stores/")
         self.assertEqual(list_bdg.status_code, status.HTTP_200_OK)
         self.assertEqual(len(list_bdg.data["stores"]), 1)

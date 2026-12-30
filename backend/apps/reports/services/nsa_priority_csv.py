@@ -37,6 +37,41 @@ def compute_priority(
     return "PRIORITY I" if spd_current < spdrab else "HEALTHY"
 
 
+def compute_priority_from_history(history: list[dict]) -> str:
+    """
+    Aturan Priority berbasis histori bulan aktif (maks. 3 bulan terakhir, urut lama -> saat ini).
+    Bulan sebelum toko buka diabaikan (tidak dimasukkan ke history).
+
+    Tiap item dict minimal memiliki:
+      - "cat": "OVER" | "UNDER" | None
+      - "range": "A".."F" | None (dipakai saat cat == "UNDER")
+    """
+    active = [
+        {
+            "cat": str(item.get("cat") or "").strip().upper(),
+            "range": str(item.get("range") or "").strip().upper(),
+        }
+        for item in history
+        if item and str(item.get("cat") or "").strip().upper() in {"OVER", "UNDER"}
+    ][-3:]
+
+    if not active:
+        return "-"
+
+    curr = active[-1]
+    if curr["cat"] == "UNDER":
+        if curr["range"] in {"C", "D", "E", "F"}:
+            return "Priority III"
+        if curr["range"] in {"A", "B"}:
+            return "Priority I"
+        return "Priority I"
+
+    # curr["cat"] == "OVER"
+    if all(item["cat"] == "OVER" for item in active):
+        return "Healthy"
+    return "Priority II"
+
+
 def build_nsa_csv_bytes(current_ym: str, rows: list[dict]) -> bytes:
     ym_curr = to_month_key(current_ym)
     ym_prev2 = shift_months_ym(ym_curr, -1)  # 2 periode sebelum (misal Nov -> Oct)

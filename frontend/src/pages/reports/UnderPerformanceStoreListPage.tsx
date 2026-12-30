@@ -75,10 +75,12 @@ export const UnderPerformanceStoreListPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = useCallback(async (targetSessionId?: number | null) => {
     setLoading(true);
     setStatusMsg(null);
+    setLoadError(null);
     try {
       const params: Record<string, number> = {};
       if (targetSessionId) {
@@ -122,10 +124,14 @@ export const UnderPerformanceStoreListPage: React.FC = () => {
       );
       setDirtyIds(new Set());
     } catch (err: any) {
-      setStatusMsg({
-        type: 'err',
-        text: err?.response?.data?.detail || 'Gagal memuat daftar toko Under Performance.',
-      });
+      const msg =
+        err?.response?.data?.detail || 'Gagal memuat daftar toko Under Performance.';
+      setRows([]);
+      setAvailableSessions([]);
+      setCategories([]);
+      setDirtyIds(new Set());
+      setLoadError(msg);
+      setStatusMsg(null);
     } finally {
       setLoading(false);
     }
@@ -202,6 +208,26 @@ export const UnderPerformanceStoreListPage: React.FC = () => {
       ).length,
     [rows]
   );
+
+  if (!loading && loadError) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 px-6 py-16 text-center space-y-2">
+        <p className="text-4xl font-extrabold text-slate-300">404</p>
+        <h2 className="text-base font-bold text-slate-800">
+          Halaman atau Data Tidak Tersedia
+        </h2>
+        <p className="text-xs text-slate-500 max-w-md mx-auto">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => void loadData(selectedSessionId)}
+          className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-brand-blue text-white hover:opacity-95 cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Coba Lagi</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
