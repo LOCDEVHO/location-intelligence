@@ -80,3 +80,24 @@ class NsaUnderStore(models.Model):
 
     def __str__(self) -> str:
         return f"[{self.session_id}] {self.kdtk} - {self.nama_toko}"
+
+
+class NsaInvestmentSession(models.Model):
+    published_at = models.DateTimeField(auto_now=True, db_index=True)
+    published_by_nik = models.BigIntegerField(db_index=True)
+    periode_evaluasi = models.DateField(unique=True)
+    periode_pnl = models.DateField()
+    bulan_go_list = models.JSONField(default=list)
+    pdf_storage_path = models.CharField(max_length=255, blank=True, default="")
+    xlsx_storage_path = models.CharField(max_length=255, blank=True, default="")
+    artifact_status = models.CharField(max_length=20, default="PENDING", db_index=True)
+
+    class Meta:
+        managed = True
+        db_table = "nsa_investment_session"
+        ordering = ["-periode_evaluasi", "-id"]
+        verbose_name = "NSA Investment Session"
+        verbose_name_plural = "NSA Investment Sessions"
+
+    def __str__(self) -> str:
+        return f"Investment Session #{self.id} ({self.periode_evaluasi:%Y-%m})"

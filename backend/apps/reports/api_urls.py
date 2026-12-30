@@ -1,5 +1,8 @@
 from django.urls import path
 from apps.reports.api_views import (
+    NsaInvestmentExportPdfAPIView,
+    NsaInvestmentExportXlsxAPIView,
+    NsaInvestmentSetupOptionsAPIView,
     NsaSessionCategoryRecapAPIView,
     NsaSessionDetailAPIView,
     NsaSessionExportCsvAPIView,
@@ -23,4 +26,7 @@ urlpatterns = [
     path("nsa/sessions/<int:session_id>/export-xlsx/", NsaSessionExportXlsxAPIView.as_view(), name="api_nsa_export_xlsx"),
     path("nsa/sessions/<int:session_id>/export-pdf/", NsaSessionExportPdfAPIView.as_view(), name="api_nsa_export_pdf"),
     path("nsa/under-stores/", NsaUnderStoreListUpdateAPIView.as_view(), name="api_nsa_under_stores"),
+    path("nsa/investment/setup-options/", NsaInvestmentSetupOptionsAPIView.as_view(), name="api_nsa_investment_setup_options"),
+    path("nsa/investment/export-xlsx/", NsaInvestmentExportXlsxAPIView.as_view(), name="api_nsa_investment_export_xlsx"),
+    path("nsa/investment/export-pdf/", NsaInvestmentExportPdfAPIView.as_view(), name="api_nsa_investment_export_pdf"),
 ]

@@ -7,9 +7,16 @@ from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsAdminOrSuperadmin
 from apps.reports.models import NsaPublishSession, NsaUnderCategory
+from apps.reports.services.nsa_investment_exports import (
+    _collect_investment_report_data,
+    export_investment_pdf,
+    export_investment_xlsx,
+    get_investment_setup_options,
+)
 from apps.reports.serializers import (
     NsaPublishRequestSerializer,
     NsaUnderCategorySerializer,
+    NsaInvestmentReportRequestSerializer,
     NsaUnderStoreBulkUpdateSerializer,
 )
 from apps.reports.services.nsa_exports import (
@@ -286,6 +293,55 @@ class NsaSessionExportPdfAPIView(APIView):
             except Exception:
                 filename, pdf_bytes = export_nsa_session_pdf(session_id=session.id)
 
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        disposition = "inline" if request.query_params.get("inline") == "1" else "attachment"
+        response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+        return response
+
+
+class NsaInvestmentSetupOptionsAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+
+    def get(self, request):
+        return Response(get_investment_setup_options())
+
+
+class NsaInvestmentExportXlsxAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+
+    def post(self, request):
+        serializer = NsaInvestmentReportRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        cd = serializer.validated_data
+        data = _collect_investment_report_data(
+            bulan_go_list=cd["bulan_go_list"],
+            periode_spd_iso=cd["periode_spd_monthly"].strftime("%Y-%m-%d"),
+            periode_pnl_iso=cd["periode_pnl"].strftime("%Y-%m-%d"),
+            session_label="ON-DEMAND",
+        )
+        filename, xlsx_bytes = export_investment_xlsx(data, user=request.user)
+        response = HttpResponse(
+            xlsx_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+
+class NsaInvestmentExportPdfAPIView(APIView):
+    permission_classes = [IsAdminOrSuperadmin]
+
+    def post(self, request):
+        serializer = NsaInvestmentReportRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        cd = serializer.validated_data
+        data = _collect_investment_report_data(
+            bulan_go_list=cd["bulan_go_list"],
+            periode_spd_iso=cd["periode_spd_monthly"].strftime("%Y-%m-%d"),
+            periode_pnl_iso=cd["periode_pnl"].strftime("%Y-%m-%d"),
+            session_label="ON-DEMAND",
+        )
+        filename, pdf_bytes = export_investment_pdf(data)
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         disposition = "inline" if request.query_params.get("inline") == "1" else "attachment"
         response["Content-Disposition"] = f'{disposition}; filename="{filename}"'

@@ -66,9 +66,14 @@ UNMANAGED_TABLES_STATEMENTS = [
         published_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         published_by_nik BIGINT NOT NULL,
         bulan_go_list TEXT NOT NULL DEFAULT '[]',
+        periode_evaluasi DATE NULL,
         periode_spd_monthly DATE NOT NULL,
-        periode_spd_weekly DATE NOT NULL,
-        periode_pnl DATE NOT NULL
+        periode_spd_weekly DATE NULL,
+        periode_spd_weekly_list TEXT NOT NULL DEFAULT '[]',
+        periode_pnl DATE NOT NULL,
+        artifact_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+        pdf_storage_path VARCHAR(255) NULL,
+        xlsx_storage_path VARCHAR(255) NULL
     )
     """,
     """
