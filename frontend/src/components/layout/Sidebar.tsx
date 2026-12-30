@@ -593,6 +593,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                       <span>Control New Store Performance</span>
                     </NavLink>
                   )}
+                  {canManageAdmin && (
+                    <NavLink
+                      to="/reports/new-store-achievement/control-under-stores"
+                      onClick={onCloseMobile}
+                      className={subLinkClass}
+                    >
+                      <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                      <span>Control Under-Stores</span>
+                    </NavLink>
+                  )}
                   <NavLink
                     to="/reports/new-store-achievement/under-stores"
                     onClick={onCloseMobile}

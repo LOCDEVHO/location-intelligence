@@ -137,8 +137,12 @@ def _build_investment_categories(
     num_fields = (
         "cnt_over",
         "pnl_over",
+        "pnl_over_profit",
+        "pnl_over_loss",
         "cnt_under",
         "pnl_under",
+        "pnl_under_profit",
+        "pnl_under_loss",
         "A",
         "B",
         "C",
@@ -223,9 +227,17 @@ def _build_investment_categories(
                 if is_over:
                     m["cnt_over"] += 1
                     m["pnl_over"] += pnl_f
+                    if pnl_f >= 0:
+                        m["pnl_over_profit"] += pnl_f
+                    else:
+                        m["pnl_over_loss"] += pnl_f
                 else:
                     m["cnt_under"] += 1
                     m["pnl_under"] += pnl_f
+                    if pnl_f >= 0:
+                        m["pnl_under_profit"] += pnl_f
+                    else:
+                        m["pnl_under_loss"] += pnl_f
                     if bucket:
                         m[bucket] += 1
 
@@ -299,13 +311,21 @@ def _collect_investment_report_data(
     inv_data, raw_stores = _build_investment_categories(
         bulan_norm, periode_spd_iso, periode_pnl_iso, branch_rows, hier_by_cabang
     )
+    target_year = periode_spd_iso[:4]
+    bulan_tahunan = [m for m in bulan_norm if m.startswith(target_year)]
+    inv_tahunan, _ = _build_investment_categories(
+        bulan_tahunan, periode_spd_iso, periode_pnl_iso, branch_rows, hier_by_cabang
+    )
     return {
         "session_label": session_label,
         "published_at": published_at,
         "bulan_go_list": bulan_norm,
+        "bulan_go_tahunan": bulan_tahunan,
+        "target_year": target_year,
         "periode_spd_iso": periode_spd_iso,
         "periode_pnl_iso": periode_pnl_iso,
         "inv": inv_data,
+        "inv_tahunan": inv_tahunan,
         "raw_stores": raw_stores,
     }
 
@@ -380,29 +400,30 @@ def export_investment_xlsx(data: dict, user: User | None = None) -> tuple[str, b
                 ws.cell(row=h_top, column=i, value=hc)
                 ws.merge_cells(start_row=h_top, start_column=i, end_row=h_sub, end_column=i)
 
+            acct_fmt = '_(#,##0_);[Red](#,##0)'
             single_hdrs = [
-                ("TOKO OVER", "cnt_over", "#,##0"),
-                ("PNL OVER", "pnl_over", "#,##0"),
-                ("TOKO UNDER", "cnt_under", "#,##0"),
-                ("PNL UNDER", "pnl_under", "#,##0"),
+                ("TOKO SPD OVER", "cnt_over", "#,##0"),
+                ("SPD OVER-PROFIT", "pnl_over_profit", acct_fmt),
+                ("SPD OVER-LOSS", "pnl_over_loss", acct_fmt),
+                ("TOKO SPD UNDER", "cnt_under", "#,##0"),
+                ("SPD UNDER-PROFIT", "pnl_under_profit", acct_fmt),
+                ("SPD UNDER-LOSS", "pnl_under_loss", acct_fmt),
+                ("JUMLAH TOKO", "cnt_total", "#,##0"),
+                ("TOTAL PNL", "pnl_total", acct_fmt),
             ]
             for idx_s, (lbl, _, _) in enumerate(single_hdrs, start=n_h + 1):
                 ws.cell(row=h_top, column=idx_s, value=lbl)
                 ws.merge_cells(start_row=h_top, start_column=idx_s, end_row=h_sub, end_column=idx_s)
 
-            b_start = n_h + 5
+            b_start = n_h + 9
             ws.cell(row=h_top, column=b_start, value="PROPORSIONAL UNDER")
             ws.merge_cells(start_row=h_top, start_column=b_start, end_row=h_top, end_column=b_start + 5)
-            for b_i, (b_code, b_rng) in enumerate(BUCKET_LABELS):
-                ws.cell(row=h_sub, column=b_start + b_i, value=f"{b_code} ({b_rng})")
+            for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
+                ws.cell(row=h_sub, column=b_start + b_i, value=b_code)
 
             end_hdrs = [
-                ("TOTAL TOKO", "cnt_total", "#,##0"),
-                ("TOTAL PNL", "pnl_total", "#,##0"),
-                ("% OVER", "pct_over", "0.00%"),
                 ("AVG SPD RAB", "avg_spd_rab", "#,##0"),
                 ("AVG SPD ACT", "avg_spd_act", "#,##0"),
-                ("PAYBACK", "payback_period", "0.00"),
             ]
             for idx_e, (lbl, _, _) in enumerate(end_hdrs, start=b_start + 6):
                 ws.cell(row=h_top, column=idx_e, value=lbl)
@@ -414,6 +435,18 @@ def export_investment_xlsx(data: dict, user: User | None = None) -> tuple[str, b
                 fill=fill_navy, font=font_hdr,
                 align=Alignment(horizontal="center", vertical="center", wrap_text=True),
             )
+            fill_over = PatternFill(start_color="266210", end_color="266210", fill_type="solid")
+            fill_under = PatternFill(start_color="8E1523", end_color="8E1523", fill_type="solid")
+            for c_off in (1, 2, 3):  # TOKO SPD OVER, SPD OVER-PROFIT, SPD OVER-LOSS
+                for rr in (h_top, h_sub):
+                    co = ws.cell(row=rr, column=n_h + c_off)
+                    co.fill = fill_over
+                    co.font = font_hdr
+            for c_off in (4, 5, 6):  # TOKO SPD UNDER, SPD UNDER-PROFIT, SPD UNDER-LOSS
+                for rr in (h_top, h_sub):
+                    cu = ws.cell(row=rr, column=n_h + c_off)
+                    cu.fill = fill_under
+                    cu.font = font_hdr
             for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
                 bf, bfn = bucket_fills[b_code]
                 ch = ws.cell(row=h_sub, column=b_start + b_i)
@@ -429,11 +462,8 @@ def export_investment_xlsx(data: dict, user: User | None = None) -> tuple[str, b
                     c.number_format = nf
                 _style_range(ws, 1, r_ptr, max_c, r_ptr, font=font_reg)
                 for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
-                    bf, bfn = bucket_fills[b_code]
                     cb = ws.cell(row=r_ptr, column=b_start + b_i, value=item[b_code])
                     cb.number_format = "#,##0"
-                    cb.fill = bf
-                    cb.font = bfn
                 for idx_e, (_, kf, nf) in enumerate(end_hdrs, start=b_start + 6):
                     raw_v = item[kf]
                     if kf == "pct_over":
@@ -472,9 +502,42 @@ def export_investment_xlsx(data: dict, user: User | None = None) -> tuple[str, b
                 c = ws.cell(row=r_ptr, column=idx_e, value=val)
                 if val != "-":
                     c.number_format = nf
+            # Baris % di bawah TOTAL
+            pct_r = r_ptr + 1
+            ws.cell(row=pct_r, column=1, value="%")
+            if n_h > 1:
+                ws.merge_cells(start_row=pct_r, start_column=1, end_row=pct_r, end_column=n_h)
+            tot_toko_all = tot["cnt_total"]
+            tot_under_all = tot["cnt_under"]
+            grand_toko_inv = data["inv"][level]["A"]["total"]["cnt_total"]
+            if tot_toko_all > 0:
+                c_po = ws.cell(row=pct_r, column=n_h + 1, value=tot["cnt_over"] / tot_toko_all)
+                c_po.number_format = "0.0%"
+                c_pu = ws.cell(row=pct_r, column=n_h + 4, value=tot["cnt_under"] / tot_toko_all)
+                c_pu.number_format = "0.0%"
+            if grand_toko_inv > 0:
+                c_pt = ws.cell(row=pct_r, column=n_h + 7, value=tot["cnt_total"] / grand_toko_inv)
+                c_pt.number_format = "0.0%"
+            _style_range(ws, 1, pct_r, max_c, pct_r, fill=PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid"), font=Font(name="Calibri", size=font_tot.size, bold=True, color="0F172A"))
+            for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
+                if tot_under_all > 0:
+                    cb_p = ws.cell(row=pct_r, column=b_start + b_i, value=tot[b_code] / tot_under_all)
+                    cb_p.number_format = "0.0%"
+                    cb_p.font = Font(name="Calibri", size=font_tot.size, bold=True, color="0F172A")
+            r_ptr = pct_r
             cur_r = r_ptr + 2
 
         _auto_width(ws)
+        from openpyxl.utils import get_column_letter
+        # Kosmetik lebar kolom XLSX: A-F +2, selain A-F -2
+        bucket_cols = set(range(n_h + 9, n_h + 15))
+        for c_idx in range(1, max_c + 1):
+            col_l = get_column_letter(c_idx)
+            cur_w = ws.column_dimensions[col_l].width or (5 if c_idx in bucket_cols else 12)
+            if c_idx in bucket_cols:
+                ws.column_dimensions[col_l].width = cur_w + 2.0
+            else:
+                ws.column_dimensions[col_l].width = max(6, cur_w - 2.0)
 
     _write_inv_sheet("Inv SM", "SM", ["SM"])
     _write_inv_sheet("Inv RLM", "RLM", ["SM", "RLM"])
@@ -577,128 +640,161 @@ def export_investment_pdf(data: dict) -> tuple[str, bytes]:
         spaceAfter=2.5,
     )
 
-    def _pdf_inv_table(hier_cols: list[str], rows: list[dict], tot: dict) -> Table:
+    def _fmt_acct(val: float) -> str:
+        n = round(float(val or 0.0))
+        if n == 0:
+            return "-"
+        if n < 0:
+            return f"({abs(n):,})"
+        return f"{n:,}"
+
+    def _pdf_inv_table(hier_cols: list[str], rows: list[dict], tot: dict, grand_total_toko: int = 0) -> Table:
         n_h = len(hier_cols)
         hdr1 = hier_cols + [
-            "OVER", "PNL OVER", "UNDER", "PNL UNDER",
+            "TOKO SPD\nOVER", "SPD OVER-\nPROFIT", "SPD OVER-\nLOSS",
+            "TOKO SPD\nUNDER", "SPD UNDER-\nPROFIT", "SPD UNDER-\nLOSS",
+            "JUMLAH\nTOKO", "TOTAL\nPNL",
             "PROPORSIONAL UNDER", "", "", "", "", "",
-            "TOTAL", "PNL TOTAL", "%OVER", "PAYBACK",
+            "AVG SPD\nRAB", "AVG SPD\nACT",
         ]
-        hdr2 = [""] * (n_h + 4) + [b for b, _ in BUCKET_LABELS] + ["", "", "", ""]
-        spans = [("SPAN", (i, 0), (i, 1)) for i in range(n_h + 4)]
-        spans.append(("SPAN", (n_h + 4, 0), (n_h + 9, 0)))
-        for c_end in range(n_h + 10, n_h + 14):
-            spans.append(("SPAN", (c_end, 0), (c_end, 1)))
+        hdr2 = [""] * (n_h + 8) + [b for b, _ in BUCKET_LABELS] + ["", ""]
+        spans = [("SPAN", (i, 0), (i, 1)) for i in range(n_h + 8)]
+        spans.append(("SPAN", (n_h + 8, 0), (n_h + 13, 0)))
+        spans.append(("SPAN", (n_h + 14, 0), (n_h + 14, 1)))
+        spans.append(("SPAN", (n_h + 15, 0), (n_h + 15, 1)))
 
         t_rows = [hdr1, hdr2]
-        for it in rows:
+        neg_styles = []
+
+        def _append_row(row_idx: int, label_cells: list[str], rec: dict):
+            pnl_ov_p = rec["pnl_over_profit"]
+            pnl_ov_l = rec["pnl_over_loss"]
+            pnl_un_p = rec["pnl_under_profit"]
+            pnl_un_l = rec["pnl_under_loss"]
+            pnl_tt = rec["pnl_total"]
             t_rows.append(
-                [it[c] for c in hier_cols]
+                label_cells
                 + [
-                    _fmt_num(it["cnt_over"]),
-                    _fmt_num(it["pnl_over"]),
-                    _fmt_num(it["cnt_under"]),
-                    _fmt_num(it["pnl_under"]),
-                    _fmt_num(it["A"]),
-                    _fmt_num(it["B"]),
-                    _fmt_num(it["C"]),
-                    _fmt_num(it["D"]),
-                    _fmt_num(it["E"]),
-                    _fmt_num(it["F"]),
-                    _fmt_num(it["cnt_total"]),
-                    _fmt_num(it["pnl_total"]),
-                    _fmt_pct(it["pct_over"]),
-                    f"{it['payback_period']:.2f}" if it["payback_period"] is not None else "-",
+                    _fmt_num(rec["cnt_over"]),
+                    _fmt_acct(pnl_ov_p),
+                    _fmt_acct(pnl_ov_l),
+                    _fmt_num(rec["cnt_under"]),
+                    _fmt_acct(pnl_un_p),
+                    _fmt_acct(pnl_un_l),
+                    _fmt_num(rec["cnt_total"]),
+                    _fmt_acct(pnl_tt),
+                    _fmt_num(rec["A"]),
+                    _fmt_num(rec["B"]),
+                    _fmt_num(rec["C"]),
+                    _fmt_num(rec["D"]),
+                    _fmt_num(rec["E"]),
+                    _fmt_num(rec["F"]),
+                    _fmt_num(rec["avg_spd_rab"]),
+                    _fmt_num(rec["avg_spd_act"]),
                 ]
             )
+            for col_off, v_chk in ((1, pnl_ov_p), (2, pnl_ov_l), (4, pnl_un_p), (5, pnl_un_l), (7, pnl_tt)):
+                if v_chk < 0:
+                    neg_styles.append(("TEXTCOLOR", (n_h + col_off, row_idx), (n_h + col_off, row_idx), colors.HexColor("#DC2626")))
+
+        for it in rows:
+            _append_row(len(t_rows), [it[c] for c in hier_cols], it)
+        tot_row_idx = len(t_rows)
+        _append_row(tot_row_idx, ["TOTAL"] + [""] * (n_h - 1), tot)
+        if n_h > 1:
+            spans.append(("SPAN", (0, tot_row_idx), (n_h - 1, tot_row_idx)))
+
+        def _pct_str(num: float, den: float) -> str:
+            return f"{(num * 100.0 / den):.1f}%" if den and den > 0 else ""
+
+        pct_row_idx = len(t_rows)
         t_rows.append(
-            (["TOTAL"] + [""] * (n_h - 1))
+            (["%"] + [""] * (n_h - 1))
             + [
-                _fmt_num(tot["cnt_over"]),
-                _fmt_num(tot["pnl_over"]),
-                _fmt_num(tot["cnt_under"]),
-                _fmt_num(tot["pnl_under"]),
-                _fmt_num(tot["A"]),
-                _fmt_num(tot["B"]),
-                _fmt_num(tot["C"]),
-                _fmt_num(tot["D"]),
-                _fmt_num(tot["E"]),
-                _fmt_num(tot["F"]),
-                _fmt_num(tot["cnt_total"]),
-                _fmt_num(tot["pnl_total"]),
-                _fmt_pct(tot["pct_over"]),
-                f"{tot['payback_period']:.2f}" if tot["payback_period"] is not None else "-",
+                _pct_str(tot["cnt_over"], tot["cnt_total"]),
+                "",
+                "",
+                _pct_str(tot["cnt_under"], tot["cnt_total"]),
+                "",
+                "",
+                _pct_str(tot["cnt_total"], grand_total_toko),
+                "",
+                _pct_str(tot["A"], tot["cnt_under"]),
+                _pct_str(tot["B"], tot["cnt_under"]),
+                _pct_str(tot["C"], tot["cnt_under"]),
+                _pct_str(tot["D"], tot["cnt_under"]),
+                _pct_str(tot["E"], tot["cnt_under"]),
+                _pct_str(tot["F"], tot["cnt_under"]),
+                "",
+                "",
             ]
         )
         if n_h > 1:
-            spans.append(("SPAN", (0, len(t_rows) - 1), (n_h - 1, len(t_rows) - 1)))
+            spans.append(("SPAN", (0, pct_row_idx), (n_h - 1, pct_row_idx)))
 
         b_styles = []
         for b_i, (b_code, _) in enumerate(BUCKET_LABELS):
             bg, fg = BUCKET_HEX[b_code]
-            cb = n_h + 4 + b_i
-            b_styles.append(("BACKGROUND", (cb, 1), (cb, -1), colors.HexColor(f"#{bg}")))
-            b_styles.append(("TEXTCOLOR", (cb, 1), (cb, -1), colors.HexColor(f"#{fg}")))
-            b_styles.append(("FONTNAME", (cb, 1), (cb, -1), "Helvetica-Bold"))
+            cb = n_h + 8 + b_i
+            # Hanya warnai sub-header (baris 1) dan baris TOTAL; sel data & % polos
+            for target_r in (1, tot_row_idx):
+                b_styles.append(("BACKGROUND", (cb, target_r), (cb, target_r), colors.HexColor(f"#{bg}")))
+                b_styles.append(("TEXTCOLOR", (cb, target_r), (cb, target_r), colors.HexColor(f"#{fg}")))
+                b_styles.append(("FONTNAME", (cb, target_r), (cb, target_r), "Helvetica-Bold"))
 
         avail_w = land_w - 2 * margin
-        h_w = [16 * mm] * n_h
-        rem_w = avail_w - sum(h_w)
-        other_w = [rem_w / 14.0] * 14
+        # 1px ~ 0.2646mm -> A-F diperbesar +2px lagi (+0.53mm), lainnya dikurangi -2px (-0.53mm)
+        h_w = [(15 - 0.53) * mm] * n_h
+        b_w = [(7.5 + 0.53 + 0.53) * mm] * 6
+        rem_w = avail_w - sum(h_w) - sum(b_w)
+        other_w = [max(8 * mm, (rem_w / 10.0) - 0.53 * mm)] * 10
+        col_widths = h_w + other_w[:8] + b_w + other_w[8:]
 
-        tbl = Table(t_rows, colWidths=h_w + other_w, repeatRows=2)
+        tbl = Table(t_rows, colWidths=col_widths, repeatRows=2)
         tbl.setStyle(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, 1), colors.HexColor("#0F172A")),
                     ("TEXTCOLOR", (0, 0), (-1, 1), colors.white),
+                    ("BACKGROUND", (n_h, 0), (n_h + 2, 1), colors.HexColor("#266210")),
+                    ("BACKGROUND", (n_h + 3, 0), (n_h + 5, 1), colors.HexColor("#8E1523")),
                     ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 6.2),
+                    ("FONTSIZE", (0, 0), (-1, -1), 5.6),
                     ("ALIGN", (0, 0), (-1, 1), "CENTER"),
                     ("ALIGN", (n_h, 2), (-1, -1), "RIGHT"),
-                    ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#E2E8F0")),
+                    ("BACKGROUND", (0, -2), (-1, -2), colors.HexColor("#E2E8F0")),
+                    ("FONTNAME", (0, -2), (-1, -2), "Helvetica-Bold"),
+                    ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F1F5F9")),
                     ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
                     ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
-                    ("TOPPADDING", (0, 0), (-1, -1), 2.2),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
+                    ("TOPPADDING", (0, 0), (-1, -1), 2.0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 2.0),
                     *spans,
                     *b_styles,
+                    *neg_styles,
                 ]
             )
         )
         return tbl
 
     story = []
-    # SM: 3 halaman/grup (Overall; <2M & 2 s/d 2.5M; 2.5 s/d 3M & >3M)
     sm_groups = [
         ("SM — OVERALL", ["A"]),
         ("SM — < 2M & 2 s/d 2.5M", ["B", "C"]),
         ("SM — 2.5 s/d 3M & > 3M", ["D", "E"]),
     ]
+    target_yr = data.get("target_year") or data["periode_spd_iso"][:4]
+    snapshots = [
+        ("YEAR ON YEAR", data["inv"]),
+        ("YEAR TO DATE", data.get("inv_tahunan") or data["inv"]),
+    ]
     first_page = True
-    for page_title, codes in sm_groups:
-        if not first_page:
-            story.append(PageBreak())
-        first_page = False
-        story.append(Paragraph(f"EVALUASI INVESTASI & P&L — {page_title} | {data['session_label']}", st_title))
-        story.append(
-            Paragraph(
-                f"SPD: {_fmt_month_short(data['periode_spd_iso'])} &nbsp;|&nbsp; "
-                f"PNL: {_fmt_month_short(data['periode_pnl_iso'])} &nbsp;|&nbsp; Sort: TOTAL PNL ASC",
-                st_sub,
-            )
-        )
-        for cc in codes:
-            blk = data["inv"]["SM"][cc]
-            story.append(Paragraph(f"KATEGORI {cc}: {blk['title']}", st_sec))
-            story.append(_pdf_inv_table(["SM"], blk["rows"], blk["total"]))
-            story.append(Spacer(1, 4 * mm))
-
-    # RLM & LOCAM: masing-masing 5 halaman (Overall, <2M, 2-2.5M, 2.5-3M, >3M)
-    for level, hier_cols in (("RLM", ["SM", "RLM"]), ("LOCAM", ["SM", "RLM", "LOCAM"])):
-        for cc, title in INV_CATEGORIES:
-            story.append(PageBreak())
-            story.append(Paragraph(f"EVALUASI INVESTASI & P&L — {level} ({title}) | {data['session_label']}", st_title))
+    for snap_label, inv_src in snapshots:
+        for page_title, codes in sm_groups:
+            if not first_page:
+                story.append(PageBreak())
+            first_page = False
+            story.append(Paragraph(f"EVALUASI INVESTASI & P&L [{snap_label}] — {page_title} | {data['session_label']}", st_title))
             story.append(
                 Paragraph(
                     f"SPD: {_fmt_month_short(data['periode_spd_iso'])} &nbsp;|&nbsp; "
@@ -706,8 +802,25 @@ def export_investment_pdf(data: dict) -> tuple[str, bytes]:
                     st_sub,
                 )
             )
-            blk = data["inv"][level][cc]
-            story.append(_pdf_inv_table(hier_cols, blk["rows"], blk["total"]))
+            for cc in codes:
+                blk = inv_src["SM"][cc]
+                story.append(Paragraph(f"KATEGORI {cc}: {blk['title']}", st_sec))
+                story.append(_pdf_inv_table(["SM"], blk["rows"], blk["total"], inv_src["SM"]["A"]["total"]["cnt_total"]))
+                story.append(Spacer(1, 4 * mm))
+
+        for level, hier_cols in (("RLM", ["SM", "RLM"]), ("LOCAM", ["SM", "RLM", "LOCAM"])):
+            for cc, title in INV_CATEGORIES:
+                story.append(PageBreak())
+                story.append(Paragraph(f"EVALUASI INVESTASI & P&L [{snap_label}] — {level} ({title}) | {data['session_label']}", st_title))
+                story.append(
+                    Paragraph(
+                        f"SPD: {_fmt_month_short(data['periode_spd_iso'])} &nbsp;|&nbsp; "
+                        f"PNL: {_fmt_month_short(data['periode_pnl_iso'])} &nbsp;|&nbsp; Sort: TOTAL PNL ASC",
+                        st_sub,
+                    )
+                )
+                blk = inv_src[level][cc]
+                story.append(_pdf_inv_table(hier_cols, blk["rows"], blk["total"], inv_src[level]["A"]["total"]["cnt_total"]))
 
     doc.build(story)
     filename = f"Report_Investasi_NSA_{data['periode_spd_iso']}.pdf"

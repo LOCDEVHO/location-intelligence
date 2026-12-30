@@ -1,3 +1,4 @@
+from django.db import transaction
 from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 import logging
@@ -358,6 +359,42 @@ def publish_nsa_session(
     return session
 
 
+def _is_monthly_cutoff_session(session: NsaPublishSession) -> bool:
+    """True jika sesi menggunakan evaluasi cut-off bulanan."""
+    if not session.periode_evaluasi:
+        return True
+    return session.periode_evaluasi == session.periode_spd_monthly
+
+
+def set_active_nsa_session(session_id: int | None) -> dict:
+    """
+    Set 1 sesi cut-off bulanan sebagai active publish session untuk cabang.
+    Jika session_id=None, seluruh sesi dinonaktifkan (tutup input cabang).
+    """
+    with transaction.atomic(using="master_toko_db"):
+        qs = NsaPublishSession.objects.using("master_toko_db")
+        if session_id is None:
+            qs.filter(is_active=True).update(is_active=False)
+            return {"active_session_id": None, "detail": "Seluruh sesi dinonaktifkan. Input cabang ditutup."}
+
+        target = qs.filter(pk=session_id).first()
+        if not target:
+            raise ValueError(f"Sesi #{session_id} tidak ditemukan.")
+        if not _is_monthly_cutoff_session(target):
+            raise ValueError("Hanya sesi dengan evaluasi cut-off bulanan yang dapat diaktifkan untuk input cabang.")
+
+        qs.filter(is_active=True).exclude(pk=target.id).update(is_active=False)
+        if not target.is_active:
+            target.is_active = True
+            target.save(update_fields=["is_active"])
+
+        return {
+            "active_session_id": target.id,
+            "periode_evaluasi": _session_eval_str(target),
+            "detail": f"Sesi #{target.id} berhasil diaktifkan untuk input cabang.",
+        }
+
+
 def list_nsa_sessions_with_progress(user: User | None = None) -> list[dict]:
     allowed_branches = None
     if user is not None:
@@ -408,6 +445,8 @@ def list_nsa_sessions_with_progress(user: User | None = None) -> list[dict]:
                 "periode_spd_weekly_list": _session_weekly_list(s),
                 "periode_pnl": s.periode_pnl.strftime("%Y-%m-%d"),
                 "artifact_status": s.artifact_status,
+                "is_active": bool(s.is_active),
+                "is_monthly_cutoff": _is_monthly_cutoff_session(s),
                 "total_under": total,
                 "filled_count": filled,
                 "progress_pct": pct,
@@ -593,8 +632,10 @@ def export_nsa_session_csv(session_id: int) -> tuple[str, bytes]:
 
 
 def get_latest_under_stores_for_user(user: User, session_id: int | None = None) -> dict:
+    base_qs = NsaPublishSession.objects.using("master_toko_db").filter(is_active=True)
+
     all_sessions = list(
-        NsaPublishSession.objects.using("master_toko_db").order_by("-periode_evaluasi", "-published_at", "-id")
+        base_qs.order_by("-is_active", "-periode_evaluasi", "-published_at", "-id")
     )
     available_sessions = [
         {
@@ -602,6 +643,8 @@ def get_latest_under_stores_for_user(user: User, session_id: int | None = None) 
             "periode_evaluasi": _session_eval_str(s),
             "published_at": s.published_at.isoformat(),
             "bulan_go_list": s.bulan_go_list,
+            "is_active": bool(s.is_active),
+            "is_monthly_cutoff": _is_monthly_cutoff_session(s),
         }
         for s in all_sessions
     ]
@@ -705,11 +748,12 @@ def bulk_update_under_stores(user: User, updates: list[dict], session_id: int | 
     if not updates:
         return 0
 
-    qs_sess = NsaPublishSession.objects.using("master_toko_db")
+    qs_sess = NsaPublishSession.objects.using("master_toko_db").filter(is_active=True)
+
     target_session = (
         qs_sess.filter(pk=session_id).first()
         if session_id
-        else qs_sess.order_by("-periode_evaluasi", "-published_at", "-id").first()
+        else qs_sess.order_by("-is_active", "-periode_evaluasi", "-published_at", "-id").first()
     )
     if not target_session:
         raise ValueError("Belum ada sesi publish New Store Achievement yang aktif.")
@@ -789,3 +833,144 @@ def delete_nsa_session(*, session_id: int) -> dict:
         "deleted_session_id": session_id,
         "deleted_stores_count": deleted_stores_count,
     }
+
+
+def export_nsa_under_store_xlsx(session_id: int) -> tuple[str, bytes]:
+    """
+    Generate Report Under-store (XLSX) dengan histori 3 bulan terakhir
+    (SPD, DEV, %Perf, Range, Cat per bulan) + kolom PRIORITY dari aturan baru.
+    """
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from apps.reports.services.nsa_priority_csv import (
+        compute_priority_from_history,
+        shift_months_ym,
+        to_month_key,
+    )
+
+    session = NsaPublishSession.objects.using("master_toko_db").filter(pk=session_id).first()
+    if not session:
+        raise ValueError(f"Sesi #{session_id} tidak ditemukan.")
+
+    curr_ym = to_month_key(session.periode_spd_monthly)
+    ym_prev2 = shift_months_ym(curr_ym, -1)
+    ym_prev3 = shift_months_ym(curr_ym, -2)
+    periods = [ym_prev3, ym_prev2, curr_ym]
+    period_dates = [datetime.strptime(f"{p}-01", "%Y-%m-%d").date() for p in periods]
+
+    stores = list(
+        NsaUnderStore.objects.using("master_toko_db")
+        .filter(session=session)
+        .select_related("category")
+        .order_by("cabang", "kdtk")
+    )
+
+    kdtk_list = [st.kdtk.strip().upper() for st in stores if st.kdtk]
+    spd_hist_map: dict[tuple[str, str], Decimal] = {}
+    if kdtk_list:
+        with connections["master_toko_db"].cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT TRIM(kdtk), TO_CHAR(periode, 'YYYY-MM'), spd
+                FROM fact_spd_monthly
+                WHERE UPPER(TRIM(kdtk)) = ANY(%s)
+                  AND DATE_TRUNC('month', periode)::date = ANY(%s::date[])
+                """,
+                [kdtk_list, period_dates],
+            )
+            for kdtk_val, ym_val, spd_val in cursor.fetchall():
+                if kdtk_val and ym_val and spd_val is not None:
+                    spd_hist_map[(kdtk_val.upper(), ym_val)] = Decimal(str(spd_val))
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Report Under-Store"
+
+    headers = ["Cabang", "KDTK", "Nama Toko", "Tgl GO", "SPDRAB"]
+    for p in periods:
+        headers.extend([f"SPD {p}", f"DEV {p}", f"%Perf {p}", f"Range {p}", f"Cat {p}"])
+    headers.extend(["PRIORITY", "Kategori Under", "Penjelasan dan Action Plan", "Updated At"])
+
+    fill_hdr = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+    font_hdr = Font(color="FFFFFF", bold=True)
+    align_c = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    for col_idx, h in enumerate(headers, start=1):
+        cell = ws.cell(row=1, column=col_idx, value=h)
+        cell.fill = fill_hdr
+        cell.font = font_hdr
+        cell.alignment = align_c
+
+    for r_idx, st in enumerate(stores, start=2):
+        spdrab_dec = Decimal(str(st.spdrab or 0))
+        go_ym = to_month_key(st.tgl_go) if st.tgl_go else ""
+        period_cells = []
+        prio_hist = []
+
+        for p in periods:
+            # Abaikan bulan sebelum toko buka (GO)
+            if go_ym and p < go_ym:
+                period_cells.extend(["-", "-", "-", "-", "-"])
+                continue
+
+            raw_spd = spd_hist_map.get((st.kdtk.strip().upper(), p))
+            if raw_spd is None and p == curr_ym:
+                raw_spd = Decimal(str(st.spd or 0))
+
+            if raw_spd is None:
+                period_cells.extend(["-", "-", "-", "-", "-"])
+                continue
+
+            dev_dec = raw_spd - spdrab_dec
+            if raw_spd > spdrab_dec:
+                cat_v = "OVER"
+                perf_pct = (
+                    ((raw_spd / spdrab_dec) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    if spdrab_dec > 0
+                    else Decimal("0.00")
+                )
+                rng_v = "-"
+            else:
+                cat_v = "UNDER"
+                perf_pct, rng_v = _compute_perf_and_bucket(spdrab_dec, raw_spd)
+
+            prio_hist.append({"cat": cat_v, "range": rng_v})
+            period_cells.extend([
+                round(float(raw_spd), 2),
+                round(float(dev_dec), 2),
+                round(float(perf_pct), 2),
+                rng_v,
+                cat_v,
+            ])
+
+        priority = compute_priority_from_history(prio_hist)
+        row_vals = [
+            st.cabang,
+            st.kdtk,
+            st.nama_toko,
+            st.tgl_go.strftime("%Y-%m-%d") if st.tgl_go else "",
+            round(float(spdrab_dec), 2),
+            *period_cells,
+            priority,
+            st.category.name if st.category else "",
+            st.penjelasan_action_plan or "",
+            st.updated_at.strftime("%Y-%m-%d %H:%M") if st.updated_at else "",
+        ]
+        for c_idx, val in enumerate(row_vals, start=1):
+            ws.cell(row=r_idx, column=c_idx, value=val)
+
+    for col_idx in range(1, len(headers) + 1):
+        col_letter = get_column_letter(col_idx)
+        max_len = max(
+            (len(str(ws.cell(row=r, column=col_idx).value or "")) for r in range(1, len(stores) + 2)),
+            default=10,
+        )
+        ws.column_dimensions[col_letter].width = min(max(max_len + 2, 11), 36)
+
+    ws.freeze_panes = "D2"
+    buf = io.BytesIO()
+    wb.save(buf)
+    filename = f"Report_Under_Store_Session_{session.id}_{session.published_at:%Y%m%d}.xlsx"
+    return filename, buf.getvalue()

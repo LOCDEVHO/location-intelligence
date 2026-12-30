@@ -27,6 +27,7 @@ from apps.reports.services.nsa_exports import (
 )
 from apps.reports.services.supabase_storage import download_nsa_artifact
 from apps.reports.services.nsa_publisher import (
+    set_active_nsa_session,
     bulk_update_under_stores,
     delete_nsa_session,
     export_nsa_session_csv,
@@ -306,8 +307,51 @@ class NsaInvestmentSetupOptionsAPIView(APIView):
         return Response(get_investment_setup_options())
 
 
+def _build_last_12_months_iso(end_date) -> list[str]:
+    base = end_date.replace(day=1)
+    y, m = base.year, base.month
+    months = []
+    for offset in range(11, -1, -1):
+        total_m = (y * 12 + (m - 1)) - offset
+        yy, mm = divmod(total_m, 12)
+        months.append(f"{yy:04d}-{mm + 1:02d}-01")
+    return months
+
+
+def _build_investment_data_from_session_id(session_id: int) -> dict:
+    session = get_object_or_404(
+        NsaPublishSession.objects.using("master_toko_db"),
+        pk=session_id,
+    )
+    bulan_go_12m = _build_last_12_months_iso(session.periode_spd_monthly)
+    return _collect_investment_report_data(
+        bulan_go_list=bulan_go_12m,
+        periode_spd_iso=session.periode_spd_monthly.strftime("%Y-%m-%d"),
+        periode_pnl_iso=session.periode_pnl.strftime("%Y-%m-%d"),
+        session_label=f"SESSION-{session.id}",
+    )
+
+
 class NsaInvestmentExportXlsxAPIView(APIView):
     permission_classes = [IsAdminOrSuperadmin]
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [permissions.IsAuthenticated()]
+        return [IsAdminOrSuperadmin()]
+
+    def get(self, request):
+        session_id = request.query_params.get("session_id")
+        if not session_id:
+            return Response({"detail": "Parameter session_id wajib diisi."}, status=400)
+        data = _build_investment_data_from_session_id(int(session_id))
+        filename, xlsx_bytes = export_investment_xlsx(data, user=request.user)
+        response = HttpResponse(
+            xlsx_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
 
     def post(self, request):
         serializer = NsaInvestmentReportRequestSerializer(data=request.data)
@@ -331,6 +375,22 @@ class NsaInvestmentExportXlsxAPIView(APIView):
 class NsaInvestmentExportPdfAPIView(APIView):
     permission_classes = [IsAdminOrSuperadmin]
 
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [permissions.IsAuthenticated()]
+        return [IsAdminOrSuperadmin()]
+
+    def get(self, request):
+        session_id = request.query_params.get("session_id")
+        if not session_id:
+            return Response({"detail": "Parameter session_id wajib diisi."}, status=400)
+        data = _build_investment_data_from_session_id(int(session_id))
+        filename, pdf_bytes = export_investment_pdf(data)
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        disposition = "inline" if request.query_params.get("inline") == "1" else "attachment"
+        response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+        return response
+
     def post(self, request):
         serializer = NsaInvestmentReportRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -345,4 +405,86 @@ class NsaInvestmentExportPdfAPIView(APIView):
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         disposition = "inline" if request.query_params.get("inline") == "1" else "attachment"
         response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+        return response
+
+
+class NsaSessionSetActiveAPIView(APIView):
+    def post(self, request, session_id: int):
+        user = request.user
+        is_admin = bool(
+            getattr(user, "is_superadmin", False) or getattr(user, "is_admin", False)
+        )
+        if not is_admin:
+            return Response(
+                {"detail": "Hanya Admin/Superadmin yang dapat mengubah sesi aktif."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        deactivate_all = bool(request.data.get("deactivate_all", False))
+        target_id = None if deactivate_all else session_id
+        try:
+            result = set_active_nsa_session(target_id)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class NsaSessionExportUnderStoreXlsxAPIView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, session_id: int):
+        from io import BytesIO
+        from openpyxl import Workbook
+        from apps.reports.models import NsaUnderStore
+
+        session = get_object_or_404(
+            NsaPublishSession.objects.using("master_toko_db"),
+            pk=session_id,
+        )
+        qs = (
+            NsaUnderStore.objects.using("master_toko_db")
+            .filter(session=session)
+            .select_related("category")
+            .order_by("cabang", "kdtk")
+        )
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Under Stores"
+        ws.append([
+            "Cabang",
+            "KDTK",
+            "Nama Toko",
+            "Tgl GO",
+            "SPD RAB",
+            "SPD Aktual",
+            "Ach (%)",
+            "Bucket",
+            "PNL",
+            "Kategori Under",
+            "Penjelasan / Action Plan",
+        ])
+        for st in qs:
+            ws.append([
+                st.cabang,
+                st.kdtk,
+                st.nama_toko,
+                st.tgl_go.strftime("%Y-%m-%d") if st.tgl_go else "",
+                float(st.spdrab or 0),
+                float(st.spd_aktual or 0),
+                float(st.perf_pct or 0),
+                st.bucket or "",
+                float(st.pnl or 0) if st.pnl is not None else "",
+                st.category.name if st.category else "",
+                st.penjelasan_action_plan or "",
+            ])
+
+        buf = BytesIO()
+        wb.save(buf)
+        filename = f"Report_Under_Store_Session_{session.id}_{session.published_at:%Y%m%d}.xlsx"
+        response = HttpResponse(
+            buf.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response

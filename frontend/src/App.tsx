@@ -27,7 +27,9 @@ import { AdminMasterTokoPage } from './pages/master_toko/AdminMasterTokoPage';
 import { StoreDetailPage } from './pages/master_toko/StoreDetailPage';
 import { StoreOverviewPage } from './pages/master_toko/StoreOverviewPage';
 import { ControlNewStorePage } from './pages/reports/ControlNewStorePage';
+import { ControlUnderStoresPage } from './pages/reports/ControlUnderStoresPage';
 import { NewStoreReportPage } from './pages/reports/NewStoreReportPage';
+import { DetailReportPage } from './pages/reports/DetailReportPage';
 import { UnderPerformanceStoreListPage } from './pages/reports/UnderPerformanceStoreListPage';
 import { WarRoomControlPage } from './pages/reports/WarRoomControlPage';
 import { WarRoomReportsPage } from './pages/reports/WarRoomReportsPage';
@@ -211,12 +213,20 @@ export function App() {
                 element={<ControlNewStorePage />}
               />
               <Route
+                path="/reports/new-store-achievement/control-under-stores"
+                element={<ControlUnderStoresPage />}
+              />
+              <Route
                 path="/reports/new-store-achievement/under-stores"
                 element={<UnderPerformanceStoreListPage />}
               />
               <Route
                 path="/reports/new-store-achievement/report"
                 element={<NewStoreReportPage />}
+              />
+              <Route
+                path="/reports/new-store-achievement/detail-report/:sessionId"
+                element={<DetailReportPage />}
               />
               <Route
                 path="/reports/new-store-achievement/ppt-builder"

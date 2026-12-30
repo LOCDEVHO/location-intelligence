@@ -31,6 +31,7 @@ class NsaPublishSession(models.Model):
     pdf_storage_path = models.CharField(max_length=255, blank=True, default="")
     xlsx_storage_path = models.CharField(max_length=255, blank=True, default="")
     artifact_status = models.CharField(max_length=20, default="PENDING", db_index=True)
+    is_active = models.BooleanField(default=False, db_index=True)
 
     class Meta:
         managed = True

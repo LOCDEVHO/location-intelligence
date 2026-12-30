@@ -104,9 +104,9 @@ HEADER_THEME_CONFIG = {
         "HIERARCHY": {"bg": "0F172A", "fg": "FFFFFF"},
         "TOKO SPD OVER": {"bg": "266210", "fg": "FFFFFF"},
         "SPD OVER-PROFIT": {"bg": "266210", "fg": "FFFFFF"},
-        "SPD OVER-LOSS": {"bg": "8E1523", "fg": "FFFFFF"},
+        "SPD OVER-LOSS": {"bg": "266210", "fg": "FFFFFF"},
         "TOKO SPD UNDER": {"bg": "8E1523", "fg": "FFFFFF"},
-        "SPD UNDER-PROFIT": {"bg": "266210", "fg": "FFFFFF"},
+        "SPD UNDER-PROFIT": {"bg": "8E1523", "fg": "FFFFFF"},
         "SPD UNDER-LOSS": {"bg": "8E1523", "fg": "FFFFFF"},
         "JUMLAH TOKO": {"bg": "0F172A", "fg": "FFFFFF"},
         "TOTAL PNL": {"bg": "0F172A", "fg": "FFFFFF"},
@@ -132,7 +132,7 @@ TABLE_LAYOUT_CONFIG = {
     "resume_performance": {"header_height": 22.0, "data_height": 18.0, "header_font": 9, "data_font": 9},
     "weekly_trend": {"header_height": 32.0, "data_height": 28.0, "header_font": 11, "data_font": 9},
     "overview_performance": {"header_height": 22.0, "data_height": 18.0, "header_font": 8, "data_font": 8},
-    "evaluasi_investasi": {"header_height": 24.0, "data_height": 20.0, "header_font": 6, "data_font": 6},
+    "evaluasi_investasi": {"header_height": 21.0, "data_height": 15.0, "header_font": 6, "data_font": 6},
     "breakdown_modis": {"header_height": 22.0, "data_height": 18.0, "header_font": 8, "data_font": 8},
 }
 
@@ -933,7 +933,9 @@ def _build_investasi_block(
                 agg[k] = {
                     **{c: br[c] for c in keys},
                     "cnt_over": 0, "cnt_over_profit": 0, "cnt_over_loss": 0, "pnl_over": 0.0,
+                    "pnl_over_profit": 0.0, "pnl_over_loss": 0.0,
                     "cnt_under": 0, "cnt_under_profit": 0, "cnt_under_loss": 0, "pnl_under": 0.0,
+                    "pnl_under_profit": 0.0, "pnl_under_loss": 0.0,
                     "cnt_total": 0, "pnl_total": 0.0,
                     "A": 0, "B": 0, "C": 0, "D": 0, "E": 0, "F": 0,
                     "sum_rab": 0.0, "sum_act": 0.0, "sum_inv": 0.0,
@@ -947,7 +949,9 @@ def _build_investasi_block(
                 agg[k] = {
                     **{c: st[c] for c in keys},
                     "cnt_over": 0, "cnt_over_profit": 0, "cnt_over_loss": 0, "pnl_over": 0.0,
+                    "pnl_over_profit": 0.0, "pnl_over_loss": 0.0,
                     "cnt_under": 0, "cnt_under_profit": 0, "cnt_under_loss": 0, "pnl_under": 0.0,
+                    "pnl_under_profit": 0.0, "pnl_under_loss": 0.0,
                     "cnt_total": 0, "pnl_total": 0.0,
                     "A": 0, "B": 0, "C": 0, "D": 0, "E": 0, "F": 0,
                     "sum_rab": 0.0, "sum_act": 0.0, "sum_inv": 0.0,
@@ -970,15 +974,19 @@ def _build_investasi_block(
                 d["pnl_over"] += pnl_f
                 if pnl_f >= 0:
                     d["cnt_over_profit"] += 1
+                    d["pnl_over_profit"] += pnl_f
                 else:
                     d["cnt_over_loss"] += 1
+                    d["pnl_over_loss"] += pnl_f
             else:
                 d["cnt_under"] += 1
                 d["pnl_under"] += pnl_f
                 if pnl_f >= 0:
                     d["cnt_under_profit"] += 1
+                    d["pnl_under_profit"] += pnl_f
                 else:
                     d["cnt_under_loss"] += 1
+                    d["pnl_under_loss"] += pnl_f
                 pct_u = 100.0 if rab_f <= 0 else ((rab_f - spd_f) / rab_f) * 100.0
                 d[_bucket_code_from_pct_under(pct_u)] += 1
 
@@ -998,10 +1006,14 @@ def _build_investasi_block(
             "cnt_over_profit": sum(r["cnt_over_profit"] for r in rows),
             "cnt_over_loss": sum(r["cnt_over_loss"] for r in rows),
             "pnl_over": sum(r["pnl_over"] for r in rows),
+            "pnl_over_profit": sum(r["pnl_over_profit"] for r in rows),
+            "pnl_over_loss": sum(r["pnl_over_loss"] for r in rows),
             "cnt_under": sum(r["cnt_under"] for r in rows),
             "cnt_under_profit": sum(r["cnt_under_profit"] for r in rows),
             "cnt_under_loss": sum(r["cnt_under_loss"] for r in rows),
             "pnl_under": sum(r["pnl_under"] for r in rows),
+            "pnl_under_profit": sum(r["pnl_under_profit"] for r in rows),
+            "pnl_under_loss": sum(r["pnl_under_loss"] for r in rows),
             "cnt_total": sum(r["cnt_total"] for r in rows),
             "pnl_total": sum(r["pnl_total"] for r in rows),
             "A": sum(r["A"] for r in rows),
@@ -1977,7 +1989,12 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
     c_usia.border = border_all
     ws2.cell(row=hdr_r2, column=1).border = border_all
 
-    wk_sub_keys = ["SPD", "%SPD", "RANGE", "CAT"]
+    wk_sub_specs = [
+        ("OVER", wk_theme["OVER"]),
+        ("UNDER", wk_theme["UNDER"]),
+        ("TOTAL", wk_theme["TOTAL"]),
+        ("%OVER", wk_theme["% OVER"]),
+    ]
     wg_spec = wk_theme["WEEK_GROUP"]
     fill_wg = PatternFill(start_color=wg_spec["bg"], end_color=wg_spec["bg"], fill_type="solid")
     font_wg = Font(name="Calibri", size=wk_layout["header_font"], bold=True, color=wg_spec["fg"])
@@ -1988,10 +2005,10 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
         ws2.cell(row=hdr_r1, column=col_ptr, value=grp_lbl)
         ws2.merge_cells(start_row=hdr_r1, start_column=col_ptr, end_row=hdr_r1, end_column=col_ptr + 3)
         _style_range(ws2, col_ptr, hdr_r1, col_ptr + 3, hdr_r1, fill=fill_wg, font=font_wg, align=align_cm_wrap)
-        for off, sub_lbl in enumerate(wk_sub_keys):
+        for off, (sub_lbl, sub_theme) in enumerate(wk_sub_specs):
             cs = ws2.cell(row=hdr_r2, column=col_ptr + off, value=sub_lbl)
-            cs.fill = fill_wg
-            cs.font = font_wg
+            cs.fill = PatternFill(start_color=sub_theme["bg"], end_color=sub_theme["bg"], fill_type="solid")
+            cs.font = Font(name="Calibri", size=wk_layout["header_font"], bold=True, color=sub_theme["fg"])
             cs.alignment = align_cm_wrap
             cs.border = border_all
         col_ptr += 4
@@ -2003,18 +2020,20 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
         ws2.cell(row=row_idx, column=1, value=label_txt)
         c_p = 2
         for wd in weeks_arr:
-            if not wd.get("active"):
+            if not wd.get("active") or wd.get("total") is None:
                 for off in range(4):
                     ws2.cell(row=row_idx, column=c_p + off, value="-")
             else:
-                c_spd = ws2.cell(row=row_idx, column=c_p, value=wd["spd"])
-                c_spd.number_format = ACCT_INT_FMT
-                c_pct = ws2.cell(row=row_idx, column=c_p + 1, value=wd["pct_spd"])
-                c_pct.number_format = "0.0%"
-                c_rng = ws2.cell(row=row_idx, column=c_p + 2, value=wd["range"])
-                c_rng.alignment = align_cm_wrap
-                c_cat = ws2.cell(row=row_idx, column=c_p + 3, value=wd["cat"])
-                c_cat.alignment = align_cm_wrap
+                c_ov = ws2.cell(row=row_idx, column=c_p, value=wd["over"])
+                c_ov.number_format = ACCT_INT_FMT
+                c_un = ws2.cell(row=row_idx, column=c_p + 1, value=wd["under"])
+                c_un.number_format = ACCT_INT_FMT
+                c_tot = ws2.cell(row=row_idx, column=c_p + 2, value=wd["total"])
+                c_tot.number_format = ACCT_INT_FMT
+                pct_val = (wd["pct_over"] / 100.0) if wd.get("pct_over") is not None else None
+                c_pct = ws2.cell(row=row_idx, column=c_p + 3, value=pct_val if pct_val is not None else "-")
+                if pct_val is not None:
+                    c_pct.number_format = "0.0%"
             c_p += 4
         _style_range(
             ws2,
@@ -2029,7 +2048,7 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
         ws2.row_dimensions[row_idx].height = wk_layout["data_height"]
 
     cur_r = hdr_r2 + 1
-    for wr in data["weekly_rows"]:
+    for wr in reversed(data["weekly_rows"]):
         _write_wk_xlsx_row(cur_r, wr["usia_label"], wr["weeks"], is_total=False)
         cur_r += 1
 
@@ -2305,11 +2324,11 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
         acct_fmt = '#,##0;[Red](#,##0);"-"'
         pre_cols = [
             ("TOKO SPD OVER", "cnt_over", "#,##0"),
-            ("SPD OVER-PROFIT", "cnt_over_profit", "#,##0"),
-            ("SPD OVER-LOSS", "cnt_over_loss", "#,##0"),
+            ("SPD OVER-PROFIT", "pnl_over_profit", acct_fmt),
+            ("SPD OVER-LOSS", "pnl_over_loss", acct_fmt),
             ("TOKO SPD UNDER", "cnt_under", "#,##0"),
-            ("SPD UNDER-PROFIT", "cnt_under_profit", "#,##0"),
-            ("SPD UNDER-LOSS", "cnt_under_loss", "#,##0"),
+            ("SPD UNDER-PROFIT", "pnl_under_profit", acct_fmt),
+            ("SPD UNDER-LOSS", "pnl_under_loss", acct_fmt),
             ("JUMLAH TOKO", "cnt_total", "#,##0"),
             ("TOTAL PNL", "pnl_total", acct_fmt),
         ]
@@ -2589,9 +2608,11 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
     ws_raw.merge_cells(start_row=4, start_column=c_ptr, end_row=5, end_column=c_ptr)
     ws_raw.cell(row=4, column=c_ptr + 1, value="KUADRAN")
     ws_raw.merge_cells(start_row=4, start_column=c_ptr + 1, end_row=5, end_column=c_ptr + 1)
+    ws_raw.cell(row=4, column=c_ptr + 2, value="PRIORITY")
+    ws_raw.merge_cells(start_row=4, start_column=c_ptr + 2, end_row=5, end_column=c_ptr + 2)
 
     raw_w_slots = (list(data["raw_sheet"].get("weekly_slots") or data["weekly_dates"]) + [None, None, None, None])[:4]
-    w_ptr = c_ptr + 2
+    w_ptr = c_ptr + 3
     for idx_w, w_iso in enumerate(raw_w_slots, start=1):
         w_lbl = f"W{idx_w} ({w_iso})" if w_iso else f"W{idx_w}"
         ws_raw.cell(row=4, column=w_ptr, value=w_lbl)
@@ -2644,7 +2665,34 @@ def export_nsa_session_xlsx(session_id: int, user: User | None = None, precomput
         c_kuad = ws_raw.cell(row=r_ptr, column=cp + 1, value=row_d["kuadran"])
         c_kuad.alignment = align_cm
 
-        wp = cp + 2
+        prio_val = row_d.get("priority")
+        if not prio_val:
+            rab_f = float(row_d.get("spdrab") or 0.0)
+            recent_3 = [
+                row_d["hist"].get(m, {}).get("spd")
+                for m in hist_months[-3:]
+                if row_d["hist"].get(m, {}).get("spd") is not None
+            ]
+            if recent_3 and rab_f > 0:
+                spd_cur = float(recent_3[-1])
+                avg_l3m = sum(float(x) for x in recent_3) / len(recent_3)
+                pct_cur = (spd_cur / rab_f) * 100.0
+                if spd_cur >= rab_f and avg_l3m >= rab_f:
+                    prio_val = "HEALTHY"
+                elif spd_cur < rab_f and pct_cur > 80.0:
+                    prio_val = "PRIORITY I"
+                elif spd_cur > rab_f and avg_l3m < rab_f:
+                    prio_val = "PRIORITY II"
+                elif spd_cur < rab_f and pct_cur <= 80.0:
+                    prio_val = "PRIORITY III"
+                else:
+                    prio_val = "PRIORITY I" if spd_cur < rab_f else "HEALTHY"
+            else:
+                prio_val = "-"
+        c_prio = ws_raw.cell(row=r_ptr, column=cp + 2, value=prio_val)
+        c_prio.alignment = align_cm
+
+        wp = cp + 3
         for wb_item in (row_d.get("weekly") or []):
             if wb_item["spd"] is None:
                 for off in range(5):
@@ -3299,12 +3347,12 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
     def _pdf_investasi_block(hier_cols: list[str], rows: list[dict], tot: dict) -> Table:
         n_h = len(hier_cols)
         hdr1 = hier_cols + [
-            "TOKO\nSPD OVER",
-            "SPD\nOVER-PROFIT",
-            "SPD\nOVER-LOSS",
-            "TOKO\nSPD UNDER",
-            "SPD\nUNDER-PROFIT",
-            "SPD\nUNDER-LOSS",
+            "JUMLAH TOKO\nSPD OVER",
+            "PNL TOKO\nSPD OVER-PROFIT",
+            "PNL TOKO\nSPD OVER-LOSS",
+            "JUMLAH TOKO\nSPD UNDER",
+            "PNL TOKO\nSPD UNDER-PROFIT",
+            "PNL TOKO\nSPD UNDER-LOSS",
             "JUMLAH\nTOKO",
             "TOTAL\nPNL",
             "PROPORSIONAL UNDER",
@@ -3327,15 +3375,19 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
 
         def _append_inv_row(row_idx: int, label_cells: list[str], rec: dict):
             pnl_tt = rec["pnl_total"]
+            pnl_ov_p = rec["pnl_over_profit"]
+            pnl_ov_l = rec["pnl_over_loss"]
+            pnl_un_p = rec["pnl_under_profit"]
+            pnl_un_l = rec["pnl_under_loss"]
             t_rows.append(
                 label_cells
                 + [
                     _fmt_num(rec["cnt_over"]),
-                    _fmt_num(rec["cnt_over_profit"]),
-                    _fmt_num(rec["cnt_over_loss"]),
+                    _fmt_acct_comma(pnl_ov_p),
+                    _fmt_acct_comma(pnl_ov_l),
                     _fmt_num(rec["cnt_under"]),
-                    _fmt_num(rec["cnt_under_profit"]),
-                    _fmt_num(rec["cnt_under_loss"]),
+                    _fmt_acct_comma(pnl_un_p),
+                    _fmt_acct_comma(pnl_un_l),
                     _fmt_num(rec["cnt_total"]),
                     _fmt_acct_comma(pnl_tt),
                     _fmt_num(rec["A"]),
@@ -3348,6 +3400,14 @@ def export_nsa_session_pdf(session_id: int, precomputed_data: dict | None = None
                     _fmt_num(rec["avg_spd_act"]),
                 ]
             )
+            if pnl_ov_p < 0:
+                neg_styles.append(("TEXTCOLOR", (n_h + 1, row_idx), (n_h + 1, row_idx), colors.HexColor("#DC2626")))
+            if pnl_ov_l < 0:
+                neg_styles.append(("TEXTCOLOR", (n_h + 2, row_idx), (n_h + 2, row_idx), colors.HexColor("#DC2626")))
+            if pnl_un_p < 0:
+                neg_styles.append(("TEXTCOLOR", (n_h + 4, row_idx), (n_h + 4, row_idx), colors.HexColor("#DC2626")))
+            if pnl_un_l < 0:
+                neg_styles.append(("TEXTCOLOR", (n_h + 5, row_idx), (n_h + 5, row_idx), colors.HexColor("#DC2626")))
             if pnl_tt < 0:
                 neg_styles.append(("TEXTCOLOR", (n_h + 7, row_idx), (n_h + 7, row_idx), colors.HexColor("#DC2626")))
 
